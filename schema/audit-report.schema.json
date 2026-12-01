@@ -897,11 +897,16 @@
       ],
       "properties": {
         "kind": {
-          "description": "Reason class; new kinds may be added.",
+          "description": "Reason class, such as gate_exceeded, known_malicious_package, critical_content_finding, baseline_new_findings, baseline_existing_findings, findings_present, context_observations, scan_incomplete, check_incomplete, entries_not_evaluated, nothing_scanned, dependency_evidence_not_evaluated, partial_dependency_coverage, unpinned_dependency_evidence, manifest_without_lockfile. The list is open: new kinds may be added.",
           "type": "string"
         },
         "severity": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "critical",
+            "warning",
+            "info"
+          ]
         },
         "message": {
           "type": "string"

@@ -58,26 +58,8 @@
       }
     },
     "clientName": {
-      "type": "string",
-      "enum": [
-        "claude-desktop",
-        "cursor",
-        "vscode",
-        "cline",
-        "windsurf",
-        "openclaw",
-        "opencode",
-        "zed",
-        "amp",
-        "gemini-cli",
-        "copilot-cli",
-        "amazon-q",
-        "claude-code",
-        "roo-code",
-        "kilo-code",
-        "boltai",
-        "jetbrains"
-      ]
+      "description": "The MCP client the configuration belongs to: claude-desktop, cursor, vscode, cline, windsurf, openclaw, opencode, zed, amp, gemini-cli, copilot-cli, amazon-q, claude-code, roo-code, kilo-code, boltai, jetbrains. New clients are added as Aguara learns their configuration files, so the list is open.",
+      "type": "string"
     },
     "client": {
       "type": "object",
