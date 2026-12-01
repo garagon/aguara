@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -47,9 +46,9 @@ func runDiscover(cmd *cobra.Command, args []string) error {
 	return writeReport(func(w io.Writer) error {
 		switch flagFormat {
 		case "json":
-			enc := json.NewEncoder(w)
-			enc.SetIndent("", "  ")
-			return enc.Encode(result.Redacted())
+			// The schema_version / tool header comes first, as in the
+			// other JSON reports; the rest is the redacted result.
+			return output.EncodeJSONReport(w, reportHeader(nil), result.Redacted())
 		case "markdown", "md":
 			_, err := fmt.Fprint(w, discover.FormatMarkdown(result))
 			return err
