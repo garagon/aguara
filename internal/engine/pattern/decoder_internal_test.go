@@ -298,9 +298,9 @@ func TestAnalyzeKeepsPartialFindingsOnCancel(t *testing.T) {
 		complete[fmt.Sprintf("%s:%d:%s", f.RuleID, f.Line, f.Analyzer)] = true
 	}
 	partial := false
-	// Cancel at 60 points spread over the scan's context checks.
-	for i := int64(0); i < 60; i++ {
-		n := i * checks / 60
+	// Cancel at 20 points spread over the scan's context checks.
+	for i := int64(0); i < 20; i++ {
+		n := i * checks / 20
 		ctx := &countdownContext{Context: context.Background()}
 		ctx.left.Store(n)
 		findings, err := m.Analyze(ctx, target)

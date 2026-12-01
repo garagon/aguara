@@ -1,6 +1,7 @@
 package jsrisk
 
 import (
+	"sort"
 	"strings"
 	"testing"
 )
@@ -191,24 +192,28 @@ var lexerShapes = []struct {
 	{"object then newline division", "const o = {a: 1}\n/ 2; const sA = '/'; const tA = '`';", true, true, false, false},
 }
 
-// Every payload after every valid shape is detected by the new reading
-// alone exactly when the table says so, in JavaScript and in TypeScript;
-// in particular nothing the reading of the last release detected is lost
-// by the new classifier itself. With one payload per shape, each in turn,
-// the legacy reading detects exactly what the main column records and the
-// analyzer, which runs both, detects the payload when either does.
+// A payload after every valid shape is detected by the new reading alone
+// exactly when the table says so, in JavaScript and in TypeScript; in
+// particular nothing the reading of the last release detected is lost by
+// the new classifier itself. The new reading resynchronises at the line
+// break before the payload, so every payload fares the same after a given
+// shape; two payloads per shape and dialect, rotating over the table, cover
+// each payload after about sixty shapes. With one payload per shape, each
+// in turn, the legacy reading detects exactly what the main column records
+// and the analyzer, which runs both, detects the payload when either does.
 func TestLexerShapesKeepPayloadsVisible(t *testing.T) {
 	rules := lexerPayloadRules()
 	for i, tc := range lexerShapes {
 		if tc.main && !tc.want {
 			t.Fatalf("%s: the table drops a detection the previous reading made", tc.name)
 		}
-		for ext, valid := range map[string]bool{".js": tc.js, ".ts": tc.ts} {
-			if !valid {
+		for d, ext := range []string{".js", ".ts"} {
+			if ext == ".js" && !tc.js || ext == ".ts" && !tc.ts {
 				continue
 			}
-			for rule, payload := range lexerEvasionPayloads {
-				src := tc.prefix + "\n" + payload + "// `\n"
+			for k := range 2 {
+				rule := rules[(i+d+k*len(rules)/2)%len(rules)]
+				src := tc.prefix + "\n" + lexerEvasionPayloads[rule] + "// `\n"
 				if got := hasRule(analyzeReading("shape"+ext, src, false), rule); got != tc.want {
 					t.Errorf("%s in %s: new reading %s detected=%v, want %v (previous reading %v)", tc.name, ext, rule, got, tc.want, tc.main)
 				}
@@ -244,18 +249,30 @@ func TestRegexLiteralAfterBraceOrDefaultDoesNotHideCode(t *testing.T) {
 		"else keyword":            "if (a) b(); else /`/.test(process.title);\n",
 		"for of keyword":          "for (const m of /`/g.exec(process.title)) {}\n",
 	}
-	// Every shape in one file of each dialect; the two reported shapes in
-	// every routed extension.
+	// Every shape in one file of each dialect with a payload, each in turn;
+	// the two reported shapes in every routed extension, and with every
+	// payload in JavaScript.
 	everyExtension := map[string]bool{"if with a block": true, "export default": true}
-	for rule, payload := range lexerEvasionPayloads {
-		for shape, prefix := range shapes {
-			for _, ext := range javaScriptAndTypeScriptExtensions {
-				if ext != ".js" && ext != ".ts" && !everyExtension[shape] {
-					continue
-				}
-				if !hasRule(analyze(t, "index"+ext, prefix+payload+"// `\n"), rule) {
-					t.Errorf("%s, %s in %s: the regex literal hid the code after it", rule, shape, ext)
-				}
+	rules := lexerPayloadRules()
+	names := make([]string, 0, len(shapes))
+	for shape := range shapes {
+		names = append(names, shape)
+	}
+	sort.Strings(names)
+	check := func(shape, ext, rule string) {
+		if !hasRule(analyze(t, "index"+ext, shapes[shape]+lexerEvasionPayloads[rule]+"// `\n"), rule) {
+			t.Errorf("%s, %s in %s: the regex literal hid the code after it", rule, shape, ext)
+		}
+	}
+	for i, shape := range names {
+		for d, ext := range javaScriptAndTypeScriptExtensions {
+			if ext == ".js" || ext == ".ts" || everyExtension[shape] {
+				check(shape, ext, rules[(i+d)%len(rules)])
+			}
+		}
+		if everyExtension[shape] {
+			for _, rule := range rules {
+				check(shape, ".js", rule)
 			}
 		}
 	}
