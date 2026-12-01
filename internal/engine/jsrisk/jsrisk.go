@@ -88,21 +88,40 @@ func (a *Analyzer) Name() string { return AnalyzerName }
 // raise exactly the same findings. When one differs, the rules run again
 // on the legacy reading and its findings are added (withLegacyFindings):
 // the analyzer never detects less than the last release did.
-func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.Finding, error) {
+//
+// A canceled context stops the lexical passes within walkCheckEvery bytes
+// and the analysis between its phases and rules. The findings of the rules
+// that completed before it are returned with the context's error; a rule
+// that was running when it was canceled is dropped, since it may have read
+// a partial pass.
+func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
 	if !isJavaScriptTarget(target) {
 		return nil, nil
 	}
 	if len(target.Content) == 0 {
 		return nil, nil
 	}
-	ts := isTypeScriptTarget(target)
-	lx := &jsLexer{typescript: ts, shadow: &jsLexer{typescript: ts, legacy: true}}
-	findings := detect(target.RelPath, computeMetricsWith(lx, target.Content), target.Content)
-	if lx.diverged {
-		legacy := detect(target.RelPath, computeMetricsWith(lx.shadow, target.Content), target.Content)
-		findings = withLegacyFindings(findings, legacy)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return findings, nil
+	ts := isTypeScriptTarget(target)
+	lx := &jsLexer{ctx: ctx, typescript: ts, shadow: &jsLexer{ctx: ctx, typescript: ts, legacy: true}}
+	m := computeMetricsWith(lx, target.Content)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	findings := detect(target.RelPath, m, target.Content)
+	if err := ctx.Err(); err != nil {
+		return findings, err
+	}
+	if lx.diverged {
+		lm := computeMetricsWith(lx.shadow, target.Content)
+		if err := ctx.Err(); err != nil {
+			return findings, err
+		}
+		findings = withLegacyFindings(findings, detect(target.RelPath, lm, target.Content))
+	}
+	return findings, ctx.Err()
 }
 
 // withLegacyFindings adds to findings, from the new reading, the findings
@@ -333,6 +352,11 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	// string is data, not code). Computed once.
 	view := lx.view(content)
 	code := view.Code
+	// A canceled analysis stops between phases; Analyze then drops the
+	// partial metrics.
+	if lx.done() {
+		return m
+	}
 
 	// Obfuscator signals. Counted over masked code; identifiers/calls that
 	// land inside a string literal are example data, not the payload, so
@@ -364,12 +388,21 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	// view.Code (and the call-argument ranges). bytes.ToLower is
 	// Unicode-aware and could shift offsets on non-ASCII input.
 	lowerCode := asciiLowerBytes(code)
+	if lx.done() {
+		return m
+	}
 	// Child_process call sites and execa matches are computed once and
 	// reused by the child_process flag, Bun execution, and (only when
 	// needed) host-needle binding.
 	cpCalls := collectChildProcessCalls(lx, code)
+	if lx.done() {
+		return m
+	}
 	execaMatches := execaCallRe.FindAllIndex(code, -1)
 	shelljsCalls := collectShelljsExecCalls(lx, code)
+	if lx.done() {
+		return m
+	}
 
 	// Network sink: the fetch()/http.request() CALL keyword must be real
 	// code, not inside a string ("fetch('x')") or a regex (/fetch\(/).
@@ -438,6 +471,9 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 		m.HasGitHubWriteChannel = true
 		m.GitHubChannelKind = kind
 		m.LineGitHubChannel = line
+	}
+	if lx.done() {
+		return m
 	}
 
 	// CI / cloud secret reads come in three forms: direct member access
@@ -590,6 +626,9 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 		}
 	}
 
+	if lx.done() {
+		return m
+	}
 	// Daemonization is computed inline so the chain options (detached,
 	// stdio:ignore, .unref()) are tied to a real child_process call,
 	// not satisfied by any object literal elsewhere in the file. Runs on
@@ -1884,7 +1923,14 @@ func detectHostTamper(path string, m *metrics, content []byte) []types.Finding {
 	view := m.lexer.view(content)
 	code := view.Code
 	stringRanges := view.StringRanges
+	// A canceled analysis drops this rule (see detect); stop early.
+	if m.lexer.done() {
+		return nil
+	}
 	fsCalls := collectFSWriteCalls(m.lexer, code, stringRanges)
+	if m.lexer.done() {
+		return nil
+	}
 
 	// Shell content is the bound command string (exec/execSync first arg,
 	// shelljs.exec, or the -c script of a spawn/execa shell). KNOWN LIMITS
@@ -3115,10 +3161,21 @@ func detectWiperTripwire(path string, m *metrics, content []byte) *types.Finding
 		}
 	}
 
+	// A canceled analysis drops this rule (see detect); stop early.
+	if m.lexer.done() {
+		return nil
+	}
 	// 1. fs / fs-extra / rimraf delete calls.
 	osBindings := collectModuleBindings(code, stringRanges,
 		m.lexer.dialect(osModuleAliasRe), osModuleAliasESMRe, osDestructureRe, osDestructureESMRe, osModuleAliasESMCombinedRe)
-	for _, c := range collectFSDeleteCalls(m.lexer, code, stringRanges) {
+	if m.lexer.done() {
+		return nil
+	}
+	deletes := collectFSDeleteCalls(m.lexer, code, stringRanges)
+	if m.lexer.done() {
+		return nil
+	}
+	for _, c := range deletes {
 		// A broad home wipe targets a populated directory tree; only a
 		// recursive method (rm/fs.rm with recursive, fs-extra remove, rimraf)
 		// can perform it -- not unlink and not a non-recursive rm.
@@ -3140,6 +3197,9 @@ func detectWiperTripwire(path string, m *metrics, content []byte) *types.Finding
 	// 2. bound shell delete commands. find roots do NOT allow a broad-home
 	// classification: `find $HOME -name '*.log' -delete` deletes filtered
 	// files, not the home root.
+	if m.lexer.done() {
+		return nil
+	}
 	scripts, starts := collectBoundShellCommands(view, stringRanges)
 	for i, scr := range scripts {
 		for _, t := range shellRmTargets(scr) {
@@ -4171,10 +4231,17 @@ type regexContext struct {
 	// findOpen, when set, replaces the forward paren stack. Tests set it to
 	// a backward scan to check the stack against.
 	findOpen func(buf []byte, closeParen int) int
+
+	ctx context.Context // the analysis context, nil for none
 }
 
 func newRegexContext(buf []byte) *regexContext {
 	return &regexContext{buf: buf, memoClose: -1, lastClose: -1}
+}
+
+// canceled reports whether the pass's context is done.
+func (r *regexContext) canceled() bool {
+	return r.ctx != nil && r.ctx.Err() != nil
 }
 
 // regexStartsAt reports whether the `/` at offset i starts a regex literal.
@@ -5366,34 +5433,35 @@ var nodeIPCIOCNeedles = []string{
 // --- detection ---
 
 func detect(path string, m *metrics, content []byte) []types.Finding {
+	one := func(f *types.Finding) []types.Finding {
+		if f == nil {
+			return nil
+		}
+		return []types.Finding{*f}
+	}
+	rules := []func() []types.Finding{
+		func() []types.Finding { return one(detectObfuscation(path, m)) },
+		func() []types.Finding { return one(detectDaemon(path, m)) },
+		func() []types.Finding { return one(detectCISecretHarvest(path, m)) },
+		func() []types.Finding { return one(detectProcMemOIDC(path, m)) },
+		func() []types.Finding { return one(detectAgentPersistence(path, m)) },
+		func() []types.Finding { return one(detectDNSTXTExfil(path, m, content)) },
+		func() []types.Finding { return one(detectBunSecondStage(path, m)) },
+		func() []types.Finding { return one(detectGitHubC2(path, m)) },
+		func() []types.Finding { return detectHostTamper(path, m, content) },
+		func() []types.Finding { return one(detectWiperTripwire(path, m, content)) },
+	}
 	var out []types.Finding
-	if f := detectObfuscation(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectDaemon(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectCISecretHarvest(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectProcMemOIDC(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectAgentPersistence(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectDNSTXTExfil(path, m, content); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectBunSecondStage(path, m); f != nil {
-		out = append(out, *f)
-	}
-	if f := detectGitHubC2(path, m); f != nil {
-		out = append(out, *f)
-	}
-	out = append(out, detectHostTamper(path, m, content)...)
-	if f := detectWiperTripwire(path, m, content); f != nil {
-		out = append(out, *f)
+	for _, rule := range rules {
+		if m.lexer.done() {
+			break
+		}
+		found := rule()
+		if m.lexer.done() {
+			// Stopped while running: it may have read a partial pass.
+			break
+		}
+		out = append(out, found...)
 	}
 	return out
 }
@@ -5484,7 +5552,14 @@ type regexClassifier interface {
 	closeBrace(i int)
 	openSubstitution(i int)
 	closeSubstitution(i int)
+	// canceled reports whether the pass's context is done; the walkers
+	// ask every walkCheckEvery bytes and stop early when it is.
+	canceled() bool
 }
+
+// walkCheckEvery is how many bytes a walker reads between context checks:
+// a fraction of a millisecond of work.
+const walkCheckEvery = 1 << 16
 
 // A regex literal never contains a line break, and a quoted string only
 // contains one after a backslash. When the walker meets a line break
@@ -5554,7 +5629,11 @@ func jsStringInteriorsWith(content []byte, classifier func([]byte) regexClassifi
 	if hasHashbang(content) {
 		state, start = stLineComment, 2
 	}
+	read := 0
 	for i := start; i < n; i++ {
+		if read++; read%walkCheckEvery == 1 && regex.canceled() {
+			break
+		}
 		switch state {
 		case stCode:
 			if content[i] == '/' && i+1 < n {
@@ -5768,6 +5847,7 @@ func newJSLexicalView(content []byte) jsLexicalView {
 // whether any pass came out differently; Analyze then runs the rules on
 // the legacy reading too.
 type jsLexer struct {
+	ctx        context.Context // the analysis context, nil for none
 	typescript bool
 	legacy     bool
 	open32     []int32
@@ -5791,9 +5871,15 @@ func (lx *jsLexer) dialect(re *regexp.Regexp) *regexp.Regexp {
 
 func (lx *jsLexer) context(buf []byte) *regexContext {
 	rc := newRegexContext(buf)
-	rc.typescript = lx.typescript
+	rc.typescript, rc.ctx = lx.typescript, lx.ctx
 	rc.open32, rc.open, rc.braces = lx.open32[:0], lx.open[:0], lx.braces[:0]
 	return rc
+}
+
+// done reports whether the analysis context is done. A pass stopped by it
+// returns a partial result, so whatever was computed from it is dropped.
+func (lx *jsLexer) done() bool {
+	return lx != nil && lx.ctx != nil && lx.ctx.Err() != nil
 }
 
 func (lx *jsLexer) release(rc *regexContext) {
@@ -5805,7 +5891,7 @@ func (lx *jsLexer) release(rc *regexContext) {
 // legacyContext is context for the legacy reading.
 func (lx *jsLexer) legacyContext(buf []byte) *legacyRegexContext {
 	rc := newLegacyRegexContext(buf)
-	rc.typescript = lx.typescript
+	rc.typescript, rc.ctx = lx.typescript, lx.ctx
 	rc.open32, rc.open = lx.open32[:0], lx.open[:0]
 	return rc
 }
@@ -6057,7 +6143,11 @@ func stripJSCommentsWith(content []byte, classifier func([]byte) regexClassifier
 		state, start = stLineComment, 2
 		out[0], out[1] = ' ', ' '
 	}
+	read := 0
 	for i := start; i < n; i++ {
+		if read++; read%walkCheckEvery == 1 && regex.canceled() {
+			break
+		}
 		switch state {
 		case stCode:
 			if out[i] == '/' && i+1 < n {

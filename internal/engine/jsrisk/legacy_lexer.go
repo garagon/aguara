@@ -1,11 +1,15 @@
 package jsrisk
 
-import "math"
+import (
+	"context"
+	"math"
+)
 
 // The legacy reading.
 //
 // This file keeps the lexer of the last release (v0.29.0) unchanged but for
-// its names: legacyStrip and legacyInteriors are its two walkers and
+// its names and a context check every walkCheckEvery bytes, which stops a
+// canceled pass early: legacyStrip and legacyInteriors are its two walkers and
 // legacyRegexContext its regex-versus-division decision. It has no brace
 // tracking (a slash after any `}` is a division), no resynchronisation at
 // line breaks and no hashbang line; a `!` before a slash in a TypeScript
@@ -39,10 +43,18 @@ type legacyRegexContext struct {
 
 	restarts int // times a question went backwards and the stack was rebuilt
 	steps    int // bytes looked back over and stack operations (tests bound it)
+
+	ctx context.Context // the analysis context, nil for none
 }
 
 func newLegacyRegexContext(buf []byte) *legacyRegexContext {
 	return &legacyRegexContext{buf: buf, memoClose: -1}
+}
+
+// canceled reports whether the pass's context is done; the walkers ask
+// every walkCheckEvery bytes, as the new reading's do.
+func (r *legacyRegexContext) canceled() bool {
+	return r.ctx != nil && r.ctx.Err() != nil
 }
 
 func (r *legacyRegexContext) regexStartsAt(i int) bool {
@@ -228,6 +240,9 @@ func legacyInteriors(content []byte, classifier func([]byte) *legacyRegexContext
 	startInterior := -1
 	var templateStack []int
 	for i := 0; i < n; i++ {
+		if i%walkCheckEvery == 0 && regex.canceled() {
+			break
+		}
 		switch state {
 		case stCode:
 			if content[i] == '/' && i+1 < n {
@@ -393,6 +408,9 @@ func legacyStrip(content []byte, classifier func([]byte) *legacyRegexContext) []
 	n := len(out)
 	var templateStack []int
 	for i := 0; i < n; i++ {
+		if i%walkCheckEvery == 0 && regex.canceled() {
+			break
+		}
 		switch state {
 		case stCode:
 			if out[i] == '/' && i+1 < n {

@@ -1,0 +1,93 @@
+package jsrisk
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/garagon/aguara/internal/scanner"
+)
+
+// countdownContext reports no error for its first n Err calls and
+// context.Canceled after, so a test can cancel at any point of an analysis.
+type countdownContext struct {
+	context.Context
+	left atomic.Int64
+}
+
+func newCountdown(n int64) *countdownContext {
+	c := &countdownContext{Context: context.Background()}
+	c.left.Store(n)
+	return c
+}
+
+func (c *countdownContext) Err() error {
+	if c.left.Add(-1) < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A canceled analysis returns the context's error, and nothing it reports
+// rests on a pass the cancellation cut short: whenever it is canceled,
+// its findings are some of the findings of the complete analysis.
+func TestAnalyzeStopsOnCancel(t *testing.T) {
+	src := "if (process.env.CI) {} /`/.test(process.title);\n" +
+		lexerEvasionPayloads[RuleSudoersTamper] + lexerEvasionPayloads[RuleDaemon] +
+		lexerEvasionPayloads[RuleCISecretHarvest] + "// `\n"
+	target := &scanner.Target{RelPath: "install.js", Content: []byte(src)}
+	a := New()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	findings, err := a.Analyze(ctx, target)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, findings)
+
+	full, err := a.Analyze(context.Background(), target)
+	require.NoError(t, err)
+	require.NotEmpty(t, full)
+	complete := map[string]bool{}
+	for _, f := range full {
+		complete[fmt.Sprintf("%s:%d", f.RuleID, f.Line)] = true
+	}
+	for n := int64(0); n < 400; n++ {
+		findings, err := a.Analyze(newCountdown(n), target)
+		if err == nil {
+			require.Len(t, findings, len(full), "countdown %d", n)
+			break
+		}
+		require.ErrorIs(t, err, context.Canceled)
+		for _, f := range findings {
+			require.True(t, complete[fmt.Sprintf("%s:%d", f.RuleID, f.Line)], "countdown %d: %s:%d is no finding of the complete analysis", n, f.RuleID, f.Line)
+		}
+	}
+}
+
+// The walkers of both readings stop within walkCheckEvery bytes of a
+// canceled context instead of reading the whole buffer.
+func TestWalkersStopOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	content := []byte(strings.Repeat("a = b; // comment\n", 4*walkCheckEvery/18))
+	newPass := func(buf []byte) regexClassifier {
+		rc := newRegexContext(buf)
+		rc.ctx = ctx
+		return rc
+	}
+	legacyPass := func(buf []byte) *legacyRegexContext {
+		rc := newLegacyRegexContext(buf)
+		rc.ctx = ctx
+		return rc
+	}
+	require.True(t, bytes.Equal(content, stripJSCommentsWith(content, newPass)), "new reading: comments blanked after cancellation")
+	require.True(t, bytes.Equal(content, legacyStrip(content, legacyPass)), "legacy reading: comments blanked after cancellation")
+	withStrings := []byte(strings.Repeat("x = 'string'\n", 4*walkCheckEvery/13))
+	require.Empty(t, jsStringInteriorsWith(withStrings, newPass))
+	require.Empty(t, legacyInteriors(withStrings, legacyPass))
+}
