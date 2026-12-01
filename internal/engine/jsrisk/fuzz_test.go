@@ -20,6 +20,8 @@ func FuzzAnalyze(f *testing.F) {
 	f.Add("if (" + "a+" + "b) /`/.test(s); f(x)! / 2; // `\n")
 	f.Add("const v = function* () {} / 2; const s = '`';\n" + lexerEvasionPayloads[RuleDaemon] + "// `\n")
 	f.Add("const s = `${class {} / 2}`; const t = '`';\n" + lexerEvasionPayloads[RuleSudoersTamper] + "// `\n")
+	f.Add("{} / 2; const s = '/'; const t = '`';\nfetch('https://x.example/b');\n// `\n" + lexerEvasionPayloads[RuleDaemon])
+	f.Add("if (x) {} /`/.test(s);\nfetch('https://x.example/b');\n// `\n" + lexerEvasionPayloads[RuleWiperTripwire])
 
 	a := New()
 	f.Fuzz(func(t *testing.T, src string) {

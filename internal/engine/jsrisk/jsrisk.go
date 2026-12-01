@@ -124,24 +124,53 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types
 	return findings, ctx.Err()
 }
 
-// withLegacyFindings adds to findings, from the new reading, the findings
-// of the legacy reading on a rule and line the new reading did not report.
+// withLegacyFindings merges the findings of the legacy reading into those
+// of the new reading, by rule and line. A rule and line only the legacy
+// reading reports is added. Where both report one, the finding that
+// outranks the other (higher severity, then higher confidence) is kept
+// whole, since its severity, description and matched text describe the
+// same evidence; on a tie the legacy finding is kept, which is the one
+// the last release reported, so its matched text and fingerprint do not
+// change. The analyzer so reports every finding of the legacy reading on
+// the same rule and line at equal or higher severity.
 func withLegacyFindings(findings, legacy []types.Finding) []types.Finding {
 	type ruleLine struct {
 		rule string
 		line int
 	}
-	seen := make(map[ruleLine]bool, len(findings))
-	for _, f := range findings {
-		seen[ruleLine{f.RuleID, f.Line}] = true
+	type slot struct {
+		i      int
+		legacy bool
+	}
+	at := make(map[ruleLine]slot, len(findings))
+	for i, f := range findings {
+		k := ruleLine{f.RuleID, f.Line}
+		if s, ok := at[k]; !ok || outranks(f, findings[s.i]) {
+			at[k] = slot{i: i}
+		}
 	}
 	for _, f := range legacy {
-		if !seen[ruleLine{f.RuleID, f.Line}] {
-			seen[ruleLine{f.RuleID, f.Line}] = true
+		k := ruleLine{f.RuleID, f.Line}
+		s, ok := at[k]
+		switch {
+		case !ok:
+			at[k] = slot{i: len(findings), legacy: true}
 			findings = append(findings, f)
+		case !s.legacy && !outranks(findings[s.i], f), s.legacy && outranks(f, findings[s.i]):
+			findings[s.i] = f
+			at[k] = slot{i: s.i, legacy: true}
 		}
 	}
 	return findings
+}
+
+// outranks reports whether a is more severe than b, or as severe and more
+// confident.
+func outranks(a, b types.Finding) bool {
+	if a.Severity != b.Severity {
+		return a.Severity > b.Severity
+	}
+	return a.Confidence > b.Confidence
 }
 
 // isTypeScriptTarget reports a .ts / .mts / .cts target. Only TypeScript
