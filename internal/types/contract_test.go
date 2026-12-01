@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/garagon/aguara/internal/types"
 	"github.com/stretchr/testify/require"
@@ -153,4 +154,39 @@ func TestSuppressionSummaryJSONAndArithmetic(t *testing.T) {
 	for _, key := range []string{"deduplicated", "below_min_severity", "disabled_rules", "tool_exemptions", "inline_directives", "excluded_files"} {
 		require.True(t, strings.Contains(string(out), `"`+key+`":`), "missing %s in %s", key, out)
 	}
+}
+
+// A report decoded into ScanResult and encoded again is the same report:
+// the derived fields (severity_label, fingerprint, verdict_label, complete,
+// duration_ms) are written from the decoded values, and every other field
+// this contract added decodes back into the struct.
+func TestScanResultJSONRoundTripIsSymmetric(t *testing.T) {
+	original := types.ScanResult{
+		Findings: []types.Finding{{
+			RuleID: "PROMPT_INJECTION_001", RuleName: "Instruction override attempt", Severity: types.SeverityCritical,
+			Category: "prompt-injection", FilePath: "skills/a/SKILL.md", Line: 3, MatchedText: "Ignore all previous instructions",
+			Score: 60, Confidence: 0.7425, Analyzer: "pattern", BaselineState: "new",
+			AlsoMatched: []types.MergedFinding{{RuleID: "PROMPT_INJECTION_015", Severity: types.SeverityMedium, Category: "prompt-injection"}},
+		}, {
+			RuleID: "CRED_011", Severity: types.SeverityHigh, FilePath: "a.env", Line: 1, MatchedText: "[REDACTED]",
+			Sensitive: true, Analyzer: "pattern", BaselineState: "non_baselineable",
+		}},
+		FilesScanned: 2, RulesLoaded: 191, Verdict: types.VerdictBlock, RiskScore: 86.25,
+		Baseline:         &types.BaselineSummary{Applied: true, Path: "b.json", Total: 2, New: 1, NonBaselineable: 1, GateCount: 2},
+		Duration:         1500 * time.Millisecond,
+		Skipped:          []types.SkippedFile{{Path: "link.md", Kind: types.SkippedSymlink, Resolves: types.LinkInside}},
+		Incomplete:       true,
+		Errors:           []types.ScanFailure{{Path: "big.md", Stage: types.FailureStageRead, Reason: types.FailureReasonTooLarge}},
+		FailedOperations: 1,
+		Coverage:         &types.ScanCoverage{FilesScanned: 2, Scope: types.ScanScopePath, Skipped: []types.SkippedFile{}},
+		Suppressed:       &types.SuppressionSummary{Deduplicated: 1, InlineDirectives: 2, ExcludedFiles: 3},
+	}
+	first, err := json.Marshal(original)
+	require.NoError(t, err)
+	var decoded types.ScanResult
+	require.NoError(t, json.Unmarshal(first, &decoded))
+	require.Equal(t, original, decoded)
+	second, err := json.Marshal(decoded)
+	require.NoError(t, err)
+	require.JSONEq(t, string(first), string(second))
 }
