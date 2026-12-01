@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -746,7 +747,7 @@ func writeOutput(result *scanner.ScanResult, report ...scanReport) error {
 		case "sarif":
 			formatter = &output.SARIFFormatter{Options: sarifOptions(rep)}
 		case "markdown", "md":
-			formatter = &output.MarkdownFormatter{Detections: detections(rep.res)}
+			return writeScanMarkdown(w, result, rep)
 		default:
 			formatter = &output.TerminalFormatter{
 				NoColor:    flagNoColor,
@@ -758,6 +759,21 @@ func writeOutput(result *scanner.ScanResult, report ...scanReport) error {
 
 		return formatter.Format(w, result)
 	})
+}
+
+// writeScanMarkdown writes the scan Markdown report with its local paths
+// rewritten (see reportPaths): the header names the target relative to
+// the working directory, or by its last element.
+func writeScanMarkdown(w io.Writer, result *scanner.ScanResult, rep scanReport) error {
+	paths := newReportPaths(rep.target)
+	shown := *result
+	shown.Target = paths.label(result.Target)
+	var buf bytes.Buffer
+	if err := (&output.MarkdownFormatter{Detections: detections(rep.res)}).Format(&buf, &shown); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, paths.text(buf.String()))
+	return err
 }
 
 // detections is the number of rules in the effective catalog, or 0 when

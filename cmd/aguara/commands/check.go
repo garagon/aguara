@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -966,11 +967,7 @@ func checkIncompleteLines(result *incident.CheckResult, root string) (string, []
 	summary := fmt.Sprintf("CHECK INCOMPLETE: %d dependency file(s) exceed a parsing budget and were not evaluated; the results are partial.", result.FailedOperations)
 	details := make([]string, 0, len(result.Errors)+1)
 	for _, f := range result.Errors {
-		path := f.Path
-		if rel, err := filepath.Rel(root, path); root != "" && err == nil && !strings.HasPrefix(rel, "..") {
-			path = rel
-		}
-		details = append(details, output.TerminalText(path)+": exceeds a parsing budget; its dependencies were not evaluated")
+		details = append(details, output.TerminalText(displayPath(root, f.Path))+": exceeds a parsing budget; its dependencies were not evaluated")
 	}
 	if result.FailedOperations > len(result.Errors) {
 		details = append(details, fmt.Sprintf("and %d more", result.FailedOperations-len(result.Errors)))
@@ -1236,6 +1233,19 @@ func writeCheckMarkdown(result *incident.CheckResult, plan checkPlan) error {
 }
 
 func renderCheckMarkdown(w io.Writer, result *incident.CheckResult, root string) {
+	target := root
+	if target == "" {
+		target = result.Environment
+	}
+	paths := newReportPaths(target)
+	var buf bytes.Buffer
+	writeCheckMarkdownBody(&buf, result, root, paths)
+	_, _ = io.WriteString(w, paths.text(buf.String()))
+}
+
+// writeCheckMarkdownBody writes the check Markdown report before its local
+// paths are rewritten.
+func writeCheckMarkdownBody(w io.Writer, result *incident.CheckResult, root string, paths reportPaths) {
 	fmt.Fprintf(w, "## Aguara Package Check\n\n")
 	labels := map[types.Severity]string{types.SeverityCritical: "critical", types.SeverityHigh: "warning", types.SeverityInfo: "info"}
 	counts := packageSeverityCounts(result.Findings)
@@ -1254,7 +1264,7 @@ func renderCheckMarkdown(w io.Writer, result *incident.CheckResult, root string)
 		status = strings.Join(append([]string{"**Incomplete**"}, badges...), " &nbsp; ")
 	}
 	fmt.Fprintf(w, "> %s · `%s` · %d packages · %d dependency files\n\n",
-		status, output.EscapeMarkdown(result.Environment), result.PackagesRead, len(result.Ecosystems))
+		status, output.EscapeMarkdown(paths.label(result.Environment)), result.PackagesRead, len(result.Ecosystems))
 	summary, details := checkIncompleteLines(result, root)
 	output.WriteIncompleteMarkdown(w, summary, details)
 	if line := packageCoverageLine(result.Coverage); line != "" {

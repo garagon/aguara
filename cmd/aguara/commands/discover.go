@@ -50,7 +50,9 @@ func runDiscover(cmd *cobra.Command, args []string) error {
 			// other JSON reports; the rest is the redacted result.
 			return output.EncodeJSONReport(w, reportHeader(nil), result.Redacted())
 		case "markdown", "md":
-			_, err := fmt.Fprint(w, discover.FormatMarkdown(result))
+			// Client configurations live in the home directory, which
+			// a posted report writes as ~.
+			_, err := fmt.Fprint(w, newReportPaths("").text(discover.FormatMarkdown(result)))
 			return err
 		default:
 			_, err := fmt.Fprint(w, discover.FormatTree(result))

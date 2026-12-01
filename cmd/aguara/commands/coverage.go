@@ -328,7 +328,9 @@ func detailSuffix(u packagecheck.UnsupportedEvidence) string {
 	return "; " + u.Detail
 }
 
-// displayPath shortens path to be relative to root when it lies inside.
+// displayPath shortens path to be relative to root when it lies inside,
+// whether either names the directory through a symbolic link or not (on
+// macOS a temporary directory is under /var, a link to /private/var).
 func displayPath(root, path string) string {
 	if root == "" {
 		root = "."
@@ -338,11 +340,19 @@ func displayPath(root, path string) string {
 	if err1 != nil || err2 != nil {
 		return path
 	}
-	rel, err := filepath.Rel(absRoot, absPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return path
+	paths := []string{absPath}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(absPath)); err == nil {
+		paths = append(paths, filepath.Join(dir, filepath.Base(absPath)))
 	}
-	return filepath.ToSlash(rel)
+	for _, r := range absPathForms(absRoot) {
+		for _, p := range paths {
+			rel, err := filepath.Rel(r, p)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return filepath.ToSlash(rel)
+			}
+		}
+	}
+	return path
 }
 
 func plural(n int, one, many string) string {

@@ -197,6 +197,10 @@ exported through public aliases, rather than copying a partial struct.
   filter. These can remove an enforced rule's finding before the verdict sees it.
 - `matched_text`, description and context may be redacted. Do not parse them as
   stable identifiers or expect raw secrets.
+- SARIF and Markdown reports never hold local absolute paths: paths are
+  relative to the repository, target or working directory, and the home
+  directory is `~`. JSON keeps paths as given or discovered in `environment`,
+  `target`, `path`, `requirements_file` and `errors[].path`.
 - Go results have `Duration time.Duration`; JSON exposes `duration_ms`.
 - Empty scan findings serialize as `[]`, not `null`.
 - CLI JSON from `scan`, `check` and `audit` carries a `coverage` block: files

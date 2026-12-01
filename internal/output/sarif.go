@@ -534,17 +534,7 @@ func (b *sarifBuilder) relativeToRoot(p string) (string, bool) {
 // summaries, package finding titles) to relative form, and the home
 // directory to "~".
 func (b *sarifBuilder) scrub(s string) string {
-	for _, root := range b.opts.LocalRoots {
-		if root == "" || root == string(filepath.Separator) {
-			continue
-		}
-		s = strings.ReplaceAll(s, root+string(filepath.Separator), "")
-		s = strings.ReplaceAll(s, root, ".")
-	}
-	if home := b.opts.HomeDir; home != "" && home != string(filepath.Separator) {
-		s = strings.ReplaceAll(s, home, "~")
-	}
-	return s
+	return PathScrubber{Roots: b.opts.LocalRoots, Home: b.opts.HomeDir}.Scrub(s)
 }
 
 func isAbsPath(s string) bool {

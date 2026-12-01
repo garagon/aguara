@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -13,6 +14,15 @@ import (
 // findings, the content findings (the same tables as scan's Markdown
 // report) and the recommended next steps.
 func renderAuditMarkdown(w io.Writer, result *AuditResult) {
+	paths := newReportPaths(result.Target)
+	var buf bytes.Buffer
+	writeAuditMarkdownBody(&buf, result, paths)
+	_, _ = io.WriteString(w, paths.text(buf.String()))
+}
+
+// writeAuditMarkdownBody writes the audit Markdown report before its local
+// paths are rewritten.
+func writeAuditMarkdownBody(w io.Writer, result *AuditResult, paths reportPaths) {
 	plain := output.NewStyle(true)
 	v := result.Verdict
 
@@ -20,7 +30,7 @@ func renderAuditMarkdown(w io.Writer, result *AuditResult) {
 	fmt.Fprintf(w, "> **Verdict: %s** · **Triage: %s** · `%s`\n\n",
 		output.EscapeMarkdown(strings.ToUpper(v.Status)),
 		output.EscapeMarkdown(strings.ToUpper(result.Triage.Decision)),
-		output.EscapeMarkdown(result.Target))
+		output.EscapeMarkdown(paths.label(result.Target)))
 	if result.Triage.Summary != "" {
 		fmt.Fprintf(w, "%s\n\n", output.EscapeMarkdown(result.Triage.Summary))
 	}

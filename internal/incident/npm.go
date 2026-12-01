@@ -76,7 +76,7 @@ func CheckNPM(opts CheckOptions) (*CheckResult, error) {
 		return nil, err
 	}
 	result.PackagesRead = len(packages)
-	result.Findings = append(result.Findings, unreadManifestFindings(unread)...)
+	result.Findings = append(result.Findings, unreadManifestFindings(root, unread)...)
 	// npmFindings counts findings emitted by the npm package-match
 	// step only. Mirrors the per-ecosystem accounting the
 	// packagecheck path uses for its six ecosystems.
@@ -229,8 +229,11 @@ type unreadManifest struct {
 const maxUnreadFindings = 100
 
 // unreadManifestFindings turns unread manifests into WARNING findings: the
-// packages they describe were not checked.
-func unreadManifestFindings(unread []unreadManifest) []Finding {
+// packages they describe were not checked. The title names the manifest
+// relative to the directory that holds the node_modules tree at root, so
+// no report carries the local directory in free text; Path keeps the
+// directory as discovered.
+func unreadManifestFindings(root string, unread []unreadManifest) []Finding {
 	var findings []Finding
 	for i, u := range unread {
 		if i == maxUnreadFindings {
@@ -241,9 +244,13 @@ func unreadManifestFindings(unread []unreadManifest) []Finding {
 			})
 			break
 		}
-		dir, what := filepath.Dir(u.path), "Installed package manifest "+u.path
+		name := u.path
+		if rel, err := filepath.Rel(filepath.Dir(root), u.path); err == nil && !strings.HasPrefix(rel, "..") {
+			name = filepath.ToSlash(rel)
+		}
+		dir, what := filepath.Dir(u.path), "Installed package manifest "+name
 		if u.reason == "could not be listed" {
-			dir, what = u.path, "Directory "+u.path
+			dir, what = u.path, "Directory "+name
 		}
 		findings = append(findings, Finding{
 			Severity:    SevWarning,
