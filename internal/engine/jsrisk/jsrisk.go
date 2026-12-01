@@ -34,6 +34,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/garagon/aguara/internal/scanner"
@@ -80,6 +81,13 @@ func (a *Analyzer) Name() string { return AnalyzerName }
 
 // Analyze inspects JavaScript files and returns chain-aware findings.
 // Non-JavaScript files return nil.
+//
+// The file is read with the brace-aware lexer, and every lexical pass is
+// read again the way the last release read it (legacy_lexer.go). When all
+// passes agree, as they do for almost every file, the legacy reading would
+// raise exactly the same findings. When one differs, the rules run again
+// on the legacy reading and its findings are added (withLegacyFindings):
+// the analyzer never detects less than the last release did.
 func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.Finding, error) {
 	if !isJavaScriptTarget(target) {
 		return nil, nil
@@ -87,9 +95,34 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 	if len(target.Content) == 0 {
 		return nil, nil
 	}
-	lx := &jsLexer{typescript: isTypeScriptTarget(target)}
-	m := computeMetricsWith(lx, target.Content)
-	return detect(target.RelPath, m, target.Content), nil
+	ts := isTypeScriptTarget(target)
+	lx := &jsLexer{typescript: ts, shadow: &jsLexer{typescript: ts, legacy: true}}
+	findings := detect(target.RelPath, computeMetricsWith(lx, target.Content), target.Content)
+	if lx.diverged {
+		legacy := detect(target.RelPath, computeMetricsWith(lx.shadow, target.Content), target.Content)
+		findings = withLegacyFindings(findings, legacy)
+	}
+	return findings, nil
+}
+
+// withLegacyFindings adds to findings, from the new reading, the findings
+// of the legacy reading on a rule and line the new reading did not report.
+func withLegacyFindings(findings, legacy []types.Finding) []types.Finding {
+	type ruleLine struct {
+		rule string
+		line int
+	}
+	seen := make(map[ruleLine]bool, len(findings))
+	for _, f := range findings {
+		seen[ruleLine{f.RuleID, f.Line}] = true
+	}
+	for _, f := range legacy {
+		if !seen[ruleLine{f.RuleID, f.Line}] {
+			seen[ruleLine{f.RuleID, f.Line}] = true
+			findings = append(findings, f)
+		}
+	}
+	return findings
 }
 
 // isTypeScriptTarget reports a .ts / .mts / .cts target. Only TypeScript
@@ -5729,11 +5762,20 @@ func newJSLexicalView(content []byte) jsLexicalView {
 // them once. A jsLexer belongs to one Analyze call; passes run one after
 // another and never nest, so the stacks are never shared by two live
 // passes.
+//
+// A legacy lexer reads as the last release did (legacy_lexer.go). A lexer
+// with a shadow reads every buffer again with it and records in diverged
+// whether any pass came out differently; Analyze then runs the rules on
+// the legacy reading too.
 type jsLexer struct {
 	typescript bool
+	legacy     bool
 	open32     []int32
 	open       []int
 	braces     []braceKind
+
+	shadow   *jsLexer
+	diverged bool
 }
 
 // dialect returns re for TypeScript targets and, for JavaScript targets,
@@ -5760,23 +5802,59 @@ func (lx *jsLexer) release(rc *regexContext) {
 	}
 }
 
+// legacyContext is context for the legacy reading.
+func (lx *jsLexer) legacyContext(buf []byte) *legacyRegexContext {
+	rc := newLegacyRegexContext(buf)
+	rc.typescript = lx.typescript
+	rc.open32, rc.open = lx.open32[:0], lx.open[:0]
+	return rc
+}
+
 func (lx *jsLexer) strip(content []byte) []byte {
+	if lx.legacy {
+		var rc *legacyRegexContext
+		out := legacyStrip(content, func(buf []byte) *legacyRegexContext {
+			rc = lx.legacyContext(buf)
+			return rc
+		})
+		if rc != nil {
+			lx.open32, lx.open = rc.open32[:0], rc.open[:0]
+		}
+		return out
+	}
 	var rc *regexContext
 	out := stripJSCommentsWith(content, func(buf []byte) regexClassifier {
 		rc = lx.context(buf)
 		return rc
 	})
 	lx.release(rc)
+	if lx.shadow != nil && !lx.diverged && !bytes.Equal(out, lx.shadow.strip(content)) {
+		lx.diverged = true
+	}
 	return out
 }
 
 func (lx *jsLexer) interiors(content []byte) [][2]int {
+	if lx.legacy {
+		var rc *legacyRegexContext
+		out := legacyInteriors(content, func(buf []byte) *legacyRegexContext {
+			rc = lx.legacyContext(buf)
+			return rc
+		})
+		if rc != nil {
+			lx.open32, lx.open = rc.open32[:0], rc.open[:0]
+		}
+		return out
+	}
 	var rc *regexContext
 	out := jsStringInteriorsWith(content, func(buf []byte) regexClassifier {
 		rc = lx.context(buf)
 		return rc
 	})
 	lx.release(rc)
+	if lx.shadow != nil && !lx.diverged && !slices.Equal(out, lx.shadow.interiors(content)) {
+		lx.diverged = true
+	}
 	return out
 }
 
