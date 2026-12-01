@@ -293,7 +293,8 @@ const configTemplate = `# Aguara configuration for local scans.
 # Minimum severity to report: critical, high, medium, low, info
 severity: info
 
-# Exit with code 1 if findings reach this severity
+# Exit with code 1 if findings reach this severity: critical, high, medium,
+# low or info (warning is an alias of high)
 # fail_on: high
 
 # Output format: terminal, json, sarif, markdown

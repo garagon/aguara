@@ -50,8 +50,11 @@ FUZZPARALLEL ?= 2
 build:
 	go build -trimpath $(LDFLAGS) -o $(BINARY) ./cmd/aguara
 
+# The CLI package runs most of its tests through the full command, and
+# with the race detector it can pass Go's default 10-minute package
+# timeout on a loaded runner.
 test:
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 30m ./...
 
 bench:
 	go test -run '^$$' -bench 'BenchmarkCached_(PlainText|StructuredMarkdown|JSONConfig|LargeContent|MixedWorkload)$$' -benchmem -count=3 .

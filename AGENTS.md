@@ -21,6 +21,9 @@ The installed binary's catalog is authoritative for that binary.
 | Combine content and dependency checks | `aguara audit .` |
 | Produce machine-readable audit results | `aguara audit . --format json` |
 | Gate a change in CI | `aguara audit . --ci` |
+| Gate on the audit decision | `aguara audit . --fail-on-decision review` |
+| Upload results to code scanning | `aguara audit . --format sarif -o aguara.sarif` |
+| Identify the binary and catalog | `aguara version --format json` |
 | Inspect the installed catalog | `aguara list-rules --format json` |
 | Understand a detection | `aguara explain SC-EX-007` |
 | Refresh signed advisory data | `aguara update` |
@@ -141,6 +144,43 @@ Use the actual types in [internal/types/types.go](internal/types/types.go),
 exported through public aliases, rather than copying a partial struct.
 
 - Severity is numeric in JSON: INFO=0, LOW=1, MEDIUM=2, HIGH=3, CRITICAL=4.
+  In this checkout findings also carry `severity_label` and scan results
+  `verdict_label`; the numbers stay. Package findings use CRITICAL, WARNING
+  and INFO; for `--fail-on` they count as critical, high and info.
+- CLI JSON from `scan`, `check` and `audit` starts with `schema_version`
+  (`1.x`), `tool` and `catalog` (counts and a digest of the rule set);
+  `discover` JSON starts with `schema_version` and `tool`. A new field or a
+  new value in an open list (finding `kind`, triage reason `kind`,
+  ecosystems) bumps the minor; a removed, renamed or retyped field, or a new
+  value in a closed list (an enum in the schema; each schema's description
+  names its closed lists, such as `verdict.status`, `coverage.scope`, the
+  `errors` stages and reasons, the `skipped` kinds and
+  `unsupported_evidence.reason`), bumps the major. Ignore fields you do not know. The schemas are in
+  [schema/](schema/); `aguara version --format json` prints the same
+  identity.
+- `fingerprint` on a finding is the value baselines and SARIF
+  `partialFingerprints` use; it is absent when the matched text is
+  redacted. `baseline_state` (`new`, `baselined`, `non_baselineable`)
+  appears when a baseline is applied. GitHub code scanning does not track
+  alerts by this value; it uses the line hash its upload action computes.
+- `severity_label`, `fingerprint` and the rounding of `confidence` and
+  `score` are added when a `ScanResult` is marshalled. `Finding` and
+  `MergedFinding` keep Go's default JSON encoding, so a struct that embeds
+  `aguara.Finding` marshals its own fields too, and `json.Marshal` of a
+  `Finding` on its own has the v0.29.0 fields plus `also_matched` and
+  `baseline_state`. Library callers read the new fields through
+  `aguara.MergedFinding` and `aguara.SuppressionSummary`.
+- Full deduplication keeps one finding per file and line. The survivor
+  lists the rules it absorbed in `also_matched`, and `suppressed` counts
+  findings removed by dedup and filters. A short report is not proof that
+  nothing else matched.
+- Exit codes: 0 no gate tripped (findings may exist), 1 a gate tripped, 2
+  an error, misuse, or an incomplete scan or package check. An incomplete
+  run writes its report first (`complete: false`, SARIF
+  `executionSuccessful: false`) and exits 2 even when a gate was crossed.
+  `--fail-on` takes critical, high, medium, low or info on every command
+  (`warning` is high). `audit --fail-on-decision review|stop` gates on the
+  triage decision; an incomplete audit is never `proceed`.
 - `decision_impact` distinguishes `context` and `review`; it is not a downstream
   application's allow/block policy.
 - `verdict` (clean=0, flag=1, block=2) depends on the scan profile. A finding
@@ -158,6 +198,10 @@ exported through public aliases, rather than copying a partial struct.
   filter. These can remove an enforced rule's finding before the verdict sees it.
 - `matched_text`, description and context may be redacted. Do not parse them as
   stable identifiers or expect raw secrets.
+- SARIF and Markdown reports never hold local absolute paths: paths are
+  relative to the repository, target or working directory, and the home
+  directory is `~`. JSON keeps paths as given or discovered in `environment`,
+  `target`, `path`, `requirements_file` and `errors[].path`.
 - Go results have `Duration time.Duration`; JSON exposes `duration_ms`.
 - Empty scan findings serialize as `[]`, not `null`.
 - CLI JSON from `scan`, `check` and `audit` carries a `coverage` block: files

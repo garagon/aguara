@@ -16,7 +16,7 @@ concurrency:
 jobs:
   coverage:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Test with coverage
-        run: go test -race -count=1 -coverprofile=coverage.out ./...
+        run: go test -race -count=1 -timeout 30m -coverprofile=coverage.out ./...
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
