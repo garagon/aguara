@@ -1,13 +1,17 @@
 package commands
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/garagon/aguara/internal/incident"
 	"github.com/garagon/aguara/internal/output"
 	"github.com/garagon/aguara/internal/rulecatalog"
 	"github.com/garagon/aguara/internal/rulemeta"
+	"github.com/garagon/aguara/internal/scanner"
 	"github.com/garagon/aguara/internal/types"
 )
 
@@ -63,6 +67,9 @@ func builtinCatalog() *rulecatalog.Resolution {
 // sarifOptions builds the SARIF run options for a report.
 func sarifOptions(rep scanReport) output.SARIFOptions {
 	opts := output.SARIFOptions{Category: flagSARIFCategory, Commit: toolInfo().Commit}
+	if home, err := os.UserHomeDir(); err == nil {
+		opts.HomeDir = filepath.Clean(home)
+	}
 	if rep.res != nil {
 		opts.Catalog = rulemeta.Index(rep.res.Catalog(""))
 		opts.BuiltinRules = rulecatalog.BuiltinIDs()
@@ -89,10 +96,45 @@ func sarifInvocation(runErr error, threshold string, notes []output.SARIFNotific
 		ExitCodeDescription: gateDescription(runErr, threshold),
 		Notifications:       append([]output.SARIFNotification(nil), notes...),
 	}
-	if code == exitError {
+	// An incomplete scan or check gets one notification per failed
+	// operation from its result (WriteSARIF for a scan,
+	// checkIncompleteNotifications for a check); repeating the command
+	// error would only restate their summary.
+	if code == exitError && !isIncompleteRun(runErr) {
 		inv.Notifications = append(inv.Notifications, output.SARIFNotification{Level: "error", Message: runErr.Error()})
 	}
 	return inv
+}
+
+// isIncompleteRun reports whether err is the error of a scan or check that
+// wrote a partial report.
+func isIncompleteRun(err error) bool {
+	var incomplete *scanner.IncompleteError
+	return errors.As(err, &incomplete) || errors.Is(err, errCheckIncomplete)
+}
+
+// checkIncompleteNotifications are the SARIF notifications of an
+// incomplete package check: the summary and one error per dependency file
+// it could not evaluate, located at the file when it is under base.
+func checkIncompleteNotifications(result *incident.CheckResult, base string) []output.SARIFNotification {
+	if result == nil || !result.Incomplete {
+		return nil
+	}
+	summary, _ := checkIncompleteLines(result, "")
+	notes := []output.SARIFNotification{{Level: "error", Message: summary}}
+	for _, f := range result.Errors {
+		n := output.SARIFNotification{Level: "error", Message: "Exceeds a parsing budget; its dependencies were not evaluated."}
+		if uri := sourceRelativeURI(base, f.Path); uri != "" {
+			n.URI, n.Line = uri, 1
+		} else {
+			n.Message = filepath.Base(f.Path) + ": exceeds a parsing budget; its dependencies were not evaluated."
+		}
+		notes = append(notes, n)
+	}
+	if result.FailedOperations > len(result.Errors) {
+		notes = append(notes, output.SARIFNotification{Level: "error", Message: fmt.Sprintf("and %d more dependency files over a parsing budget", result.FailedOperations-len(result.Errors))})
+	}
+	return notes
 }
 
 // sarifURIBase returns how SARIF artifact URIs are rooted for a scan of

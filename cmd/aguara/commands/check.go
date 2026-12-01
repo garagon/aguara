@@ -1202,6 +1202,7 @@ func writeCheckSARIF(result *incident.CheckResult, plan checkPlan, runErr error)
 	output.ToolVersion = Version
 	base, inTree := sarifSourceRoot(plan.rootPath)
 	external, notes := packageSARIFResults(result.Findings, base)
+	notes = append(checkIncompleteNotifications(result, base), notes...)
 	opts := sarifOptions(scanReport{runErr: runErr, threshold: flagCheckFailOn, notes: notes})
 	opts.InWorkTree = inTree
 	opts.LocalRoots = localRoots(plan.rootPath)

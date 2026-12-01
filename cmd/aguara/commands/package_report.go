@@ -64,6 +64,11 @@ var packageRules = map[string]packageRule{
 		description: "A requirements file includes another file that Aguara did not read, so the pins in it were not checked.",
 		remediation: "Make the included file readable inside the checked directory, or check it where it is.",
 	},
+	incident.KindUnreadManifest: {
+		name:        "Installed package manifest not checked",
+		description: "An installed package's package.json, or a package directory, could not be read, so the packages it describes were not checked against package intelligence.",
+		remediation: "Inspect the package directory by hand: only a readable regular package.json can be checked.",
+	},
 }
 
 // packageRuleID is the SARIF rule ID of a package finding.
@@ -147,9 +152,10 @@ func packageSARIFResults(findings []incident.Finding, base string) ([]output.SAR
 			Category:        "supply-chain",
 			HelpURI:         packageDocsURI,
 			Severity:        sev,
-			// An unread include is a gap in what was checked, not a
-			// compromise: it gates like any WARNING package finding
-			// (high), but code scanning ranks it in the medium band.
+			// An unread include or installed manifest is a gap in what
+			// was checked, not a compromise: it gates like any WARNING
+			// package finding (high), but code scanning ranks it in the
+			// medium band.
 			SecuritySeverity: packageSecuritySeverity(f),
 			Message:          f.Title,
 			URI:              uri,
@@ -163,14 +169,15 @@ func packageSARIFResults(findings []incident.Finding, base string) ([]output.SAR
 }
 
 // unreadIncludeSecuritySeverity is the SARIF security-severity of
-// CHECK_UNRESOLVED_INCLUDE: the MEDIUM score, inside GitHub's 4.0 to 6.9
-// medium band.
+// CHECK_UNRESOLVED_INCLUDE and CHECK_UNREAD_MANIFEST, coverage gaps rather
+// than compromises: the MEDIUM score, inside GitHub's 4.0 to 6.9 medium
+// band.
 const unreadIncludeSecuritySeverity = "5.5"
 
 // packageSecuritySeverity overrides the score of finding classes whose
 // risk is lower than their gate level; "" keeps the level's score.
 func packageSecuritySeverity(f incident.Finding) string {
-	if f.Kind == incident.KindUnresolvedInclude {
+	if f.Kind == incident.KindUnresolvedInclude || f.Kind == incident.KindUnreadManifest {
 		return unreadIncludeSecuritySeverity
 	}
 	return ""

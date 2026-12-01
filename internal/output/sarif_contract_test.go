@@ -309,6 +309,36 @@ func TestSARIFRunPropertiesHoldNoLocalAbsolutePaths(t *testing.T) {
 	require.Contains(t, text, `"applied": true`, "the baseline summary stays, only its outside path goes")
 }
 
+// Package finding titles can name an installed manifest by its absolute
+// path: result messages are scrubbed like notifications, and a path under
+// the home directory but outside the repository keeps only "~".
+func TestSARIFMessagesHoldNoLocalAbsolutePaths(t *testing.T) {
+	home := filepath.Join(string(filepath.Separator), "Users", "someone")
+	root := filepath.Join(home, "src", "repo")
+	ext := []output.SARIFExternalResult{{
+		RuleID: "CHECK_UNREAD_MANIFEST", RuleName: "Installed package manifest not checked", Category: "supply-chain",
+		Severity: types.SeverityHigh, URI: "node_modules/x", Line: 1,
+		Message: "Installed package manifest " + filepath.Join(root, "node_modules", "x", "package.json") + " could not be read; its packages were not checked",
+	}}
+	_, raw := formatSARIF(t, nil, ext, output.SARIFOptions{
+		LocalRoots: []string{root},
+		HomeDir:    home,
+		Invocation: &output.SARIFInvocation{ExecutionSuccessful: true, Notifications: []output.SARIFNotification{
+			{Level: "warning", Message: "Installed package manifest " + filepath.Join(home, ".npm-global", "lib", "node_modules", "y", "package.json") + " could not be read"},
+		}},
+	})
+	text := string(raw)
+	require.NotContains(t, text, home)
+	require.Contains(t, text, "Installed package manifest "+jsonText(filepath.Join("node_modules", "x", "package.json"))+" could not be read")
+	require.Contains(t, text, "Installed package manifest ~"+jsonText(filepath.Join(string(filepath.Separator), ".npm-global", "lib", "node_modules", "y", "package.json"))+" could not be read")
+}
+
+// jsonText is s as it appears inside a JSON string.
+func jsonText(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b[1 : len(b)-1])
+}
+
 func TestSARIFCWETagsArePadded(t *testing.T) {
 	result := &types.ScanResult{Findings: []types.Finding{
 		{RuleID: "THIRDPARTY_006", RuleName: "Unescaped user input in HTML output", Severity: types.SeverityHigh, Category: "third-party-content", FilePath: "a.js", Line: 1},

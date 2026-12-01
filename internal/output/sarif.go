@@ -102,6 +102,10 @@ type SARIFOptions struct {
 	// text are made relative to the first root that contains them, and
 	// dropped when none does, so no local absolute path reaches SARIF.
 	LocalRoots []string
+	// HomeDir, when set, is written as "~" in free text (result and
+	// notification messages, text properties) that names a path outside
+	// every local root, such as an installed package outside the project.
+	HomeDir string
 }
 
 // SARIFInvocation is runs[0].invocations[0]. Notifications are tool
@@ -527,7 +531,8 @@ func (b *sarifBuilder) relativeToRoot(p string) (string, bool) {
 }
 
 // scrub rewrites the local roots inside free text (error messages, triage
-// summaries) to relative form.
+// summaries, package finding titles) to relative form, and the home
+// directory to "~".
 func (b *sarifBuilder) scrub(s string) string {
 	for _, root := range b.opts.LocalRoots {
 		if root == "" || root == string(filepath.Separator) {
@@ -535,6 +540,9 @@ func (b *sarifBuilder) scrub(s string) string {
 		}
 		s = strings.ReplaceAll(s, root+string(filepath.Separator), "")
 		s = strings.ReplaceAll(s, root, ".")
+	}
+	if home := b.opts.HomeDir; home != "" && home != string(filepath.Separator) {
+		s = strings.ReplaceAll(s, home, "~")
 	}
 	return s
 }
@@ -679,7 +687,7 @@ func (b *sarifBuilder) addExternal(ext SARIFExternalResult) {
 		RuleID:    ext.RuleID,
 		RuleIndex: idx,
 		Level:     severityToLevel(ext.Severity),
-		Message:   sarifMessage{Text: ext.Message},
+		Message:   sarifMessage{Text: b.scrub(ext.Message)},
 		Locations: []sarifLocation{b.location(ext.URI, ext.Line, 0)},
 	}
 	if ext.Fingerprint != "" {

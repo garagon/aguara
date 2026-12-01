@@ -1083,6 +1083,7 @@ func writeAuditSARIF(result *AuditResult, runErr error) error {
 	output.ToolVersion = Version
 	base, _ := sarifSourceRoot(result.Target)
 	external, notes := packageSARIFResults(result.Check.Findings, base)
+	notes = append(checkIncompleteNotifications(result.Check, base), notes...)
 	opts := sarifOptions(scanReport{res: result.rules, target: result.Target, runErr: runErr, threshold: flagAuditFailOn, notes: notes})
 	opts.Properties = map[string]any{
 		"audit": map[string]any{
