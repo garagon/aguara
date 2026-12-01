@@ -32,7 +32,9 @@ func exitCodesHelp(gateLine string) string {
 		s += "  " + gateLine + "\n"
 	}
 	return s + "  2  The command failed or was used incorrectly (an invalid flag or value,\n" +
-		"     an unreadable target, invalid rule configuration, an incomplete scan).\n" +
+		"     an unreadable target, invalid rule configuration), or the scan or\n" +
+		"     package check is incomplete: its report is still written, marked\n" +
+		"     incomplete, and the exit code is 2 even when a gate was reached.\n" +
 		"     Treat it as a failed check, never as a clean result."
 }
 

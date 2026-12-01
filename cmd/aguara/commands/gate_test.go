@@ -192,6 +192,7 @@ func TestHelpDocumentsExitCodesAndVocabulary(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, c.Long, "Exit codes:", cmd)
 		require.Contains(t, c.Long, "  2  The command failed", cmd)
+		require.Contains(t, c.Long, "its report is still written", cmd)
 		require.True(t, strings.Contains(c.Long, "critical, high, medium, low or info"), cmd)
 	}
 	c, _, err := rootCmd.Find([]string{"audit"})
