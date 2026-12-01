@@ -427,17 +427,23 @@ func TestHashbangLineIsAComment(t *testing.T) {
 func TestLexerBraceWorkIsLinear(t *testing.T) {
 	n := 20000
 	inputs := map[string][]byte{
-		"deep blocks":              []byte(strings.Repeat("{", n) + strings.Repeat("} /x/.test(s);", n)),
-		"deep objects":             []byte("x = " + strings.Repeat("{a:", n) + "1" + strings.Repeat("} / 2", n)),
-		"function bodies":          []byte(strings.Repeat("function   f  (a, b)   {", n) + strings.Repeat("}", n)),
-		"function expressions":     []byte(strings.Repeat("x = async function  g () {", n) + strings.Repeat("} / 2;", n)),
-		"whitespace before braces": []byte(strings.Repeat("if (a)"+strings.Repeat(" ", 64)+"{} /x/;", n/16)),
-		"substitutions":            []byte(strings.Repeat("`${", n) + strings.Repeat("}`", n)),
-		"division misreads":        []byte(strings.Repeat("=/[", n) + "\n" + strings.Repeat("a\n/ b\n", n)),
-		"type arguments":           []byte(strings.Repeat("class G<A<B>, C> {} x = 1 > {} / 2; a<b>{", n/4) + strings.Repeat("}", n/4)),
-		"long names":               []byte(strings.Repeat("x = function "+strings.Repeat("n", 40)+"() {} / 2; class "+strings.Repeat("C", 40)+" extends B {}", n/16)),
-		"colons":                   []byte(strings.Repeat("a ? b : {", n) + strings.Repeat("} / 2", n)),
-		"dots across lines":        []byte(strings.Repeat("o."+strings.Repeat(" ", 30)+"\ndefault / 2;\n// c.\nreturn /x/;\n", n/16)),
+		"deep blocks":                []byte(strings.Repeat("{", n) + strings.Repeat("} /x/.test(s);", n)),
+		"deep objects":               []byte("x = " + strings.Repeat("{a:", n) + "1" + strings.Repeat("} / 2", n)),
+		"function bodies":            []byte(strings.Repeat("function   f  (a, b)   {", n) + strings.Repeat("}", n)),
+		"function expressions":       []byte(strings.Repeat("x = async function  g () {", n) + strings.Repeat("} / 2;", n)),
+		"whitespace before braces":   []byte(strings.Repeat("if (a)"+strings.Repeat(" ", 64)+"{} /x/;", n/16)),
+		"substitutions":              []byte(strings.Repeat("`${", n) + strings.Repeat("}`", n)),
+		"division misreads":          []byte(strings.Repeat("=/[", n) + "\n" + strings.Repeat("a\n/ b\n", n)),
+		"type arguments":             []byte(strings.Repeat("class G<A<B>, C> {} x = 1 > {} / 2; a<b>{", n/4) + strings.Repeat("}", n/4)),
+		"long names":                 []byte(strings.Repeat("x = function "+strings.Repeat("n", 40)+"() {} / 2; class "+strings.Repeat("C", 40)+" extends B {}", n/16)),
+		"colons":                     []byte(strings.Repeat("a ? b : {", n) + strings.Repeat("} / 2", n)),
+		"dots across lines":          []byte(strings.Repeat("o."+strings.Repeat(" ", 30)+"\ndefault / 2;\n// c.\nreturn /x/;\n", n/16)),
+		"decimal points":             []byte(strings.Repeat("x = "+strings.Repeat("1", 30)+".\nreturn /x/;\n", n/16)),
+		"return types":               []byte(strings.Repeat("g = function (): A<B>[] | 'a' | [C, D] | { e: F } { return 1; } / 2; ", n/16)),
+		"string types before braces": []byte(strings.Repeat("'"+strings.Repeat("s", 200)+"'{}", n/16)),
+		"decorators":                 []byte(strings.Repeat("C = @a @b("+strings.Repeat("x, ", 40)+") @ns.c class {} / 2; ", n/16)),
+		"implements lists":           []byte(strings.Repeat("class G implements A<T>, B<U>, C {} a < b > {} / 2; ", n/16)),
+		"generators":                 []byte(strings.Repeat("v = function* () {} / 2; f(async function* () {} / 3); ", n/16)),
 	}
 	for _, typescript := range []bool{false, true} {
 		for name, src := range inputs {
