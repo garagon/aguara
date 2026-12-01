@@ -17,8 +17,9 @@ import (
 //
 // The analyzer runs it next to the brace-aware reading (jsLexer.shadow):
 // every lexical pass is read both ways and, when any pass differs, the
-// rules run again on the legacy reading and their findings are added to
-// the new reading's (Analyzer.Analyze). Whatever the new classifier
+// rules run again on the legacy reading and their findings are merged into
+// the new reading's by rule and line, keeping the more severe of two
+// (Analyzer.Analyze, withLegacyFindings). Whatever the new classifier
 // decides, a file is never analyzed with less than the last release saw.
 // Like the new reading, each pass is linear in its buffer: one forward
 // paren stack, a look back over the whitespace and the keyword-length word
