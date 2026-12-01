@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -167,9 +168,13 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	}
 	applyIntelFreshness(&result.Intel, time.Now().UTC())
 
-	// The gate is decided before the report is written so SARIF can
-	// record the exit code; deciding it has no side effects.
-	gateErr := checkGate(result, flagCheckFailOn, ciFailOnSource(cmd.Flags().Changed("fail-on"), flagCheckCI))
+	// How the run ends is decided before the report is written so SARIF
+	// can record the exit code; deciding it has no side effects. An
+	// incomplete check is an error (exit 2) whatever the threshold.
+	gateErr := checkIncompleteError(result)
+	if gateErr == nil {
+		gateErr = checkGate(result, flagCheckFailOn, ciFailOnSource(cmd.Flags().Changed("fail-on"), flagCheckCI))
+	}
 	var err2 error
 	switch flagFormat {
 	case "json":
@@ -274,6 +279,13 @@ type checkPlan struct {
 	// in the coverage block so an unread lockfile cannot pass as a
 	// clean check. Scoped to the requested ecosystems when explicit.
 	unsupported []packagecheck.UnsupportedEvidence
+	// manifests are the dependency manifests found under the root
+	// (package.json, pyproject.toml, Cargo.toml, ...). Those that declare
+	// dependencies no lockfile covers are added to the coverage block.
+	manifests []packagecheck.Manifest
+	// discoveryRoot is the directory the unsupported and manifest walk
+	// started from; lockfile coverage stops there.
+	discoveryRoot string
 }
 
 // intelEcosystems returns the OSV bucket IDs the plan needs intel
@@ -669,16 +681,19 @@ func buildCheckPlanFor(ecoFlags []string, path string, implicit bool) (checkPlan
 }
 
 // discoverUnsupported records dependency files under root that no parser
-// reads. Explicit --ecosystem plans only report those ecosystems.
+// reads, and the dependency manifests there. Explicit --ecosystem plans
+// only report those ecosystems.
 func (p *checkPlan) discoverUnsupported(root string, ecosystems []string) error {
 	if !statDir(root) {
 		return nil
 	}
-	found, err := packagecheck.DiscoverUnsupported(root, ecosystems)
+	found, err := packagecheck.DiscoverUnevaluated(root, ecosystems)
 	if err != nil {
 		return fmt.Errorf("check: discover %s: %w", root, err)
 	}
-	p.unsupported = found
+	p.unsupported = found.Unsupported
+	p.manifests = found.Manifests
+	p.discoveryRoot = root
 	return nil
 }
 
@@ -900,7 +915,105 @@ func runCheckPlan(plan checkPlan, override *incident.IntelOverride) (*incident.C
 		result = mergeCheckResults(parts, plan.rootPath)
 	}
 	result.Coverage = checkCoverage(plan, result, run)
+	// Files listed as not evaluated can still pin exact versions: a
+	// package.json without a lockfile that pins a compromised release
+	// installs it. Those pins are matched; the rest of the file stays
+	// unevaluated.
+	pins := 0
+	for _, u := range result.Coverage.UnsupportedEvidence {
+		pins += u.PinCount()
+	}
+	if pins > 0 {
+		for _, hit := range packagecheck.MatchPins(incident.MatcherForOverride(override), result.Coverage.UnsupportedEvidence) {
+			result.Findings = append(result.Findings, pinFinding(hit))
+		}
+	}
+	recordCheckFailures(result, plan.manifests)
 	return result, nil
+}
+
+// errCheckIncomplete is the error of a check that could not evaluate a
+// dependency file it found; the CLI writes the report first, then exits 2.
+var errCheckIncomplete = errors.New("check incomplete")
+
+// recordCheckFailures marks the result incomplete for each dependency
+// manifest that exceeds a parsing budget: its dependencies are unknown,
+// and unlike a file the check cannot read (listed under
+// coverage.unsupported_evidence), it is a file the check refused to
+// evaluate. Every other result stays in the report.
+func recordCheckFailures(result *incident.CheckResult, manifests []packagecheck.Manifest) {
+	result.Errors = []types.ScanFailure{}
+	for _, m := range manifests {
+		if errors.Is(m.Failure, packagecheck.ErrBudget) {
+			result.Errors = append(result.Errors, types.ScanFailure{Path: m.Path, Stage: types.FailureStageRead, Reason: types.FailureReasonBudget})
+		}
+	}
+	sort.Slice(result.Errors, func(i, j int) bool { return result.Errors[i].Path < result.Errors[j].Path })
+	result.FailedOperations = len(result.Errors)
+	if len(result.Errors) > types.MaxReportedFailures {
+		result.Errors = result.Errors[:types.MaxReportedFailures]
+	}
+	result.Incomplete = result.FailedOperations > 0
+}
+
+// checkIncompleteLines is the terminal notice of an incomplete check: a
+// summary and one line per listed file, paths relative to root when they
+// are inside it. Both are empty for a complete check.
+func checkIncompleteLines(result *incident.CheckResult, root string) (string, []string) {
+	if result == nil || !result.Incomplete {
+		return "", nil
+	}
+	summary := fmt.Sprintf("CHECK INCOMPLETE: %d dependency file(s) exceed a parsing budget and were not evaluated; the results are partial.", result.FailedOperations)
+	details := make([]string, 0, len(result.Errors)+1)
+	for _, f := range result.Errors {
+		path := f.Path
+		if rel, err := filepath.Rel(root, path); root != "" && err == nil && !strings.HasPrefix(rel, "..") {
+			path = rel
+		}
+		details = append(details, output.TerminalText(path)+": exceeds a parsing budget; its dependencies were not evaluated")
+	}
+	if result.FailedOperations > len(result.Errors) {
+		details = append(details, fmt.Sprintf("and %d more", result.FailedOperations-len(result.Errors)))
+	}
+	return summary, details
+}
+
+// checkIncompleteError is the command error of an incomplete check.
+func checkIncompleteError(result *incident.CheckResult) error {
+	if result == nil || !result.Incomplete {
+		return nil
+	}
+	return fmt.Errorf("%w: %d dependency file(s) exceed a parsing budget and were not evaluated, listed under errors", errCheckIncomplete, result.FailedOperations)
+}
+
+// pinFinding reports an exact pin in a file that was not otherwise
+// evaluated (a manifest without a lockfile, a requirements file under a
+// name discovery does not read) that matches malicious-package
+// intelligence.
+func pinFinding(hit packagecheck.Hit) incident.Finding {
+	ecoToken := osvIDToEcoToken[hit.Ref.Ecosystem]
+	switch hit.Ref.Ecosystem {
+	case intel.EcosystemNPM:
+		ecoToken = ecoNPM
+	case intel.EcosystemPyPI:
+		ecoToken = ecoPythonLock
+	}
+	title, _ := ecosystemFindingText(ecoToken, hit)
+	remediation := fmt.Sprintf("Remove or change the %s pin in %s so no affected release is selected, without installing the compromised version, then generate a lockfile and check again. Rotate credentials reachable from environments and CI runs that installed it.",
+		hit.Ref.Name, filepath.Base(hit.Ref.Path))
+	return incident.Finding{
+		Severity:    incident.SevCritical,
+		Kind:        incident.KindCompromisedPackage,
+		Title:       title,
+		Detail:      hit.Record.Summary,
+		Path:        hit.Ref.Path,
+		Line:        hit.Ref.Line,
+		Remediation: remediation,
+		AdvisoryIDs: hit.AdvisoryIDs,
+		Ecosystem:   hit.Ref.Ecosystem,
+		Package:     hit.Ref.Name,
+		Version:     hit.Ref.Version,
+	}
 }
 
 // runPackagecheckPlan runs the packagecheck Runner against every
@@ -1016,14 +1129,26 @@ func mergeCheckResults(parts []*incident.CheckResult, rootPath string) *incident
 // remediation) pair for a Hit. The wording stays close to the
 // ecosystem's native tooling so the user can copy-paste the
 // remediation into their package manager without translation.
+//
+// The title names every advisory that matched, the same IDs the finding's
+// advisory_ids array lists.
 func ecosystemFindingText(ecoToken string, hit packagecheck.Hit) (title, remediation string) {
 	name, version, id := hit.Ref.Name, hit.Ref.Version, hit.Record.ID
+	if len(hit.AdvisoryIDs) > 0 {
+		id = strings.Join(hit.AdvisoryIDs, ", ")
+	}
 	switch ecoToken {
 	case ecoPythonLock:
 		return pythonLockFindingText(hit)
 	case ecoGo:
-		return fmt.Sprintf("%s %s is a known compromised Go module (%s)", name, version, id),
-			fmt.Sprintf("Remove %s %s from your go.mod and re-run `go mod tidy`. Rotate any tokens reachable from CI runs that included the compromised version.", name, version)
+		remediation := fmt.Sprintf("Remove %s %s from your go.mod and re-run `go mod tidy`. Rotate any tokens reachable from CI runs that included the compromised version.", name, version)
+		if hit.Ref.Replacement != "" {
+			remediation += fmt.Sprintf(" go.mod replaces %s with %s, so builds use the replacement; check that the replacement does not ship the compromised code, and remove the requirement once nothing needs it.", name, hit.Ref.Replacement)
+		}
+		if hit.Ref.Excluded {
+			remediation += fmt.Sprintf(" go.mod also excludes %s %s, so the go command (1.16 and later) ignores this requirement and selects another version; remove the require line, and check which version of %s go.sum and the build use.", name, version, name)
+		}
+		return fmt.Sprintf("%s %s is a known compromised Go module (%s)", name, version, id), remediation
 	case ecoCargo:
 		return fmt.Sprintf("%s %s is a known compromised Rust crate (%s)", name, version, id),
 			fmt.Sprintf("Run `cargo update -p %s` or pin a fixed version in Cargo.toml. Rotate secrets reachable from builds that used the compromised crate.", name)
@@ -1179,6 +1304,13 @@ func renderCheckTerminal(w io.Writer, result *incident.CheckResult, plan checkPl
 		}
 		fmt.Fprintln(w)
 	}
+	if summary, details := checkIncompleteLines(result, plan.rootPath); summary != "" {
+		fmt.Fprintf(w, "  %s %s\n", st.SeverityIcon("CRITICAL"), st.RedBold(summary))
+		for _, line := range details {
+			fmt.Fprintf(w, "    %s\n", st.Dim(line))
+		}
+		fmt.Fprintln(w)
+	}
 
 	// Provenance line: which intel answered this scan, and how old it is.
 	// Suppressed under --ci to keep stdout to findings (a stale local
@@ -1188,6 +1320,10 @@ func renderCheckTerminal(w io.Writer, result *incident.CheckResult, plan checkPl
 		fmt.Fprintf(w, "  %s\n\n", st.Yellow(note))
 	}
 
+	if len(result.Findings) == 0 && result.Incomplete {
+		fmt.Fprintf(w, "  %s %s\n\n", st.SeverityIcon("MEDIUM"), st.Yellow("No known-compromised packages in what was evaluated; the check is incomplete."))
+		return nil
+	}
 	if len(result.Findings) == 0 {
 		fmt.Fprintf(w, "  %s\n\n", noPackageFindingsLine(st, result.Coverage))
 		return nil
@@ -1222,30 +1358,6 @@ func renderCheckTerminal(w io.Writer, result *incident.CheckResult, plan checkPl
 		fmt.Fprintln(w)
 	}
 
-	// Action guidance is ecosystem-specific because `aguara clean`
-	// only knows how to remove the Python compromise artifacts.
-	// Maven / NuGet / Go / Rust / PHP / Ruby / npm get
-	// generic "update / remove / rebuild lockfile / rotate
-	// credentials" guidance; the Python path keeps the
-	// `aguara clean` recommendation since it owns the
-	// persistence-artifact cleanup.
-	fmt.Fprintf(w, "%s\n\n", st.SectionHeader("ACTION REQUIRED", width))
-	switch ecosystem {
-	case ecoPython:
-		fmt.Fprintln(w, "  1. Run 'aguara clean' to remove malicious files and persistence artifacts")
-		fmt.Fprintln(w, "  2. Rotate ALL credentials listed above")
-		fmt.Fprintln(w, "  3. If running K8s: kubectl get pods -n kube-system | grep node-setup")
-	default:
-		// Single packagecheck ecosystem, or single npm, or
-		// multi-ecosystem: same guidance shape (the
-		// per-ecosystem package-manager commands live in each
-		// Finding.Remediation, not in this summary).
-		fmt.Fprintln(w, "  1. Update or remove the affected packages in the relevant manifest and rebuild the lockfile")
-		fmt.Fprintln(w, "  2. Rotate ALL credentials reachable from builds / CI runs that used the compromised versions")
-		fmt.Fprintln(w, "  3. Audit recent CI runs, especially trusted-publishing / OIDC steps")
-	}
-
-	// Build summary line
 	critCount := 0
 	warnCount := 0
 	for _, f := range result.Findings {
@@ -1256,6 +1368,49 @@ func renderCheckTerminal(w io.Writer, result *incident.CheckResult, plan checkPl
 			warnCount++
 		}
 	}
+
+	if critCount > 0 {
+		// A compromised package or artifact was found. Action
+		// guidance is ecosystem-specific because `aguara clean`
+		// only knows how to remove the Python compromise artifacts.
+		// Maven / NuGet / Go / Rust / PHP / Ruby / npm get
+		// generic "update / remove / rebuild lockfile / rotate
+		// credentials" guidance; the Python path keeps the
+		// `aguara clean` recommendation since it owns the
+		// persistence-artifact cleanup.
+		fmt.Fprintf(w, "%s\n\n", st.SectionHeader("ACTION REQUIRED", width))
+		switch ecosystem {
+		case ecoPython:
+			fmt.Fprintln(w, "  1. Run 'aguara clean' to remove malicious files and persistence artifacts")
+			fmt.Fprintln(w, "  2. Rotate ALL credentials listed above")
+			fmt.Fprintln(w, "  3. If running K8s: kubectl get pods -n kube-system | grep node-setup")
+		default:
+			// Single packagecheck ecosystem, or single npm, or
+			// multi-ecosystem: same guidance shape (the
+			// per-ecosystem package-manager commands live in each
+			// Finding.Remediation, not in this summary).
+			fmt.Fprintln(w, "  1. Update or remove the affected packages in the relevant manifest and rebuild the lockfile")
+			fmt.Fprintln(w, "  2. Rotate ALL credentials reachable from builds / CI runs that used the compromised versions")
+			fmt.Fprintln(w, "  3. Audit recent CI runs, especially trusted-publishing / OIDC steps")
+		}
+	} else if warnCount > 0 {
+		// Warnings only: something needs a look (an include that was
+		// not read, an artifact to inspect), but no critical finding
+		// calls for the compromise response and credential rotation.
+		// Each warning's own remediation says what to do.
+		fmt.Fprintf(w, "%s\n\n", st.SectionHeader("REVIEW", width))
+		fmt.Fprintln(w, "  Review the files listed above:")
+		seen := map[string]bool{}
+		for _, f := range result.Findings {
+			if f.Severity != incident.SevWarning || f.Remediation == "" || seen[f.Remediation] {
+				continue
+			}
+			seen[f.Remediation] = true
+			fmt.Fprintf(w, "  - %s\n", output.TerminalText(f.Remediation))
+		}
+	}
+
+	// Build summary line
 	var parts []string
 	if critCount > 0 {
 		parts = append(parts, st.RedBold(fmt.Sprintf("%d critical", critCount)))

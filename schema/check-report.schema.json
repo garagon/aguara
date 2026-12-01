@@ -112,7 +112,7 @@
           ]
         },
         "kind": {
-          "description": "Finding class: compromised_package, cached_package, cached_artifact, pth_executable, pth_oversized, persistence_artifact or unresolved_include; new classes may be added. SARIF rule IDs are CHECK_ and the upper-cased kind.",
+          "description": "Finding class: compromised_package, cached_package, cached_artifact, pth_executable, pth_oversized, persistence_artifact, unresolved_include or unread_manifest; new classes may be added. SARIF rule IDs are CHECK_ and the upper-cased kind.",
           "type": "string"
         },
         "title": {
@@ -140,7 +140,7 @@
           }
         },
         "ecosystem": {
-          "description": "OSV ecosystem of a package finding (npm, PyPI, Go, crates.io, Packagist, RubyGems, Maven, NuGet).",
+          "description": "OSV ecosystem of a package finding.",
           "type": "string"
         },
         "package": {
@@ -283,19 +283,62 @@
       "required": [
         "path",
         "kind",
-        "ecosystem"
+        "ecosystem",
+        "reason"
       ],
       "properties": {
         "path": {
           "type": "string"
         },
         "kind": {
+          "description": "The file's kind, such as deno.lock, requirements.txt, package.json or pyproject.toml; new kinds may be added.",
           "type": "string"
         },
         "ecosystem": {
+          "description": "OSV ecosystem, or the name of an ecosystem Aguara has no intelligence for (Pub, CocoaPods, SwiftURL, Hex, conda).",
           "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "format_not_parsed",
+            "no_package_intelligence",
+            "requirements_name_not_read",
+            "manifest_without_lockfile"
+          ]
+        },
+        "nested_manifests": {
+          "description": "Manifests of the same kind found below this one (a workspace); omitted when zero.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "exact_pins_checked": {
+          "description": "Exact pins in the file that were checked against malicious-package intelligence; omitted when zero.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "requirements_file": {
+          "description": "A requirements file that was read and covers part of this manifest.",
+          "type": "string"
+        },
+        "not_pinned": {
+          "description": "Dependencies the file does not pin to one version, at most 20.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string"
+          }
+        },
+        "detail": {
+          "type": "string"
+        },
+        "skipped_lines": {
+          "description": "Lines that could not be read as requirements; omitted when zero.",
+          "type": "integer",
+          "minimum": 0
         }
-      }
+      },
+      "description": "A dependency file found but not evaluated."
     },
     "unresolvedInclude": {
       "type": "object",
@@ -358,7 +401,10 @@
         "packages_read",
         "pth_scanned",
         "intel",
-        "ecosystems"
+        "ecosystems",
+        "complete",
+        "errors",
+        "failed_operations"
       ],
       "properties": {
         "environment": {
@@ -395,6 +441,96 @@
         },
         "coverage": {
           "$ref": "#/definitions/packageCoverage"
+        },
+        "complete": {
+          "description": "False when the run could not evaluate everything: errors lists what failed, the results are partial and the command exits with code 2 after writing the report.",
+          "type": "boolean"
+        },
+        "errors": {
+          "description": "Failed operations, sorted, at most 100; failed_operations counts all.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/scanFailure"
+          }
+        },
+        "failed_operations": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "skippedFile": {
+      "description": "An entry the scan did not read: a file that is not regular, or a path given by name that a scan of the root would not read either.",
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "properties": {
+        "path": {
+          "description": "Relative to the scan target.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "symlink",
+            "named_pipe",
+            "socket",
+            "device",
+            "irregular",
+            "in_skipped_dir",
+            "ignored",
+            "output_file"
+          ]
+        },
+        "resolves": {
+          "description": "For symlink entries: where the link resolves.",
+          "type": "string",
+          "enum": [
+            "inside",
+            "excluded",
+            "outside",
+            "dangling"
+          ]
+        }
+      }
+    },
+    "scanFailure": {
+      "description": "An operation an incomplete run could not complete. The underlying error is not included: it can quote file content.",
+      "type": "object",
+      "required": [
+        "path",
+        "stage",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "description": "Relative to the scan target for scans; the dependency file for checks; empty for a canceled run.",
+          "type": "string"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "discover",
+            "read",
+            "analyze"
+          ]
+        },
+        "analyzer": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "budget",
+            "too_large",
+            "not_regular",
+            "io",
+            "canceled",
+            "not_scanned",
+            "error"
+          ]
         }
       }
     }

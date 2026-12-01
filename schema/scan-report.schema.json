@@ -303,7 +303,8 @@
       "type": "object",
       "required": [
         "files_scanned",
-        "scope"
+        "scope",
+        "skipped"
       ],
       "properties": {
         "files_scanned": {
@@ -311,8 +312,19 @@
           "minimum": 0
         },
         "scope": {
-          "description": "path, changed or auto; new scopes may be added.",
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "path",
+            "changed",
+            "auto",
+            "stdin"
+          ]
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/skippedFile"
+          }
         }
       }
     },
@@ -364,7 +376,11 @@
         "verdict",
         "verdict_label",
         "risk_score",
-        "duration_ms"
+        "duration_ms",
+        "complete",
+        "skipped",
+        "errors",
+        "failed_operations"
       ],
       "properties": {
         "findings": {
@@ -417,6 +433,102 @@
         "duration_ms": {
           "type": "integer",
           "minimum": 0
+        },
+        "complete": {
+          "description": "False when the run could not evaluate everything: errors lists what failed, the results are partial and the command exits with code 2 after writing the report.",
+          "type": "boolean"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/skippedFile"
+          }
+        },
+        "errors": {
+          "description": "Failed operations, sorted, at most 100; failed_operations counts all.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/scanFailure"
+          }
+        },
+        "failed_operations": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "skippedFile": {
+      "description": "An entry the scan did not read: a file that is not regular, or a path given by name that a scan of the root would not read either.",
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "properties": {
+        "path": {
+          "description": "Relative to the scan target.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "symlink",
+            "named_pipe",
+            "socket",
+            "device",
+            "irregular",
+            "in_skipped_dir",
+            "ignored",
+            "output_file"
+          ]
+        },
+        "resolves": {
+          "description": "For symlink entries: where the link resolves.",
+          "type": "string",
+          "enum": [
+            "inside",
+            "excluded",
+            "outside",
+            "dangling"
+          ]
+        }
+      }
+    },
+    "scanFailure": {
+      "description": "An operation an incomplete run could not complete. The underlying error is not included: it can quote file content.",
+      "type": "object",
+      "required": [
+        "path",
+        "stage",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "description": "Relative to the scan target for scans; the dependency file for checks; empty for a canceled run.",
+          "type": "string"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "discover",
+            "read",
+            "analyze"
+          ]
+        },
+        "analyzer": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "budget",
+            "too_large",
+            "not_regular",
+            "io",
+            "canceled",
+            "not_scanned",
+            "error"
+          ]
         }
       }
     }

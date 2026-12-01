@@ -353,7 +353,7 @@ func WriteSARIF(w io.Writer, scan *scanner.ScanResult, external []SARIFExternalR
 			Rules:          b.rules,
 			Properties:     b.driverProperties(),
 		}},
-		Invocations: []sarifInvocation{b.invocation()},
+		Invocations: []sarifInvocation{b.invocation(scan)},
 		Results:     b.results,
 		Taxonomies:  b.taxonomies(),
 	}
@@ -737,23 +737,39 @@ func (b *sarifBuilder) driverProperties() map[string]any {
 	return props
 }
 
-func (b *sarifBuilder) invocation() sarifInvocation {
+// invocation is runs[0].invocations[0]: how the run ended (from the
+// options) and, for a scan that could not evaluate everything, an
+// unsuccessful execution with one error notification for the summary and
+// one per failed operation, located at the file where there is one.
+func (b *sarifBuilder) invocation(scan *scanner.ScanResult) sarifInvocation {
 	inv := sarifInvocation{
 		ExecutionSuccessful:        true,
 		ToolExecutionNotifications: []sarifNotification{},
 		Properties:                 map[string]any{"exit_code_meanings": sarifExitCodeMeanings},
 	}
-	in := b.opts.Invocation
-	if in == nil {
-		return inv
+	notes := []SARIFNotification{}
+	if in := b.opts.Invocation; in != nil {
+		inv.ExecutionSuccessful = in.ExecutionSuccessful
+		if in.ExitCode >= 0 {
+			code := in.ExitCode
+			inv.ExitCode = &code
+		}
+		inv.ExitCodeDescription = b.scrub(in.ExitCodeDescription)
+		notes = append(notes, in.Notifications...)
 	}
-	inv.ExecutionSuccessful = in.ExecutionSuccessful
-	if in.ExitCode >= 0 {
-		code := in.ExitCode
-		inv.ExitCode = &code
+	if scan != nil && scan.Incomplete {
+		inv.ExecutionSuccessful = false
+		incomplete := []SARIFNotification{{Level: "error", Message: IncompleteSummary(scan)}}
+		for _, f := range scan.Errors {
+			n := SARIFNotification{Level: "error", Message: DescribeFailure(f)}
+			if f.Path != "" {
+				n.URI, n.Line = b.contentURI(f.Path), 1
+			}
+			incomplete = append(incomplete, n)
+		}
+		notes = append(incomplete, notes...)
 	}
-	inv.ExitCodeDescription = b.scrub(in.ExitCodeDescription)
-	for _, n := range in.Notifications {
+	for _, n := range notes {
 		level := n.Level
 		if level == "" {
 			level = "warning"

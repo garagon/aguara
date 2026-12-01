@@ -25,18 +25,42 @@ func (f *MarkdownFormatter) Format(w io.Writer, result *scanner.ScanResult) erro
 
 	counts := f.countBySeverity(result.Findings)
 	f.printHeader(w, result, counts)
+	f.printIncomplete(w, result)
 	f.printFindingsByFile(w, result.Findings)
 	f.printFooter(w, result)
 	return nil
 }
 
+// printIncomplete states that the scan is incomplete and names what failed.
+func (f *MarkdownFormatter) printIncomplete(w io.Writer, result *scanner.ScanResult) {
+	summary := IncompleteSummary(result)
+	if summary == "" {
+		return
+	}
+	fmt.Fprintf(w, "> [!WARNING]\n> **%s**\n", escapeMarkdown(summary))
+	for _, line := range IncompleteDetails(result) {
+		fmt.Fprintf(w, "> - %s\n", escapeMarkdown(line))
+	}
+	fmt.Fprintf(w, "\n")
+}
+
 func (f *MarkdownFormatter) printClean(w io.Writer, result *scanner.ScanResult) {
 	fmt.Fprintf(w, "## Aguara Security Scan\n\n")
+	if result.Incomplete {
+		// Not a pass: what failed was not evaluated.
+		fmt.Fprintf(w, "> **Incomplete** · %d files · %s · %.2fs\n\n",
+			result.FilesScanned, RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
+		f.printIncomplete(w, result)
+		fmt.Fprintf(w, "No findings in what was evaluated.\n")
+		f.printSkipped(w, result)
+		return
+	}
 	if result.FilesScanned == 0 {
 		// Zero files is not a pass: nothing was evaluated.
 		fmt.Fprintf(w, "> **Nothing scanned** · 0 files · %s · %.2fs\n\n",
 			RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 		fmt.Fprintf(w, "%s\n", NothingScannedMessage(result))
+		f.printSkipped(w, result)
 		return
 	}
 	fmt.Fprintf(w, "> **Passed** · %d files · %s · %.2fs\n\n",
@@ -44,6 +68,15 @@ func (f *MarkdownFormatter) printClean(w io.Writer, result *scanner.ScanResult) 
 	fmt.Fprintf(w, "No security issues found.\n")
 	if line := SuppressionLine(result.Suppressed); line != "" {
 		fmt.Fprintf(w, "\n<sub>%s</sub>\n", escapeMarkdown(line))
+	}
+	f.printSkipped(w, result)
+}
+
+// printSkipped notes entries that were not read because they are not
+// regular files.
+func (f *MarkdownFormatter) printSkipped(w io.Writer, result *scanner.ScanResult) {
+	if line := SkippedSummary(result.Skipped); line != "" {
+		fmt.Fprintf(w, "\n%s\n", escapeMarkdown(line))
 	}
 }
 
@@ -119,6 +152,10 @@ func alsoMatchedMarkdown(finding scanner.Finding) string {
 }
 
 func (f *MarkdownFormatter) printFooter(w io.Writer, result *scanner.ScanResult) {
+	if SkippedSummary(result.Skipped) != "" {
+		f.printSkipped(w, result)
+		fmt.Fprintf(w, "\n")
+	}
 	if line := SuppressionLine(result.Suppressed); line != "" {
 		fmt.Fprintf(w, "<sub>%s</sub>\n\n", escapeMarkdown(line))
 	}

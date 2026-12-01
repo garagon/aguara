@@ -55,7 +55,7 @@ var (
 var errNothingScanned = errors.New("no files were scanned and --fail-on-empty is set; check that the path points at the files you meant to scan")
 
 var scanCmd = &cobra.Command{
-	Use:     "scan [path]",
+	Use:     "scan [path...]",
 	GroupID: groupScan,
 	Short:   "Scan a directory for security issues",
 	Long: `Scan files for prompt injection, credential leaks, risky agent and MCP
@@ -78,13 +78,30 @@ default --project-policy auto:
 Pass --project-policy trust to apply all of it in CI, or --project-policy
 ignore to apply none of it (fail_on included) for unfamiliar content.
 
+Several paths (files or directories) are scanned as one scan with one
+report, rooted at the current directory or at --root: policy files are read
+from the root, ignore patterns apply to every path, named files included,
+and findings report paths relative to the root. Every path must be inside
+the root; symbolic links named on the command line are not followed.
+Cross-file checks see only the files of this scan, grouped by directory.
+
+"-" reads the content to scan from standard input, up to --max-file-size.
+The name given with --stdin-filename (default skill.md) decides how it is
+analyzed, as a file of that name would be: SKILL.md for a skill,
+mcp.json for an MCP configuration, .github/workflows/ci.yml for a
+workflow. Piped content is untrusted: no project policy is read and its
+inline aguara-ignore directives are not honored, so --project-policy trust
+is rejected.
+
 --fail-on, --ci and fail_on accept critical, high, medium, low or info
 (warning is an alias of high). The run fails when any finding is at or
 above the threshold; baselined findings do not count.` + exitCodesHelp("1  A --fail-on threshold, --ci or an applied fail_on was reached."),
 	Example: `  aguara scan ./skill                Scan a skill or MCP server directory
   aguara scan . --severity high      Report only HIGH and CRITICAL findings
   aguara scan . --fail-on high       Exit 1 when HIGH+ findings exist (CI gate)
-  aguara scan . --format sarif -o scan.sarif   For GitHub code scanning`,
+  aguara scan . --format sarif -o scan.sarif   For GitHub code scanning
+  aguara scan SKILL.md scripts/ mcp.json      Several paths, one report
+  cat tool.md | aguara scan - --stdin-filename SKILL.md --fail-on high`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		if flagAuto {
 			if len(args) > 0 {
@@ -92,7 +109,7 @@ above the threshold; baselined findings do not count.` + exitCodesHelp("1  A --f
 			}
 			return nil
 		}
-		return cobra.ExactArgs(1)(cmd, args)
+		return cobra.MinimumNArgs(1)(cmd, args)
 	},
 	RunE: runScan,
 }
@@ -108,7 +125,9 @@ func init() {
 	addSARIFCategoryFlag(scanCmd)
 	scanCmd.Flags().BoolVar(&flagFailOnEmpty, "fail-on-empty", false, "Exit with code 2 when no files were scanned (a mistyped path, an empty change set); the report is still written")
 	scanCmd.Flags().BoolVar(&flagCI, "ci", false, "CI mode: --fail-on high unless --fail-on is set, no color, and project-owned policy ignored unless --project-policy trust")
-	scanCmd.Flags().BoolVarP(&flagVerbose, "verbose", "v", false, "Show rule descriptions for critical and high findings")
+	scanCmd.Flags().BoolVarP(&flagVerbose, "verbose", "v", false, "Show rule descriptions for critical and high findings, and list ignore patterns that matched nothing")
+	scanCmd.Flags().StringVar(&flagStdinFilename, "stdin-filename", defaultStdinFilename, "With - as the path: the file name the piped content is analyzed as (SKILL.md, mcp.json, .github/workflows/ci.yml, ...)")
+	scanCmd.Flags().StringVar(&flagScanRoot, "root", "", "Scan root for path arguments: policy files are read from it and paths are reported relative to it (default for several paths: the current directory)")
 	scanCmd.Flags().BoolVar(&flagChanged, "changed", false, "Only scan git-changed files under the path (staged, unstaged, untracked); the path must be inside a git work tree")
 	scanCmd.Flags().BoolVar(&flagMonitor, "monitor", false, "Enable rug-pull detection: track file hashes across runs")
 	scanCmd.Flags().StringVar(&flagStatePath, "state-path", "", "Path to state file for --monitor (default: ~/.aguara/state.json)")
@@ -139,17 +158,27 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return runAutoScan(cmd)
 	}
 
-	targetPath := args[0]
+	in, err := parseScanInput(cmd, args)
+	if err != nil {
+		return err
+	}
+	targetPath := in.policyPath()
+	// Finding paths are relative to the scanned path (or the root of a
+	// path list); piped content has no location in a repository.
+	reportTarget := targetPath
+	if in.stdin {
+		reportTarget = ""
+	}
 
 	applyCIDefaults()
 	// auto applies the project's own policy only to local runs. In CI the
 	// scanned repository is usually the change under review, so it must
 	// not decide what its own gate sees; --project-policy trust opts in.
 	ciVar := ""
-	if !flagCI {
+	if !flagCI && !in.stdin {
 		ciVar = detectedCIVar()
 	}
-	trustProjectPolicy, err := resolveProjectPolicy(flagProjectPolicy, !flagCI && ciVar == "")
+	trustProjectPolicy, err := resolveProjectPolicy(flagProjectPolicy, !flagCI && ciVar == "" && !in.stdin)
 	if err != nil {
 		return err
 	}
@@ -189,16 +218,25 @@ func runScan(cmd *cobra.Command, args []string) error {
 	ctx, cancel := contextWithInterrupt()
 	defer cancel()
 
-	result, err := executeScan(ctx, s, targetPath)
+	result, err := in.execute(ctx, s, cfg)
 	stopSpinner(sp)
-	if err != nil {
+	result, scanErr := partialScan(result, err)
+	if result == nil {
 		return err
 	}
 	result.RulesLoaded = len(res.Compiled)
-	result.Target = targetPath
+	result.Target = in.target()
 	result.Coverage = scanCoverage(result)
+	in.coverageScope(result.Coverage)
 	if trustProjectPolicy {
 		noteProjectPolicy(cmd, cfg, res, result)
+	}
+
+	// An incomplete scan still writes the report it has, in the selected
+	// format, and then fails (exit 2). It neither saves rug-pull state nor
+	// writes a baseline: both would record files it did not evaluate.
+	if scanErr != nil {
+		return writeIncompleteScan(result, store, scanErr, scanReport{res: res, target: reportTarget, runErr: scanErr, threshold: flagFailOn})
 	}
 
 	if store != nil {
@@ -210,7 +248,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	// An empty scan under --fail-on-empty still writes its report (which
 	// says nothing was scanned) but never establishes a baseline.
 	if flagFailOnEmpty && result.FilesScanned == 0 {
-		if err := writeOutput(result, scanReport{res: res, target: targetPath, runErr: errNothingScanned}); err != nil {
+		if err := writeOutput(result, scanReport{res: res, target: reportTarget, runErr: errNothingScanned}); err != nil {
 			return err
 		}
 		return errNothingScanned
@@ -251,10 +289,51 @@ func runScan(cmd *cobra.Command, args []string) error {
 		}
 		gateErr = scanGate(gateFindings, baselined, scanFailOnSource(cmd.Flags().Changed("fail-on")))
 	}
-	if err := writeOutput(result, scanReport{res: res, target: targetPath, runErr: gateErr, threshold: flagFailOn}); err != nil {
+	if err := writeOutput(result, scanReport{res: res, target: reportTarget, runErr: gateErr, threshold: flagFailOn}); err != nil {
 		return err
 	}
 	return gateErr
+}
+
+// partialScan returns the partial result an incomplete scan's error
+// carries, so the command can still write its report; the error stays
+// the command's result. Any other error returns no result.
+func partialScan(result *scanner.ScanResult, err error) (*scanner.ScanResult, error) {
+	if err == nil {
+		return result, nil
+	}
+	var incomplete *scanner.IncompleteError
+	if errors.As(err, &incomplete) {
+		return incomplete.Result, err
+	}
+	return nil, err
+}
+
+// writeIncompleteScan writes the report of an incomplete scan and returns
+// scanErr. --baseline is still applied so the report shows the partition,
+// but no baseline is written and no state is saved. rep carries the rule
+// configuration and target, so the report keeps its header, rule
+// documentation and repository-relative SARIF locations.
+func writeIncompleteScan(result *scanner.ScanResult, store *state.Store, scanErr error, rep scanReport) error {
+	if store != nil {
+		fmt.Fprintln(os.Stderr, "warning: rug-pull state not saved: the scan is incomplete")
+	}
+	if flagWriteBaseline != "" {
+		fmt.Fprintf(os.Stderr, "baseline: not written to %s: the scan is incomplete\n", flagWriteBaseline)
+	} else if flagBaseline != "" {
+		// A complete scan fails on a baseline it cannot read; here the
+		// command fails anyway, so say why the partition is missing.
+		if set, err := baseline.Load(flagBaseline); err == nil {
+			_, summary := baseline.Apply(result.Findings, set, flagBaseline)
+			result.Baseline = &summary
+		} else {
+			fmt.Fprintf(os.Stderr, "warning: %v; the report is not partitioned by the baseline\n", err)
+		}
+	}
+	if err := writeOutput(result, rep); err != nil {
+		return err
+	}
+	return scanErr
 }
 
 // validateBaselineFlags enforces the baseline flag contract before any
@@ -301,6 +380,7 @@ func runAutoScan(cmd *cobra.Command) error {
 	if err != nil {
 		return fmt.Errorf("discovery failed: %w", err)
 	}
+	printDiscoverWarnings(discovered)
 
 	// Collect unique config file paths
 	var paths []string
@@ -321,7 +401,7 @@ func runAutoScan(cmd *cobra.Command) error {
 		fmt.Fprintln(os.Stderr, "No MCP configurations found; nothing to scan.")
 	} else {
 		fmt.Fprintf(os.Stderr, "Discovered %d MCP configs across %d clients, scanning...\n\n",
-			len(paths), discovered.TotalClients())
+			len(paths), len(discovered.Clients))
 	}
 
 	s, store := buildScanner(res, cfg, minSev, trustProjectPolicy)
@@ -342,17 +422,53 @@ func runAutoScan(cmd *cobra.Command) error {
 	}
 
 	start := time.Now()
+	// The first incomplete configuration's error is the command's error;
+	// the other configurations are still scanned and reported.
+	var incompleteErr error
+	// A configuration that exists but could not be read is not silence:
+	// a named pipe or device is listed as skipped, any other read error
+	// makes the scan incomplete.
+	for _, u := range discovered.Unreadable {
+		fmt.Fprintf(os.Stderr, "warning: MCP client configuration %s %s; it was not scanned\n", output.TerminalText(u.Path), u.Reason)
+		if u.Mode != 0 {
+			aggregate.Skipped = append(aggregate.Skipped, types.SkippedFile{Path: u.Path, Kind: scanner.SkipKind(u.Mode)})
+			continue
+		}
+		err := scanner.IncompleteScanError("read target", u.Path, "", u.Err)
+		if incompleteErr == nil {
+			incompleteErr = err
+		}
+		if f, ok := scanner.FailureOf(err); ok {
+			aggregate.Errors = append(aggregate.Errors, f)
+		}
+		aggregate.Incomplete = true
+		aggregate.FailedOperations++
+	}
 	for i, path := range paths {
 		if sp != nil {
 			sp.Update(fmt.Sprintf("Scanning config %d/%d...", i+1, len(paths)))
 		}
-		result, scanErr := s.Scan(ctx, path)
-		if scanErr != nil {
+		result, scanErr := partialScan(s.Scan(ctx, path))
+		if result == nil {
 			stopSpinner(sp)
 			return scanErr
 		}
+		if scanErr != nil {
+			if incompleteErr == nil {
+				incompleteErr = scanErr
+			}
+			aggregate.Incomplete = true
+			aggregate.FailedOperations += max(result.FailedOperations, len(result.Errors))
+			for _, f := range result.Errors {
+				// Single-file scans name the file by its base name; keep the
+				// configuration's full path.
+				f.Path = path
+				aggregate.Errors = append(aggregate.Errors, f)
+			}
+		}
 		aggregate.Findings = append(aggregate.Findings, result.Findings...)
 		aggregate.FilesScanned += result.FilesScanned
+		aggregate.Skipped = append(aggregate.Skipped, result.Skipped...)
 		aggregate.Verdict = max(aggregate.Verdict, result.Verdict)
 		aggregate.RiskScore = max(aggregate.RiskScore, result.RiskScore)
 		aggregate.Suppressed.Add(result.Suppressed)
@@ -364,9 +480,17 @@ func runAutoScan(cmd *cobra.Command) error {
 	aggregate.Duration = time.Since(start)
 	scanner.SortFindings(aggregate.Findings)
 	stopSpinner(sp)
-	aggregate.Coverage = &types.ScanCoverage{FilesScanned: aggregate.FilesScanned, Scope: types.ScanScopeAuto}
+	aggregate.Coverage = &types.ScanCoverage{FilesScanned: aggregate.FilesScanned, Scope: types.ScanScopeAuto, Skipped: aggregate.Skipped}
 	if trustProjectPolicy {
 		noteProjectPolicy(cmd, cfg, res, aggregate)
+	}
+
+	scanner.SortSkipped(aggregate.Skipped)
+	if incompleteErr != nil {
+		if len(aggregate.Errors) > types.MaxReportedFailures {
+			aggregate.Errors = aggregate.Errors[:types.MaxReportedFailures]
+		}
+		return writeIncompleteScan(aggregate, store, incompleteErr, scanReport{res: res, runErr: incompleteErr, threshold: flagFailOn})
 	}
 
 	if store != nil {
@@ -404,6 +528,9 @@ func loadScanConfig(cmd *cobra.Command, targetPath string) (config.Config, error
 	}
 	for _, w := range cfg.Warnings {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+	}
+	for _, n := range cfg.Notices {
+		fmt.Fprintf(os.Stderr, "notice: %s\n", n)
 	}
 	if !cmd.Flags().Changed("severity") && cfg.Severity != "" {
 		flagSeverity = cfg.Severity
@@ -485,6 +612,13 @@ func buildScanner(res *rulecatalog.Resolution, cfg config.Config, minSev scanner
 	if len(cfg.Ignore) > 0 {
 		s.SetIgnorePatterns(cfg.Ignore)
 	}
+	// A report or baseline this run writes is skipped only on a local run
+	// that trusts project policy. With --ci, audit, the Action,
+	// --project-policy ignore or a detected CI environment, a file already
+	// at that path is part of the checkout and is scanned.
+	if trustProjectPolicy {
+		s.SetOutputFiles(outputFilesOfThisRun())
+	}
 
 	if maxSize, err := parseMaxFileSize(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
@@ -543,7 +677,7 @@ func scanCoverage(result *scanner.ScanResult) *types.ScanCoverage {
 	if flagChanged {
 		scope = types.ScanScopeChanged
 	}
-	return &types.ScanCoverage{FilesScanned: result.FilesScanned, Scope: scope}
+	return &types.ScanCoverage{FilesScanned: result.FilesScanned, Scope: scope, Skipped: result.Skipped}
 }
 
 func executeScan(ctx context.Context, s *scanner.Scanner, targetPath string) (*scanner.ScanResult, error) {
@@ -551,6 +685,9 @@ func executeScan(ctx context.Context, s *scanner.Scanner, targetPath string) (*s
 		return scanChangedFiles(ctx, s, targetPath)
 	}
 	result, err := s.Scan(ctx, targetPath)
+	if partial, _ := partialScan(result, err); partial != nil {
+		noteSkippedOutputs(partial)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("scan failed: %w", err)
 	}
@@ -567,30 +704,23 @@ func scanChangedFiles(ctx context.Context, s *scanner.Scanner, targetPath string
 		}
 		return nil, fmt.Errorf("--changed: cannot list changed files: %w", err)
 	}
-	var targets []*scanner.Target
-	for _, relPath := range changedFiles {
-		absPath := filepath.Join(targetPath, relPath)
-		// Lstat instead of Stat so a symlink doesn't resolve to its target.
-		// The normal directory walk already skips symlinks (internal/scanner/target.go
-		// in the walk callback); --changed gets file paths from git and must do the
-		// same check, otherwise a malicious symlink committed to the repo would make
-		// aguara read files outside the tree and surface their contents in findings.
-		info, err := os.Lstat(absPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue // Tracked deletions have no content to scan.
-			}
-			return nil, scanner.IncompleteScanError("inspect changed target", relPath, "", err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			continue
-		}
-		targets = append(targets, &scanner.Target{
-			Path:    absPath,
-			RelPath: relPath,
-		})
+	submodules, err := scanner.GitSubmodulePaths(targetPath)
+	if err != nil {
+		return nil, fmt.Errorf("--changed: %w", err)
 	}
-	result, err := s.ScanTargets(ctx, targets)
+	for _, path := range changedFiles {
+		if sm, ok := submodules[path]; ok {
+			sm.Head = scanner.GitSubmoduleHead(filepath.Join(targetPath, path))
+			submodules[path] = sm
+		}
+	}
+	// ScanChangedPaths skips symlinks exactly as the directory walk does, so a
+	// malicious symlink committed to the repository cannot make aguara read
+	// files outside the tree; named pipes and devices are skipped and
+	// listed as well. A changed submodule is scanned whole, and one that is
+	// not checked out at the commit its index entry records makes the scan
+	// incomplete.
+	result, err := s.ScanChangedPaths(ctx, targetPath, changedFiles, submodules)
 	if err != nil {
 		return nil, fmt.Errorf("scan failed: %w", err)
 	}

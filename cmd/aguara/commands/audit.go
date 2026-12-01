@@ -11,6 +11,7 @@ import (
 	"github.com/garagon/aguara/internal/baseline"
 	"github.com/garagon/aguara/internal/config"
 	"github.com/garagon/aguara/internal/incident"
+	"github.com/garagon/aguara/internal/intel"
 	"github.com/garagon/aguara/internal/output"
 	"github.com/garagon/aguara/internal/packagecheck"
 	"github.com/garagon/aguara/internal/rulecatalog"
@@ -108,6 +109,11 @@ type AuditResult struct {
 	// Coverage states what the audit evaluated: files scanned, package
 	// evidence read, and dependency files found but not evaluated.
 	Coverage AuditCoverage `json:"coverage"`
+	// Complete is false when the content scan or the package check is
+	// incomplete: scan.errors or check.errors lists what failed, the
+	// findings are partial, the verdict status is "incomplete" (unless the
+	// gate failed) and the command exits 2.
+	Complete bool `json:"complete"`
 
 	scanGate    []types.Finding
 	scanGateSet bool
@@ -118,7 +124,7 @@ type AuditResult struct {
 // AuditVerdict is the single-line summary the CLI prints under
 // the two sub-result sections.
 type AuditVerdict struct {
-	Status            string `json:"status"` // "pass" | "fail"
+	Status            string `json:"status"` // "pass" | "findings" | "incomplete" | "fail"
 	CheckCriticals    int    `json:"check_criticals"`
 	CheckWarnings     int    `json:"check_warnings"`
 	CheckInfos        int    `json:"check_infos"`
@@ -230,10 +236,14 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	// terminal stay consistent.
 	applyIntelFreshness(&checkResult.Intel, time.Now().UTC())
 
-	// 2. Run the content scan.
-	scanResult, scanRules, err := auditRunScan(cmd, target)
-	if err != nil {
-		return fmt.Errorf("audit: scan phase: %w", err)
+	// 2. Run the content scan. An incomplete scan still yields the partial
+	// result; the audit reports it and then fails with the scan error.
+	scanResult, scanRules, scanErr := auditRunScan(cmd, target)
+	if scanResult == nil {
+		return fmt.Errorf("audit: scan phase: %w", scanErr)
+	}
+	if scanErr != nil {
+		scanErr = fmt.Errorf("audit: scan phase: %w", scanErr)
 	}
 
 	// 3. Compose result + verdict.
@@ -244,6 +254,7 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		Intel:    checkResult.Intel,
 		Coverage: auditCoverage(checkResult, scanResult),
 		rules:    scanRules,
+		Complete: !scanResult.Incomplete && !checkResult.Incomplete,
 	}
 
 	// Baseline applies to the SCAN side only; package (check) findings
@@ -253,6 +264,10 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	// computation and restore the full list before emitting.
 	scanGate := scanResult.Findings
 	switch {
+	case flagAuditWriteBaseline != "" && scanErr != nil:
+		// A baseline accepts the current findings; an incomplete scan did
+		// not see them all.
+		fmt.Fprintf(os.Stderr, "baseline: not written to %s: the scan is incomplete\n", flagAuditWriteBaseline)
 	case flagAuditWriteBaseline != "":
 		written, skipped, err := baseline.Write(flagAuditWriteBaseline, scanResult.Findings, Version)
 		if err != nil {
@@ -295,18 +310,28 @@ func runAudit(cmd *cobra.Command, args []string) error {
 	result.Handoff = computeAuditAgentHandoff(result.Triage)
 	result.Plan = computeAuditActionPlan(result)
 
-	// The gates are decided before the report is written so it can say
-	// how the run ends (SARIF records the exit code).
+	// How the run ends is decided before the report is written so the
+	// report can say it (SARIF records the exit code).
 	var thresholdErr error
 	if result.Verdict.ThresholdExceeded {
 		thresholdErr = auditThresholdError(result, flagAuditFailOn, ciFailOnSource(cmd.Flags().Changed("fail-on"), flagAuditCI))
 	}
 	decisionErr := decisionGate(result.Triage, decisionThreshold)
 	if decisionErr != nil {
+		// A crossed gate is "fail" even on an incomplete run, as for
+		// --fail-on; the exit code is still 2.
 		result.Verdict.DecisionGateExceeded = true
 		result.Verdict.Status = "fail"
 	}
 	gateErr := joinGateErrors(thresholdErr, decisionErr)
+	// An incomplete scan or check is an error (exit 2) whatever the
+	// threshold or decision: the report is still written, then the run
+	// fails.
+	if scanErr != nil {
+		gateErr = scanErr
+	} else if err := checkIncompleteError(checkResult); err != nil {
+		gateErr = fmt.Errorf("audit: check phase: %w", err)
+	}
 
 	// 4. Emit.
 	var writeErr error
@@ -417,7 +442,8 @@ func auditRunScan(cmd *cobra.Command, targetPath string) (*scanner.ScanResult, *
 
 	result, err := executeScan(ctx, s, targetPath)
 	stopSpinner(sp)
-	if err != nil {
+	result, scanErr := partialScan(result, err)
+	if result == nil {
 		return nil, nil, err
 	}
 	result.RulesLoaded = len(res.Compiled)
@@ -427,13 +453,15 @@ func auditRunScan(cmd *cobra.Command, targetPath string) (*scanner.ScanResult, *
 		noteProjectPolicy(cmd, cfg, res, result)
 	}
 
-	if store != nil {
+	if store != nil && scanErr == nil {
 		if err := store.Save(); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: saving state: %v\n", err)
 		}
 	}
 
-	return result, res, nil
+	// An incomplete scan returns its partial result with the error, so the
+	// audit still reports what was found before it fails.
+	return result, res, scanErr
 }
 
 // computeAuditVerdict tallies per-section severities and decides
@@ -498,6 +526,12 @@ func computeAuditVerdict(result *AuditResult, threshold string) (AuditVerdict, e
 		v.ScanCriticals + v.ScanHighs + v.ScanMediums + v.ScanLows + v.ScanInfos
 	if totalFindings > 0 {
 		v.Status = "findings"
+	}
+	// An incomplete content scan or package check is never a pass:
+	// "incomplete" replaces pass and findings (the counts still say what
+	// was found), and only a crossed gate ("fail") outranks it.
+	if result.Scan.Incomplete || (result.Check != nil && result.Check.Incomplete) {
+		v.Status = "incomplete"
 	}
 
 	if threshold == "" {
@@ -624,8 +658,79 @@ func computeAuditTriage(result *AuditResult) AuditTriage {
 		}
 	}
 
+	if result.Scan.Incomplete {
+		// The content scan's findings are partial: never proceed on them.
+		t.Reasons = append(t.Reasons, AuditTriageReason{
+			Kind:     "scan_incomplete",
+			Severity: "warning",
+			Message: fmt.Sprintf("The content scan could not complete %d operation(s), listed under scan.errors; its findings are partial.",
+				max(result.Scan.FailedOperations, len(result.Scan.Errors))),
+		})
+		escalateForCoverage(&t,
+			"The content scan is incomplete, so the audit cannot clear this target.",
+			"Fix the failures listed under scan.errors and run the audit again.")
+	}
+	if result.Check != nil && result.Check.Incomplete {
+		// A dependency file over a parsing budget was not evaluated: what
+		// it installs is unknown.
+		t.Reasons = append(t.Reasons, AuditTriageReason{
+			Kind:     "check_incomplete",
+			Severity: "warning",
+			Message: fmt.Sprintf("The package check could not evaluate %d dependency file(s) that exceed a parsing budget, listed under check.errors; its results are partial.",
+				result.Check.FailedOperations),
+		})
+		escalateForCoverage(&t,
+			"The package check is incomplete, so the audit cannot clear this target.",
+			"Review the dependency files listed under check.errors (an oversized or generated file), and run the audit again.")
+	}
+	if names := hiddenSkippedNames(result.Scan.Skipped); names != "" {
+		// An agent reading the target follows links and reads pipes; the
+		// scan did neither, so what they stand for was not evaluated.
+		t.Reasons = append(t.Reasons, AuditTriageReason{
+			Kind:     "entries_not_evaluated",
+			Severity: "warning",
+			Message:  "These entries were not read and may stand for content an agent would load: " + names + ".",
+		})
+		escalateForCoverage(&t,
+			"Some entries under the target were not evaluated, so the audit cannot clear it.",
+			"Review the entries listed under coverage.skipped before trusting the target: links that are dangling, resolve outside it or reach content the scan skips, named pipes, sockets and devices.")
+	}
 	applyAuditCoverageTriage(&t, result)
 	return t
+}
+
+// hiddenSkippedNames names up to five skipped entries that may stand for
+// content no scan read (see types.SkippedFile.HidesContent), or "" when
+// there are none. The full list is in coverage.skipped.
+func hiddenSkippedNames(skipped []types.SkippedFile) string {
+	const maxNamed = 5
+	var names []string
+	hidden := 0
+	for _, s := range skipped {
+		if !s.HidesContent() {
+			continue
+		}
+		hidden++
+		if len(names) == maxNamed {
+			continue
+		}
+		why := strings.ReplaceAll(s.Kind, "_", " ")
+		switch {
+		case s.Kind == types.SkippedSymlink && s.Resolves == types.LinkDangling:
+			why = "dangling symbolic link"
+		case s.Kind == types.SkippedSymlink && s.Resolves == types.LinkExcluded:
+			why = "symbolic link to content the scan skips"
+		case s.Kind == types.SkippedInSkippedDir:
+			why = "path inside .git, node_modules or .aguara"
+		case s.Kind == types.SkippedSymlink:
+			why = "symbolic link resolving outside the target"
+		}
+		names = append(names, output.TerminalText(s.Path)+" ("+why+")")
+	}
+	if hidden > maxNamed {
+		names = append(names, fmt.Sprintf("and %d more listed in coverage.skipped", hidden-maxNamed))
+	}
+	return strings.Join(names, ", ")
 }
 
 // applyAuditCoverageTriage keeps an audit that evaluated nothing from
@@ -659,9 +764,21 @@ func applyAuditCoverageTriage(t *AuditTriage, result *AuditResult) {
 			Severity: "warning",
 			Message:  counts,
 		})
+		hint := ""
+		pythonOnly := true
+		for _, e := range result.Check.Ecosystems {
+			if e.Unpinned > 0 && e.Ecosystem != intel.EcosystemPyPI {
+				pythonOnly = false
+			}
+		}
+		if pythonOnly {
+			hint = " (for example with pip-compile or uv pip compile)"
+		} else {
+			hint = " (or commit a lock file such as packages.lock.json)"
+		}
 		escalateForCoverage(t,
 			"Some dependency entries are not pinned to one version, so the audit cannot clear dependency installation.",
-			"Pin exact versions in "+files+" (for example with pip-compile or uv pip compile) and audit again, or review those dependencies before installing them.")
+			"Pin exact versions in "+files+hint+" and audit again, or review those dependencies before installing them.")
 	}
 
 	cov := result.Check.Coverage
@@ -669,17 +786,54 @@ func applyAuditCoverageTriage(t *AuditTriage, result *AuditResult) {
 		// No dependency files at all keeps the package side as before.
 		return
 	}
-	files := unsupportedEvidenceNames(cov.UnsupportedEvidence, result.Target)
+	_, _, manifests := splitUnsupported(cov.UnsupportedEvidence)
+	if len(manifests) > 0 {
+		// A manifest that declares dependencies without an evaluated
+		// lockfile: whatever an install resolves was never checked.
+		names := unsupportedEvidenceNames(manifests, result.Target)
+		t.Reasons = append(t.Reasons, AuditTriageReason{
+			Kind:     "manifest_without_lockfile",
+			Severity: "warning",
+			Message:  "These manifests declare dependencies, but no lockfile for their ecosystem was evaluated, so an install would resolve versions this audit did not check: " + names + ".",
+		})
+		escalateForCoverage(t,
+			"Dependency manifests have no evaluated lockfile, so the audit cannot clear dependency installation.",
+			"Generate or commit a lockfile for "+names+", then run the audit again.")
+	}
+	var others []packagecheck.UnsupportedEvidence
+	for _, u := range cov.UnsupportedEvidence {
+		if !u.IsManifest() {
+			others = append(others, u)
+		}
+	}
+	if len(others) == 0 {
+		return
+	}
+	files := unsupportedEvidenceNames(others, result.Target)
 	step := "Review the dependencies pinned in " + files + " before installing them; this audit did not check them."
 	summary := "Dependency files were found that Aguara cannot evaluate, so the audit cannot clear dependency installation."
+	partial, _ := partlyRead(others)
 	if cov.Evaluated() {
 		// Some evidence was checked, but action_plan grants or withholds
 		// installation for the whole repository: an install would also
 		// pull the packages in these files, which nothing checked.
+		message := "These dependency files could not be evaluated and their packages were not checked: " + files + "."
+		if len(partial) > 0 {
+			// A requirements file read except for some lines: what pip
+			// does with those lines was not checked.
+			message = "These dependency files could not be evaluated in full, and what Aguara could not read in them was not checked: " + files + "."
+		}
+		if len(partial) == len(others) {
+			names := make([]string, 0, len(partial))
+			for _, u := range partial {
+				names = append(names, displayPath(result.Target, u.Path))
+			}
+			step = "Fix or review the lines listed in coverage.unsupported_evidence for " + strings.Join(names, ", ") + " before installing; this audit did not check what pip does with them."
+		}
 		t.Reasons = append(t.Reasons, AuditTriageReason{
 			Kind:     "partial_dependency_coverage",
 			Severity: "warning",
-			Message:  "These dependency files could not be evaluated and their packages were not checked: " + files + ".",
+			Message:  message,
 		})
 		summary = "Some dependency files could not be evaluated, so the audit cannot clear dependency installation."
 	} else {
@@ -744,13 +898,18 @@ func unpinnedEntries(results []packagecheck.EcosystemResult, root string) (messa
 }
 
 // auditCoverageIncomplete reports whether triage raised a coverage reason:
-// nothing was scanned, some dependency files could not be evaluated, or
-// some entries are not pinned to one version.
+// nothing was scanned, some dependency files could not be evaluated, some
+// entries are not pinned to one version, or a manifest has no evaluated
+// lockfile.
 func auditCoverageIncomplete(t AuditTriage) bool {
-	return hasTriageReason(t.Reasons, "nothing_scanned") ||
+	return hasTriageReason(t.Reasons, "scan_incomplete") ||
+		hasTriageReason(t.Reasons, "check_incomplete") ||
+		hasTriageReason(t.Reasons, "entries_not_evaluated") ||
+		hasTriageReason(t.Reasons, "nothing_scanned") ||
 		hasTriageReason(t.Reasons, "dependency_evidence_not_evaluated") ||
 		hasTriageReason(t.Reasons, "partial_dependency_coverage") ||
-		hasTriageReason(t.Reasons, "unpinned_dependency_evidence")
+		hasTriageReason(t.Reasons, "unpinned_dependency_evidence") ||
+		hasTriageReason(t.Reasons, "manifest_without_lockfile")
 }
 
 func hasTriageReason(reasons []AuditTriageReason, kind string) bool {
@@ -975,7 +1134,15 @@ func renderAuditTerminal(w io.Writer, result *AuditResult) error {
 			fmt.Fprintf(w, "  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow(line))
 		}
 	}
+	if summary, details := checkIncompleteLines(result.Check, result.Target); summary != "" {
+		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("CRITICAL"), st.RedBold(summary))
+		for _, line := range details {
+			fmt.Fprintf(w, "    %s\n", st.Dim(line))
+		}
+	}
 	switch {
+	case len(result.Check.Findings) == 0 && result.Check.Incomplete:
+		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow("No known-compromised packages in what was evaluated; the check is incomplete."))
 	case len(result.Check.Findings) > 0:
 		for _, f := range result.Check.Findings {
 			label := output.TerminalText(string(f.Severity))
@@ -995,7 +1162,18 @@ func renderAuditTerminal(w io.Writer, result *AuditResult) error {
 	if result.Scan.Coverage != nil {
 		fmt.Fprintf(w, "\n  %s\n", st.Dim(fmt.Sprintf("Coverage: %d files scanned", result.Scan.FilesScanned)))
 	}
+	if line := output.SkippedSummary(result.Scan.Skipped); line != "" {
+		fmt.Fprintf(w, "  %s\n", st.Dim(line))
+	}
+	if summary := output.IncompleteSummary(result.Scan); summary != "" {
+		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("CRITICAL"), st.RedBold(summary))
+		for _, line := range output.IncompleteDetails(result.Scan) {
+			fmt.Fprintf(w, "    %s\n", st.Dim(line))
+		}
+	}
 	switch {
+	case len(result.Scan.Findings) == 0 && result.Scan.Incomplete:
+		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow("No content findings in what was evaluated; the scan is incomplete."))
 	case len(result.Scan.Findings) == 0 && result.Scan.FilesScanned == 0:
 		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow(output.NothingScannedMessage(result.Scan)))
 	case len(result.Scan.Findings) == 0:
@@ -1044,6 +1222,10 @@ func renderAuditTerminal(w io.Writer, result *AuditResult) error {
 	switch {
 	case result.Verdict.ThresholdExceeded || result.Verdict.DecisionGateExceeded:
 		line = st.SeverityIcon("CRITICAL") + " " + st.RedBold(verdict) + " " + counts
+	case result.Verdict.Status == "incomplete" && result.Scan.Incomplete:
+		line = st.SeverityIcon("CRITICAL") + " " + st.RedBold(verdict) + " " + counts + " " + st.Yellow("(content scan incomplete, see scan.errors)")
+	case result.Verdict.Status == "incomplete":
+		line = st.SeverityIcon("CRITICAL") + " " + st.RedBold(verdict) + " " + counts + " " + st.Yellow("(package check incomplete, see check.errors)")
 	case result.Verdict.Status == "findings":
 		line = st.SeverityIcon("MEDIUM") + " " + st.Yellow(st.Bold(verdict)) + " " + counts
 	case result.Triage.Decision != "" && result.Triage.Decision != "proceed":
