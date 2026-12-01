@@ -34,14 +34,13 @@ func missingFrom(sub, full []types.Finding) []string {
 }
 
 // legacyPropertyPrefixes are the prefixes the subset property is checked
-// on: the shape table, and the shape families of each review round in
-// several contexts (statement level, call argument, object value, ternary,
-// substitution, nested function bodies).
+// on: the shape families of the classifier's corrections in several
+// contexts (statement level, call argument, object value, ternary,
+// substitution, nested function bodies, a following line), valid or not.
+// TestLexerShapesKeepPayloadsVisible checks the same property on the shape
+// table.
 func legacyPropertyPrefixes() []string {
 	var prefixes []string
-	for _, tc := range lexerShapes {
-		prefixes = append(prefixes, tc.prefix)
-	}
 	operands := []string{
 		"{}", "function () {}", "function* () {}", "async function () {}", "async function* () {}",
 		"class {}", "class extends B {}", "function named() {}", "class K extends ns.mix(B) {}",

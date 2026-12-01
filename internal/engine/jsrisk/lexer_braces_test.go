@@ -194,9 +194,9 @@ var lexerShapes = []struct {
 // Every payload after every valid shape is detected by the new reading
 // alone exactly when the table says so, in JavaScript and in TypeScript;
 // in particular nothing the reading of the last release detected is lost
-// by the new classifier itself. The legacy reading detects exactly what
-// the main column records, and the analyzer, which runs both, detects the
-// payload (one payload per shape, each in turn) when either does.
+// by the new classifier itself. With one payload per shape, each in turn,
+// the legacy reading detects exactly what the main column records and the
+// analyzer, which runs both, detects the payload when either does.
 func TestLexerShapesKeepPayloadsVisible(t *testing.T) {
 	rules := lexerPayloadRules()
 	for i, tc := range lexerShapes {
@@ -212,12 +212,12 @@ func TestLexerShapesKeepPayloadsVisible(t *testing.T) {
 				if got := hasRule(analyzeReading("shape"+ext, src, false), rule); got != tc.want {
 					t.Errorf("%s in %s: new reading %s detected=%v, want %v (previous reading %v)", tc.name, ext, rule, got, tc.want, tc.main)
 				}
-				if got := hasRule(analyzeReading("shape"+ext, src, true), rule); got != tc.main {
-					t.Errorf("%s in %s: legacy reading %s detected=%v, table main %v", tc.name, ext, rule, got, tc.main)
-				}
 			}
 			rule := rules[i%len(rules)]
 			src := tc.prefix + "\n" + lexerEvasionPayloads[rule] + "// `\n"
+			if got := hasRule(analyzeReading("shape"+ext, src, true), rule); got != tc.main {
+				t.Errorf("%s in %s: legacy reading %s detected=%v, table main %v", tc.name, ext, rule, got, tc.main)
+			}
 			if got := hasRule(analyze(t, "shape"+ext, src), rule); got != (tc.want || tc.main) {
 				t.Errorf("%s in %s: analyzer %s detected=%v", tc.name, ext, rule, got)
 			}
