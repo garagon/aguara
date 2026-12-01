@@ -244,6 +244,8 @@ func TestReportsKeepLocalPathsOut(t *testing.T) {
 			"pyproject.toml":                     "[project]\nname = \"app\"\ndependencies = [\"requests>=2\"]\n",
 			"requirements.txt":                   "black==24.4.2\n",
 			"node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.3.0"}`,
+			// A local scan applies it, and a tripped gate names it.
+			".aguara.yml": "fail_on: high\n",
 		})
 		if incomplete {
 			writeFiles(t, dir, map[string]string{"notes.md": "# notes\n"})
