@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/scan-report.schema.json",
   "title": "Aguara scan JSON report",
-  "description": "Output of `aguara scan --format json`, schema_version 1.x. The schema is open: consumers must ignore properties they do not know, because minor versions add properties. Severity is numeric (0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL) with severity_label next to it.",
+  "description": "Output of `aguara scan --format json`, schema_version 1.x. Compatibility: a new property, or a new value in a list this schema leaves open (a string described as open, such as a finding kind), bumps the minor version; removing, renaming or retyping a property, or a new value in a closed list (a property with an enum here), bumps the major version. Closed lists here: severity_label, findings[].baseline_state and decision_impact, verdict_label, coverage.scope, skipped[].kind and resolves, errors[].stage and reason, and tool.name. The schema is open: consumers must ignore properties they do not know. Severity is numeric (0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL) with severity_label next to it. errors[].path is the path as discovered: relative to the target for a directory scan, as given for a path named on the command line, absolute for a client configuration of scan --auto.",
   "allOf": [
     {
       "$ref": "#/definitions/reportHeader"

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/discover-report.schema.json",
   "title": "Aguara discover JSON report",
-  "description": "Output of `aguara discover --format json`: the MCP client configurations found on the machine, after the schema_version / tool header the other reports carry (no catalog: discover runs no rules). Compatibility follows schema_version, as described in the scan report schema. The schema is open: consumers must ignore properties they do not know. Values that look secret are masked.",
+  "description": "Output of `aguara discover --format json`: the MCP client configurations found on the machine, after the schema_version / tool header the other reports carry (no catalog: discover runs no rules). Compatibility: a new property, or a new value in a list this schema leaves open (a string described as open, such as a finding kind), bumps the minor version; removing, renaming or retyping a property, or a new value in a closed list (a property with an enum here), bumps the major version. The only closed list here is tool.name; client names are open, since they grow as Aguara learns new clients. The schema is open: consumers must ignore properties they do not know. Paths are absolute, as found. Values that look secret are masked.",
   "type": "object",
   "required": [
     "schema_version",

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/audit-report.schema.json",
   "title": "Aguara audit JSON report",
-  "description": "Output of `aguara audit --format json`, schema_version 1.x. `check` and `scan` hold the two halves; verdict, triage, agent_handoff and action_plan are the combined decision. The schema is open: consumers must ignore properties they do not know, because minor versions add properties.",
+  "description": "Output of `aguara audit --format json`, schema_version 1.x. `check` and `scan` hold the two halves; verdict, triage, agent_handoff and action_plan are the combined decision. Compatibility: a new property, or a new value in a list this schema leaves open (a string described as open, such as a finding kind), bumps the minor version; removing, renaming or retyping a property, or a new value in a closed list (a property with an enum here), bumps the major version. Closed lists here: those of the scan and check reports, verdict.status, triage.decision, triage.reasons[].severity, agent_handoff.status and action_plan.trust_state. The schema is open: consumers must ignore properties they do not know. target is the path as given; environment and every path and requirements_file are paths as given or discovered.",
   "allOf": [
     {
       "$ref": "#/definitions/reportHeader"

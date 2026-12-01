@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/check-report.schema.json",
   "title": "Aguara check JSON report",
-  "description": "Output of `aguara check --format json`, schema_version 1.x. The schema is open: consumers must ignore properties they do not know, because minor versions add properties.",
+  "description": "Output of `aguara check --format json`, schema_version 1.x. Compatibility: a new property, or a new value in a list this schema leaves open (a string described as open, such as a finding kind), bumps the minor version; removing, renaming or retyping a property, or a new value in a closed list (a property with an enum here), bumps the major version. Closed lists here: findings[].severity, intel.mode, errors[].stage and reason, coverage.unsupported_evidence[].reason, and tool.name. The schema is open: consumers must ignore properties they do not know. environment and every path and requirements_file are paths as given or discovered, absolute when the invocation was.",
   "allOf": [
     {
       "$ref": "#/definitions/reportHeader"

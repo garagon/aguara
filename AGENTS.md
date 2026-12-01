@@ -152,9 +152,10 @@ exported through public aliases, rather than copying a partial struct.
   `discover` JSON starts with `schema_version` and `tool`. A new field or a
   new value in an open list (finding `kind`, triage reason `kind`,
   ecosystems) bumps the minor; a removed, renamed or retyped field, or a new
-  value in a closed list (`verdict.status`, `coverage.scope`, `errors` and
-  `skipped` reasons and kinds, `unsupported_evidence.reason`), bumps the
-  major. Ignore fields you do not know. The schemas are in
+  value in a closed list (an enum in the schema; each schema's description
+  names its closed lists, such as `verdict.status`, `coverage.scope`, the
+  `errors` stages and reasons, the `skipped` kinds and
+  `unsupported_evidence.reason`), bumps the major. Ignore fields you do not know. The schemas are in
   [schema/](schema/); `aguara version --format json` prints the same
   identity.
 - `fingerprint` on a finding is the value baselines and SARIF
