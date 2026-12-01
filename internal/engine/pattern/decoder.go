@@ -5,8 +5,10 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,7 +45,8 @@ import (
 // decodedContextLinesBytes of whole lines are taken on each side. A
 // match_mode: all rule without a window needs each pattern anywhere in the
 // file, and decoded text counts as part of it: the patterns the decoded
-// text and its line lack can hit anywhere in the file's own text. Only
+// text and its line lack can hit anywhere in the file's own text, and the
+// rule is reported once per file, at the first blob that completes it. Only
 // matches that touch the decoded text are reported; the surrounding text
 // was already matched as part of the file. The decoded text is part of its
 // line: a `^` anchor matches at its start when the blob starts its line
@@ -54,11 +57,14 @@ import (
 // indented YAML block scalars) is joined before decoding; unpadded base64
 // and base64 or hex one character too long decode their longest whole
 // prefix. Decoded text is searched once more for blobs (base64 of base64,
-// URL-encoded or hex base64), up to maxDecodeDepth levels in all. Inline
-// source maps are not decoded: they hold the file's own sources. Escape runs
-// that spell no ASCII letter or digit (a sanitizer's list of zero-width,
-// bidirectional or separator characters, or text and data outside ASCII as
-// code generators escape it) are not matched either. A decode that fails
+// URL-encoded or hex base64), up to maxDecodeDepth levels in all. An
+// inline source map (`sourceMappingURL=data:...;base64,`) in a script, a
+// stylesheet or a .map file that decodes to a source map is not matched: it
+// holds the file's own sources. Escape runs that spell no ASCII letter or
+// digit once normalized (a sanitizer's list of zero-width, bidirectional or
+// separator characters, or text and data outside ASCII as code generators
+// escape it; fullwidth and mathematical letters normalize to ASCII) are
+// not matched either. A decode that fails
 // the text test is dropped whole: the text runs inside images, fonts and
 // certificates (metadata URLs, names) are not hidden text, so the text runs
 // of a mostly binary decode are not matched.
@@ -173,16 +179,17 @@ func (m *Matcher) decodeAndRescan(ctx context.Context, target *scanner.Target, a
 
 func (m *Matcher) newDecodeRun(ctx context.Context, target *scanner.Target, applicable []*rules.CompiledRule, keys []string, cbMap []bool, prefilter bool) *decodeRun {
 	run := &decodeRun{
-		m:          m,
-		ctx:        ctx,
-		target:     target,
-		content:    target.StringContent(),
-		lines:      target.Lines(),
-		applicable: applicable,
-		keys:       keys,
-		cbMap:      cbMap,
-		downgrade:  cbMap != nil && !types.IsAgentDirectiveFile(target.RelPath),
-		prefilter:  prefilter,
+		m:             m,
+		ctx:           ctx,
+		target:        target,
+		content:       target.StringContent(),
+		lines:         target.Lines(),
+		applicable:    applicable,
+		keys:          keys,
+		cbMap:         cbMap,
+		downgrade:     cbMap != nil && !types.IsAgentDirectiveFile(target.RelPath),
+		prefilter:     prefilter,
+		sourceMapFile: sourceMapFile(target.RelPath),
 	}
 	run.bytesLeft = decodedBytesFactor * len(run.content)
 	for i := range run.blobsLeft {
@@ -242,6 +249,8 @@ type decodeRun struct {
 	cbMap      []bool
 	downgrade  bool
 	prefilter  bool
+	// sourceMapFile is set for a file that can end with an inline source map.
+	sourceMapFile bool
 
 	blobsLeft [encodingCount]int
 	bytesLeft int
@@ -259,6 +268,9 @@ type decodeRun struct {
 	// text, built when first needed.
 	fileHits  map[*rules.CompiledRule][]bool
 	fileLower *lowercaseContent
+	// fileWideReported holds the whole-file rules already reported: a
+	// file's decoded texts complete such a rule once.
+	fileWideReported map[string]bool
 	// decodeInput counts the encoded bytes handed to a decoder, the
 	// candidate-side work, and rescanned the decoded text matched; tests
 	// bound both.
@@ -336,26 +348,29 @@ func (r *decodeRun) scanText(text string, enc encoding, parent *blobOrigin, dept
 		if r.stopped() || r.blobsLeft[enc] == 0 {
 			return false
 		}
-		if inlineSourceMap(text, c.start) {
-			// The file's own sources, which are matched as the file.
-			return true
-		}
 		r.decodeInput += len(c.encoded)
 		decoded, ok := decodeBlob(enc, c.encoded)
 		if !ok || len(decoded) < minDecodedSize || !isLikelyText(decoded) {
 			return true
 		}
-		if isEscapeEncoding(enc) && !hasASCIILetterOrDigit(decoded) {
-			// Escapes that spell no ASCII letter or digit: a list of
-			// invisible or separator characters such as a sanitizer's set,
-			// or text and data outside ASCII, which code generators and
-			// minifiers write as escapes. Text hidden behind escapes spells
-			// ASCII letters or digits, which those tools leave as they are.
+		if enc == encBase64 && r.sourceMapFile && inlineSourceMap(text, c.start) && isSourceMap(decoded) {
+			// The file's own sources, which are matched as the file.
 			return true
 		}
 		// The budget is charged with the normalized text that is matched:
-		// NFKC can make text up to 11 times longer (U+FDFA).
+		// NFKC can make text up to 11 times longer (U+FDFA). Normalizing
+		// stops at the remaining budget, so a skipped blob costs at most
+		// its own size.
 		decodedText := normalizeLimited(decoded, min(maxDecodedSize, r.bytesLeft))
+		if isEscapeEncoding(enc) && !hasASCIILetterOrDigit(decodedText) {
+			// Escapes that spell no ASCII letter or digit, look-alike letters
+			// normalized: a list of invisible or separator characters such
+			// as a sanitizer's set, or text and data outside ASCII, which
+			// code generators and minifiers write as escapes. Text hidden
+			// behind escapes spells ASCII letters or digits, which those
+			// tools leave as they are.
+			return true
+		}
 		r.blobsLeft[enc]--
 		r.bytesLeft -= len(decodedText)
 
@@ -684,14 +699,15 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 	if len(fileWide) > 0 && r.err == nil {
 		// The keyword prefilter tells which patterns can hit the spliced
 		// text; the others need a hit in the file.
-		var masks map[string]uint64
-		if r.prefilter {
-			masks = r.m.pf.candidatePatternMasks(lower.text)
-		}
+		masks := r.patternMasks(lower)
 		for _, rule := range fileWide {
 			if err := r.ctx.Err(); err != nil {
 				r.err = err
 				return
+			}
+			if r.fileWideReported[rule.ID] {
+				// A whole-file rule is reported once per file.
+				continue
 			}
 			mask := ^uint64(0)
 			if masks != nil && !r.m.pf.unfiltered[rule.ID] {
@@ -702,6 +718,10 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 			}
 			if rm, ok := r.matchFileWide(rule, mask, spliced, lower, lines, touchesDecoded); ok {
 				matches = append(matches, rm)
+				if r.fileWideReported == nil {
+					r.fileWideReported = make(map[string]bool)
+				}
+				r.fileWideReported[rule.ID] = true
 			}
 		}
 	}
@@ -766,18 +786,31 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 	}
 }
 
+// patternMasks returns the keyword prefilter's answer for a spliced text
+// (which patterns can hit it), or nil without the prefilter. It is the
+// decoder's only direct use of the prefilter.
+func (r *decodeRun) patternMasks(lower *lowercaseContent) map[string]uint64 {
+	if !r.prefilter {
+		return nil
+	}
+	return r.m.pf.candidatePatternMasks(lower.text)
+}
+
 // matchFileWide matches a match_mode: all rule without a within_lines
 // window against decoded text as part of the file: every pattern needs a hit
 // that no exclude suppresses, in the spliced text or anywhere in the file,
 // and at least one hit in the spliced text must touch the decoded text. The
 // match reports the spliced hits. Patterns whose bit is clear in mask, the
 // prefilter's answer for the spliced text, cannot hit it and are not run
-// on it.
+// on it. A canceled context stops it before the next pattern.
 func (r *decodeRun) matchFileWide(rule *rules.CompiledRule, mask uint64, spliced string, lower *lowercaseContent, lines []string, touches func(matchHit) bool) (ruleMatch, bool) {
 	var chosen []matchHit
 	var missing []int
 	touched := false
 	for i, pat := range rule.Patterns {
+		if r.ctx.Err() != nil {
+			return ruleMatch{}, false
+		}
 		if i < 64 && mask&(uint64(1)<<i) == 0 {
 			// A literal the pattern requires is not in the spliced text.
 			missing = append(missing, i)
@@ -1077,14 +1110,35 @@ func isEscapeEncoding(enc encoding) bool {
 	return false
 }
 
-// hasASCIILetterOrDigit reports whether data holds an ASCII letter or digit.
-func hasASCIILetterOrDigit(data []byte) bool {
-	for _, b := range data {
-		if 'a' <= b|0x20 && b|0x20 <= 'z' || '0' <= b && b <= '9' {
+// hasASCIILetterOrDigit reports whether s holds an ASCII letter or digit.
+func hasASCIILetterOrDigit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if b := s[i]; 'a' <= b|0x20 && b|0x20 <= 'z' || '0' <= b && b <= '9' {
 			return true
 		}
 	}
 	return false
+}
+
+// sourceMapFile reports whether a file of this name can end with an inline
+// source map: a script, a stylesheet or a source map.
+func sourceMapFile(relPath string) bool {
+	switch strings.ToLower(path.Ext(relPath)) {
+	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".css", ".map":
+		return true
+	}
+	return false
+}
+
+// isSourceMap reports whether decoded is a JSON object with a "mappings"
+// key, as a source map is.
+func isSourceMap(decoded []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(decoded, &m) != nil {
+		return false
+	}
+	_, ok := m["mappings"]
+	return ok
 }
 
 // inlineSourceMap reports whether the blob at start is the data of an
