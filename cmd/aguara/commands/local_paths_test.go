@@ -167,46 +167,6 @@ func TestSARIFExitDescriptionOfAnIncompleteRunHoldsNoPath(t *testing.T) {
 	}
 }
 
-// The check Markdown report of `aguara check .` names paths relative to
-// the checked directory: its header, an incomplete check's files and an
-// unread installed manifest. The terminal report does the same for the
-// last two.
-func TestCheckReportsNamePathsRelativeToTheCheckedDirectory(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	dir := projectWith(t, map[string]string{
-		"package-lock.json":                  packageLockFixture,
-		"composer.json":                      `{"require":{"vendor/a":"1.0.0"},"x":[` + strings.Repeat("0,", 100_000) + `0]}`,
-		"node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.3.0"}`,
-	})
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "node_modules", "pipe"), 0o700))
-	if err := unix.Mkfifo(filepath.Join(dir, "node_modules", "pipe", "package.json"), 0o600); err != nil {
-		t.Skipf("mkfifo unavailable: %v", err)
-	}
-	t.Chdir(dir)
-
-	md, err := runReport(t, "check", ".", "--format", "markdown")
-	require.ErrorIs(t, err, errCheckIncomplete)
-	requireNoLocalPath(t, "markdown", md, dir)
-	require.Contains(t, string(md), "- composer.json: exceeds a parsing budget")
-	require.Contains(t, string(md), "Installed package manifest node_modules/pipe/package.json is a named pipe")
-
-	sarif, err := runReport(t, "check", ".", "--format", "sarif")
-	require.ErrorIs(t, err, errCheckIncomplete)
-	requireNoLocalPath(t, "sarif", sarif, dir)
-
-	text, err := runReport(t, "check", ".", "--no-color")
-	require.ErrorIs(t, err, errCheckIncomplete)
-	require.Contains(t, string(text), "    composer.json: exceeds a parsing budget")
-	require.Contains(t, string(text), "Installed package manifest node_modules/pipe/package.json is a named pipe")
-	for _, line := range strings.Split(string(text), "\n") {
-		for _, form := range pathForms(t, dir) {
-			if strings.Contains(line, form) {
-				require.Contains(t, line, "Target:", "only the header names the checked directory: %q", line)
-			}
-		}
-	}
-}
-
 // guardJSONPathKeys are the JSON fields documented to hold the paths of
 // the invocation itself: the audit target as given, the checked
 // environment, and dependency files, package findings, failures and client

@@ -194,81 +194,101 @@ func TestEveryReportShapeIsDescribedByItsSchema(t *testing.T) {
 		}
 	})
 
-	// One project per unsupported-evidence shape, each checked and audited.
-	projects := map[string]map[string]string{
-		"manifest pin": {"package.json": "{\n  \"dependencies\": {\n    \"event-stream\": \"3.3.6\"\n  }\n}\n"},
-		"conda pin":    {"environment.yml": "name: x\ndependencies:\n  - python=3.11\n  - pip:\n    - litellm==1.82.7\n"},
-		"workspace": {
-			"package.json":            `{"private":true,"workspaces":["packages/*"]}`,
-			"packages/a/package.json": `{"dependencies":{"express":"^4.18.0"}}`,
-			"packages/b/package.json": `{"dependencies":{"lodash":"^4.17.21"}}`,
-		},
-		"requirements not pinning the manifest": {
-			"pyproject.toml":   "[project]\nname = \"app\"\ndependencies = [\"requests>=2\"]\n",
-			"requirements.txt": "black==24.4.2\n",
-		},
-		"partly read requirements": {
-			"pyproject.toml":   "[project]\nname = \"demo\"\nversion = \"1\"\ndependencies = [\"requests>=2\"]\n",
-			"requirements.txt": "requests==2.31.0\n--frobnicate\n",
-		},
-		"unparsed and unsupported files": {
-			"deno.lock":              "{}\n",
-			"pubspec.lock":           "packages: {}\n",
-			"requirements/dev.txt":   "num2words==0.5.15\n--frobnicate\n",
-			"package-lock.json":      packageLockFixture,
-			"requirements-extra.txt": "six==1.16.0\n",
-		},
-		"nuget floating version": {
-			"Directory.Packages.props": `<Project><ItemGroup><PackageVersion Include="Clean.Pkg" Version="2.*" /></ItemGroup></Project>`,
-			"src/App/App.csproj":       `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Clean.Pkg" /></ItemGroup></Project>`,
-		},
-	}
-	names := make([]string, 0, len(projects))
-	for name := range projects {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		t.Run(name, func(t *testing.T) {
-			dir := projectWith(t, projects[name])
-			check, _ := runReport(t, "check", dir, "--format", "json")
-			requireStrict(t, checkSchemaPath, check, shapes)
-			audit, _ := runReport(t, "audit", dir, "--format", "json")
-			requireStrict(t, auditSchemaPath, audit, shapes)
-			for _, cmd := range []string{"check", "audit"} {
-				sarif, _ := runReport(t, cmd, dir, "--format", "sarif")
-				requireGitHubSARIF(t, sarif)
-				require.NotContains(t, string(sarif), dir, "no absolute local path in %s SARIF", cmd)
-			}
+	// One project holds every unsupported-evidence shape, each in its own
+	// directory, so the package reports are built once per command and
+	// format.
+	t.Run("package shapes", func(t *testing.T) {
+		dir := projectWith(t, map[string]string{
+			"pin/package.json":               "{\n  \"dependencies\": {\n    \"event-stream\": \"3.3.6\"\n  }\n}\n",
+			"conda/environment.yml":          "name: x\ndependencies:\n  - python=3.11\n  - pip:\n    - litellm==1.82.7\n",
+			"ws/package.json":                `{"private":true,"workspaces":["packages/*"]}`,
+			"ws/packages/a/package.json":     `{"dependencies":{"express":"^4.18.0"}}`,
+			"ws/packages/b/package.json":     `{"dependencies":{"lodash":"^4.17.21"}}`,
+			"py-unpinned/pyproject.toml":     "[project]\nname = \"app\"\ndependencies = [\"requests>=2\"]\n",
+			"py-unpinned/requirements.txt":   "black==24.4.2\n",
+			"py-partial/pyproject.toml":      "[project]\nname = \"demo\"\nversion = \"1\"\ndependencies = [\"requests>=2\"]\n",
+			"py-partial/requirements.txt":    "requests==2.31.0\n--frobnicate\n",
+			"other/deno.lock":                "{}\n",
+			"other/pubspec.lock":             "packages: {}\n",
+			"other/requirements/dev.txt":     "num2words==0.5.15\n--frobnicate\n",
+			"lock/package-lock.json":         packageLockFixture,
+			"lock/requirements-extra.txt":    "six==1.16.0\n",
+			"nuget/Directory.Packages.props": `<Project><ItemGroup><PackageVersion Include="Clean.Pkg" Version="2.*" /></ItemGroup></Project>`,
+			"nuget/src/App/App.csproj":       `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Clean.Pkg" /></ItemGroup></Project>`,
 		})
-	}
+		check, _ := runReport(t, "check", dir, "--format", "json")
+		requireStrict(t, checkSchemaPath, check, shapes)
+		audit, _ := runReport(t, "audit", dir, "--format", "json")
+		requireStrict(t, auditSchemaPath, audit, shapes)
+		for _, cmd := range []string{"check", "audit"} {
+			sarif, _ := runReport(t, cmd, dir, "--format", "sarif")
+			requireGitHubSARIF(t, sarif)
+			require.NotContains(t, string(sarif), dir, "no absolute local path in %s SARIF", cmd)
+		}
+	})
 
+	// Parsing the over-budget manifest dominates these runs under the race
+	// detector, so each command and format runs once, relative to the
+	// project as `aguara check .` is, and the scan skips the manifest.
 	t.Run("incomplete check and audit", func(t *testing.T) {
 		wide := `{"require":{"vendor/a":"1.0.0"},"x":[` + strings.Repeat("0,", 100_000) + `0]}`
 		// No finding anywhere: only the failures keep the run from passing.
 		dir := incompleteProject(t, "# A plain skill\n\nIt formats dates.\n")
-		writeFiles(t, dir, map[string]string{"composer.json": wide, ".aguara.yml": "max_file_size: 1048576\n"})
+		writeFiles(t, dir, map[string]string{
+			"composer.json":                      wide,
+			".aguara.yml":                        "max_file_size: 1048576\nignore:\n  - composer.json\n",
+			"node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.3.0"}`,
+		})
 		lock, err := os.ReadFile(strings.TrimPrefix(packageLockFixture, "@"))
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), lock, 0o600))
+		// A package directory that cannot be listed is an unread
+		// installed manifest, named relative to the project.
+		unread := runtime.GOOS != "windows"
+		if unread {
+			locked := filepath.Join(dir, "node_modules", "locked")
+			require.NoError(t, os.MkdirAll(locked, 0o700))
+			require.NoError(t, os.Chmod(locked, 0))
+			t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+			_, err := os.ReadDir(locked)
+			unread = err != nil // not when running as root
+		}
+		t.Chdir(dir)
 
-		check, err := runReport(t, "check", dir, "--format", "json")
+		check, err := runReport(t, "check", ".", "--format", "json")
 		require.ErrorIs(t, err, errCheckIncomplete)
 		requireStrict(t, checkSchemaPath, check, shapes)
-		sarif, err := runReport(t, "check", dir, "--format", "sarif")
+		sarif, err := runReport(t, "check", ".", "--format", "sarif")
 		require.ErrorIs(t, err, errCheckIncomplete)
 		requireIncompleteSARIF(t, sarif, dir, "composer.json")
-		md, err := runReport(t, "check", dir, "--format", "markdown")
+		md, err := runReport(t, "check", ".", "--format", "markdown")
 		require.ErrorIs(t, err, errCheckIncomplete)
 		require.Contains(t, string(md), "**Incomplete**")
 		require.Contains(t, string(md), "CHECK INCOMPLETE")
+		require.Contains(t, string(md), "- composer.json: exceeds a parsing budget")
 		require.NotContains(t, string(md), "No known-compromised packages**", "an incomplete check is not reported clean")
+		requireNoLocalPath(t, "check markdown", md, dir)
+		text, err := runReport(t, "check", ".", "--no-color")
+		require.ErrorIs(t, err, errCheckIncomplete)
+		require.Contains(t, string(text), "    composer.json: exceeds a parsing budget")
+		if unread {
+			for _, report := range [][]byte{md, text, sarif} {
+				require.Contains(t, string(report), "Directory node_modules/locked could not be listed")
+			}
+		}
+		for _, line := range strings.Split(string(text), "\n") {
+			for _, form := range pathForms(t, dir) {
+				if strings.Contains(line, form) {
+					require.Contains(t, line, "Target:", "only the header names the checked directory: %q", line)
+				}
+			}
+		}
 
 		// Both phases incomplete: the project's policy sets the scan's
 		// size limit when it is trusted. The decision gate is not crossed
 		// (an incomplete audit reviews), yet the run still exits 2 and is
 		// never reported as a pass.
-		args := []string{"audit", dir, "--project-policy", "trust", "--fail-on-decision", "stop"}
+		args := []string{"audit", ".", "--project-policy", "trust", "--fail-on-decision", "stop"}
 		audit, err := runReport(t, append(args, "--format", "json")...)
 		require.ErrorIs(t, err, scanner.ErrIncompleteScan)
 		requireStrict(t, auditSchemaPath, audit, shapes)
@@ -287,6 +307,7 @@ func TestEveryReportShapeIsDescribedByItsSchema(t *testing.T) {
 		require.Contains(t, string(md), "**Verdict: INCOMPLETE**")
 		require.Contains(t, string(md), "CHECK INCOMPLETE")
 		require.Contains(t, string(md), "SCAN INCOMPLETE")
+		requireNoLocalPath(t, "audit markdown", md, dir)
 	})
 
 	t.Run("complete audit", func(t *testing.T) {
