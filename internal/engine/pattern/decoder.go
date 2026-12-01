@@ -788,12 +788,17 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 
 // patternMasks returns the keyword prefilter's answer for a spliced text
 // (which patterns can hit it), or nil without the prefilter. It is the
-// decoder's only direct use of the prefilter.
+// decoder's only direct use of the prefilter; a canceled context stops it
+// and is recorded in r.err.
 func (r *decodeRun) patternMasks(lower *lowercaseContent) map[string]uint64 {
 	if !r.prefilter {
 		return nil
 	}
-	return r.m.pf.candidatePatternMasks(lower.text)
+	masks, err := r.m.pf.candidatePatternMasksContext(r.ctx, lower.text)
+	if err != nil {
+		r.err = err
+	}
+	return masks
 }
 
 // matchFileWide matches a match_mode: all rule without a within_lines
