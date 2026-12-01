@@ -76,7 +76,7 @@ func CheckNPM(opts CheckOptions) (*CheckResult, error) {
 		return nil, err
 	}
 	result.PackagesRead = len(packages)
-	result.Findings = append(result.Findings, unreadManifestFindings(unread)...)
+	result.Findings = append(result.Findings, unreadManifestFindings(root, unread)...)
 	// npmFindings counts findings emitted by the npm package-match
 	// step only. Mirrors the per-ecosystem accounting the
 	// packagecheck path uses for its six ecosystems.
@@ -109,11 +109,15 @@ func CheckNPM(opts CheckOptions) (*CheckResult, error) {
 		ids := matchIDs(hits)
 		result.Findings = append(result.Findings, Finding{
 			Severity:    SevCritical,
+			Kind:        KindCompromisedPackage,
 			Title:       fmt.Sprintf("%s %s is a known compromised npm package (%s)", pkg.Name, pkg.Version, strings.Join(ids, ", ")),
 			Detail:      hit.Record.Summary,
 			Path:        pkg.Dir,
 			Remediation: fmt.Sprintf("Remove %s@%s, audit recent runs of the surrounding pipeline, and rotate any tokens this environment has held.", pkg.Name, pkg.Version),
 			AdvisoryIDs: ids,
+			Ecosystem:   intel.EcosystemNPM,
+			Package:     pkg.Name,
+			Version:     pkg.Version,
 		})
 		npmFindings++
 	}
@@ -225,23 +229,32 @@ type unreadManifest struct {
 const maxUnreadFindings = 100
 
 // unreadManifestFindings turns unread manifests into WARNING findings: the
-// packages they describe were not checked.
-func unreadManifestFindings(unread []unreadManifest) []Finding {
+// packages they describe were not checked. The title names the manifest
+// relative to the directory that holds the node_modules tree at root, so
+// no report carries the local directory in free text; Path keeps the
+// directory as discovered.
+func unreadManifestFindings(root string, unread []unreadManifest) []Finding {
 	var findings []Finding
 	for i, u := range unread {
 		if i == maxUnreadFindings {
 			findings = append(findings, Finding{
 				Severity: SevWarning,
+				Kind:     KindUnreadManifest,
 				Title:    fmt.Sprintf("%d more installed package manifests or directories could not be read; their packages were not checked", len(unread)-maxUnreadFindings),
 			})
 			break
 		}
-		dir, what := filepath.Dir(u.path), "Installed package manifest "+u.path
+		name := u.path
+		if rel, err := filepath.Rel(filepath.Dir(root), u.path); err == nil && !strings.HasPrefix(rel, "..") {
+			name = filepath.ToSlash(rel)
+		}
+		dir, what := filepath.Dir(u.path), "Installed package manifest "+name
 		if u.reason == "could not be listed" {
-			dir, what = u.path, "Directory "+u.path
+			dir, what = u.path, "Directory "+name
 		}
 		findings = append(findings, Finding{
 			Severity:    SevWarning,
+			Kind:        KindUnreadManifest,
 			Title:       fmt.Sprintf("%s %s; its packages were not checked", what, u.reason),
 			Path:        dir,
 			Remediation: "Inspect this package directory by hand: only a readable regular package.json can be checked against package intelligence.",

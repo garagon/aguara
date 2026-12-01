@@ -11,7 +11,11 @@ import (
 
 // MarkdownFormatter outputs findings as GitHub-flavored markdown,
 // designed for GitHub Actions Job Summaries and PR comments.
-type MarkdownFormatter struct{}
+type MarkdownFormatter struct {
+	// Detections is the number of rules in the catalog the scan used.
+	// Zero reports only the compiled pattern rule count.
+	Detections int
+}
 
 func (f *MarkdownFormatter) Format(w io.Writer, result *scanner.ScanResult) error {
 	if len(result.Findings) == 0 {
@@ -29,12 +33,18 @@ func (f *MarkdownFormatter) Format(w io.Writer, result *scanner.ScanResult) erro
 
 // printIncomplete states that the scan is incomplete and names what failed.
 func (f *MarkdownFormatter) printIncomplete(w io.Writer, result *scanner.ScanResult) {
-	summary := IncompleteSummary(result)
+	WriteIncompleteMarkdown(w, IncompleteSummary(result), IncompleteDetails(result))
+}
+
+// WriteIncompleteMarkdown writes the warning callout of an incomplete scan
+// or check: the summary, then one item per detail. It writes nothing for an
+// empty summary.
+func WriteIncompleteMarkdown(w io.Writer, summary string, details []string) {
 	if summary == "" {
 		return
 	}
 	fmt.Fprintf(w, "> [!WARNING]\n> **%s**\n", escapeMarkdown(summary))
-	for _, line := range IncompleteDetails(result) {
+	for _, line := range details {
 		fmt.Fprintf(w, "> - %s\n", escapeMarkdown(line))
 	}
 	fmt.Fprintf(w, "\n")
@@ -44,24 +54,30 @@ func (f *MarkdownFormatter) printClean(w io.Writer, result *scanner.ScanResult) 
 	fmt.Fprintf(w, "## Aguara Security Scan\n\n")
 	if result.Incomplete {
 		// Not a pass: what failed was not evaluated.
-		fmt.Fprintf(w, "> **Incomplete** · %d files · %d rules · %.2fs\n\n",
-			result.FilesScanned, result.RulesLoaded, result.Duration.Seconds())
+		fmt.Fprintf(w, "> **Incomplete** · %d files · %s · %.2fs\n\n",
+			result.FilesScanned, RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 		f.printIncomplete(w, result)
 		fmt.Fprintf(w, "No findings in what was evaluated.\n")
+		if line := SuppressionLine(result.Suppressed); line != "" {
+			fmt.Fprintf(w, "\n<sub>%s</sub>\n", escapeMarkdown(line))
+		}
 		f.printSkipped(w, result)
 		return
 	}
 	if result.FilesScanned == 0 {
 		// Zero files is not a pass: nothing was evaluated.
-		fmt.Fprintf(w, "> **Nothing scanned** · 0 files · %d rules · %.2fs\n\n",
-			result.RulesLoaded, result.Duration.Seconds())
+		fmt.Fprintf(w, "> **Nothing scanned** · 0 files · %s · %.2fs\n\n",
+			RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 		fmt.Fprintf(w, "%s\n", NothingScannedMessage(result))
 		f.printSkipped(w, result)
 		return
 	}
-	fmt.Fprintf(w, "> **Passed** · %d files · %d rules · %.2fs\n\n",
-		result.FilesScanned, result.RulesLoaded, result.Duration.Seconds())
+	fmt.Fprintf(w, "> **Passed** · %d files · %s · %.2fs\n\n",
+		result.FilesScanned, RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 	fmt.Fprintf(w, "No security issues found.\n")
+	if line := SuppressionLine(result.Suppressed); line != "" {
+		fmt.Fprintf(w, "\n<sub>%s</sub>\n", escapeMarkdown(line))
+	}
 	f.printSkipped(w, result)
 }
 
@@ -93,9 +109,9 @@ func (f *MarkdownFormatter) printHeader(w io.Writer, result *scanner.ScanResult,
 		badges = append(badges, fmt.Sprintf("%s **%d %s**", severityEmoji(sev), c, strings.ToLower(sev.String())))
 	}
 
-	fmt.Fprintf(w, "> %s · `%s` · %d files · %d rules · %.2fs\n\n",
+	fmt.Fprintf(w, "> %s · `%s` · %d files · %s · %.2fs\n\n",
 		strings.Join(badges, " &nbsp; "),
-		result.Target, result.FilesScanned, result.RulesLoaded, result.Duration.Seconds())
+		result.Target, result.FilesScanned, RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 }
 
 func (f *MarkdownFormatter) printFindingsByFile(w io.Writer, findings []scanner.Finding) {
@@ -119,8 +135,8 @@ func (f *MarkdownFormatter) printFindingsByFile(w io.Writer, findings []scanner.
 
 		for _, finding := range sorted {
 			emoji := severityEmoji(finding.Severity)
-			fmt.Fprintf(w, "| %s | `%s` | %s | %d |\n",
-				emoji, finding.RuleID, escapeMarkdown(finding.RuleName), finding.Line)
+			fmt.Fprintf(w, "| %s | `%s` | %s%s | %d |\n",
+				emoji, finding.RuleID, escapeMarkdown(finding.RuleName), alsoMatchedMarkdown(finding), finding.Line)
 		}
 		// Show remediation for high+ severity findings
 		for _, finding := range sorted {
@@ -132,10 +148,25 @@ func (f *MarkdownFormatter) printFindingsByFile(w io.Writer, findings []scanner.
 	}
 }
 
+// alsoMatchedMarkdown names the findings merged into a table row.
+func alsoMatchedMarkdown(finding scanner.Finding) string {
+	if len(finding.AlsoMatched) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(finding.AlsoMatched))
+	for _, m := range finding.AlsoMatched {
+		ids = append(ids, "`"+escapeMarkdown(m.RuleID)+"`")
+	}
+	return fmt.Sprintf(" (+%d more on this line: %s)", len(ids), strings.Join(ids, ", "))
+}
+
 func (f *MarkdownFormatter) printFooter(w io.Writer, result *scanner.ScanResult) {
 	if SkippedSummary(result.Skipped) != "" {
 		f.printSkipped(w, result)
 		fmt.Fprintf(w, "\n")
+	}
+	if line := SuppressionLine(result.Suppressed); line != "" {
+		fmt.Fprintf(w, "<sub>%s</sub>\n\n", escapeMarkdown(line))
 	}
 	fmt.Fprintf(w, "---\n\n")
 	fmt.Fprintf(w, "<sub>Generated by [Aguara](https://github.com/garagon/aguara) %s — security scanner for AI agent skills and MCP servers</sub>\n", ToolVersion)
@@ -148,6 +179,17 @@ func (f *MarkdownFormatter) countBySeverity(findings []scanner.Finding) map[scan
 	}
 	return counts
 }
+
+// WriteFindings writes the per-file findings tables of the scan report.
+func (f *MarkdownFormatter) WriteFindings(w io.Writer, findings []scanner.Finding) {
+	f.printFindingsByFile(w, findings)
+}
+
+// SeverityEmoji is the severity marker used in Markdown reports.
+func SeverityEmoji(sev scanner.Severity) string { return severityEmoji(sev) }
+
+// EscapeMarkdown escapes report data for a Markdown table cell.
+func EscapeMarkdown(s string) string { return escapeMarkdown(s) }
 
 func severityEmoji(sev scanner.Severity) string {
 	switch sev {

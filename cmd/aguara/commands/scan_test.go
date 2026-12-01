@@ -49,6 +49,8 @@ func resetFlags() {
 	flagWriteBaseline = ""
 	flagProjectPolicy = "auto"
 	flagFailOnEmpty = false
+	flagFailOnSource = ""
+	flagSARIFCategory = ""
 	flagStdinFilename = defaultStdinFilename
 	flagScanRoot = ""
 	flagCheckPath = ""
@@ -72,6 +74,7 @@ func resetFlags() {
 	flagAuditInsecure = false
 	flagAuditVerbose = false
 	flagAuditProjectPolicy = "auto"
+	flagAuditFailOnDecision = ""
 	flagCategory = ""
 	flagCleanDryRun = false
 	flagCleanPurgeCaches = false

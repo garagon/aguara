@@ -209,7 +209,13 @@ func TestDiscoverListsUnreadableClientConfigs(t *testing.T) {
 		data, err := os.ReadFile(out)
 		require.NoError(t, err)
 		require.Contains(t, string(data), want, format)
-		require.Contains(t, string(data), pipe, format)
+		if format == "markdown" {
+			// A posted report writes the home directory as ~.
+			require.Contains(t, string(data), "~/.cursor/mcp.json", format)
+			require.NotContains(t, string(data), home, format)
+		} else {
+			require.Contains(t, string(data), pipe, format)
+		}
 		require.NotContains(t, string(data), "No MCP configurations found", format)
 	}
 }

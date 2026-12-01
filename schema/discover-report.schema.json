@@ -1,0 +1,158 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/discover-report.schema.json",
+  "title": "Aguara discover JSON report",
+  "description": "Output of `aguara discover --format json`: the MCP client configurations found on the machine, after the schema_version / tool header the other reports carry (no catalog: discover runs no rules). Compatibility: a new property, or a new value in a list this schema leaves open (a string described as open, such as a finding kind), bumps the minor version; removing, renaming or retyping a property, or a new value in a closed list (a property with an enum here), bumps the major version. The only closed list here is tool.name; client names are open, since they grow as Aguara learns new clients. The schema is open: consumers must ignore properties they do not know. Paths are absolute, as found. Values that look secret are masked.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "clients"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Report contract version, major.minor. Additive changes bump the minor version; removals, renames and type changes bump the major version.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "tool": {
+      "$ref": "#/definitions/toolInfo"
+    },
+    "clients": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/client"
+      }
+    },
+    "unreadable": {
+      "description": "Client configurations that exist but could not be read.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/unreadable"
+      }
+    }
+  },
+  "definitions": {
+    "toolInfo": {
+      "description": "The build that produced the report.",
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "aguara"
+          ]
+        },
+        "version": {
+          "description": "Release version such as v0.29.0, or dev for an unversioned build.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "Source commit, when known.",
+          "type": "string"
+        }
+      }
+    },
+    "clientName": {
+      "description": "The MCP client the configuration belongs to: claude-desktop, cursor, vscode, cline, windsurf, openclaw, opencode, zed, amp, gemini-cli, copilot-cli, amazon-q, claude-code, roo-code, kilo-code, boltai, jetbrains. New clients are added as Aguara learns their configuration files, so the list is open.",
+      "type": "string"
+    },
+    "client": {
+      "type": "object",
+      "required": [
+        "client",
+        "path",
+        "servers"
+      ],
+      "properties": {
+        "client": {
+          "$ref": "#/definitions/clientName"
+        },
+        "path": {
+          "type": "string"
+        },
+        "servers": {
+          "description": "Sorted by name; can be empty when the configuration only produced a warning.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/server"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": [
+        "name",
+        "command",
+        "args"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "transport": {
+          "description": "As written in the configuration (stdio, http, sse, ...).",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "unreadable": {
+      "type": "object",
+      "required": [
+        "client",
+        "path",
+        "reason"
+      ],
+      "properties": {
+        "client": {
+          "$ref": "#/definitions/clientName"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the file could not be read, in words.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}
