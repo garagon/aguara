@@ -98,6 +98,50 @@ func TestMarkdownNamesMergedFindings(t *testing.T) {
 	require.Contains(t, out, "not listed separately")
 }
 
+// The incomplete notice of scan, check and audit wraps like the rest of
+// the layout: no line wider than the terminal, no word lost.
+func TestTerminalIncompleteBannerWrapsAtEveryWidth(t *testing.T) {
+	result := layoutResult()
+	result.Incomplete = true
+	result.FailedOperations = 2
+	result.Errors = []types.ScanFailure{
+		{Path: "very/deeply/nested/directory/with/a/long/name/oversized-generated-file.md", Stage: types.FailureStageRead, Reason: types.FailureReasonTooLarge},
+		{Path: "mcp.json", Stage: types.FailureStageAnalyze, Analyzer: "nlp-injection", Reason: types.FailureReasonBudget},
+	}
+	summary := output.IncompleteSummary(result)
+	details := output.IncompleteDetails(result)
+	t.Setenv("NO_COLOR", "")
+	for _, width := range []int{0, 40, 45, 50, 60, 100} {
+		var buf bytes.Buffer
+		require.NoError(t, (&output.TerminalFormatter{NoColor: true, Width: width}).Format(&buf, result))
+		out := buf.String()
+		flat := strings.Join(strings.Fields(out), " ")
+		require.Contains(t, flat, summary, "width %d", width)
+		// A path longer than the line is broken after a separator, so
+		// compare the details without white space.
+		dense := strings.Join(strings.Fields(out), "")
+		for _, d := range details {
+			require.Contains(t, dense, strings.Join(strings.Fields(d), ""), "width %d", width)
+		}
+		require.Contains(t, out, "AGENTCFG_HELPER_REPO_SCRIPT_001", "findings are still listed at width %d", width)
+
+		var banner bytes.Buffer
+		output.WriteIncompleteBanner(&banner, true, width, summary, details)
+		output.WriteWrappedNote(&banner, width, "!", "No content findings in what was evaluated; the scan is incomplete.", func(s string) string { return s })
+		if width == 0 {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimRight(banner.String(), "\n"), "\n") {
+			require.LessOrEqual(t, utf8.RuneCountInString(line), width, "banner line wider than the terminal at %d: %q", width, line)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "INCOMPLETE") || strings.Contains(line, "oversized") {
+				require.LessOrEqual(t, utf8.RuneCountInString(line), width, "line wider than the terminal at %d: %q", width, line)
+			}
+		}
+	}
+}
+
 // findingLines returns the lines of the severity sections, where findings
 // are listed (the dashboard bar and footer have fixed layouts).
 func findingLines(out string) []string {

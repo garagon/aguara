@@ -145,19 +145,42 @@ func (f *TerminalFormatter) printIncomplete(w io.Writer, result *scanner.ScanRes
 	if summary == "" {
 		return
 	}
-	st := NewStyle(f.NoColor)
 	fmt.Fprintln(w)
-	for i, l := range wrapText(summary, f.Width-4) {
+	WriteIncompleteBanner(w, f.NoColor, f.Width, summary, IncompleteDetails(result))
+}
+
+// WriteIncompleteBanner writes the terminal notice of an incomplete scan
+// or check: the summary in red after the critical icon, then one dimmed
+// line per detail, each wrapped to width (0 does not wrap). It writes
+// nothing for an empty summary.
+func WriteIncompleteBanner(w io.Writer, noColor bool, width int, summary string, details []string) {
+	if summary == "" {
+		return
+	}
+	st := NewStyle(noColor)
+	for i, l := range wrapText(summary, width-4) {
 		lead := st.SeverityIcon("CRITICAL")
 		if i > 0 {
 			lead = " "
 		}
 		fmt.Fprintf(w, "  %s %s\n", lead, st.RedBold(l))
 	}
-	for _, line := range IncompleteDetails(result) {
-		for _, l := range wrapText(line, f.Width-4) {
+	for _, line := range details {
+		for _, l := range wrapText(line, width-4) {
 			fmt.Fprintf(w, "    %s\n", st.Dim(l))
 		}
+	}
+}
+
+// WriteWrappedNote writes a one-line notice after icon, wrapped to width
+// (0 does not wrap) with continuation lines aligned under the text.
+func WriteWrappedNote(w io.Writer, width int, icon string, text string, paint func(string) string) {
+	for i, l := range wrapText(text, width-4) {
+		lead := icon
+		if i > 0 {
+			lead = " "
+		}
+		fmt.Fprintf(w, "  %s %s\n", lead, paint(l))
 	}
 }
 

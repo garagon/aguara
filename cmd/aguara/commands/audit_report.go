@@ -42,16 +42,27 @@ func renderAuditMarkdown(w io.Writer, result *AuditResult) {
 	if len(notes) > 0 {
 		fmt.Fprintln(w)
 	}
-	if len(result.Check.Findings) == 0 {
+	summary, details := checkIncompleteLines(result.Check, result.Target)
+	output.WriteIncompleteMarkdown(w, summary, details)
+	switch {
+	case len(result.Check.Findings) == 0 && result.Check.Incomplete:
+		fmt.Fprintf(w, "%s\n\n", checkIncompleteCleanLine)
+	case len(result.Check.Findings) == 0:
 		fmt.Fprintf(w, "%s\n\n", output.EscapeMarkdown(noPackageFindingsLine(plain, result.Check.Coverage)))
-	} else {
+	default:
 		writePackageFindingsMarkdown(w, result.Check.Findings, result.Target)
 	}
 
 	fmt.Fprintf(w, "### Content scan\n\n")
 	fmt.Fprintf(w, "%d files scanned · %s\n\n", result.Scan.FilesScanned,
 		output.RulesLabel(detections(result.rules), result.Scan.RulesLoaded))
+	output.WriteIncompleteMarkdown(w, output.IncompleteSummary(result.Scan), output.IncompleteDetails(result.Scan))
+	if line := output.SkippedSummary(result.Scan.Skipped); line != "" {
+		fmt.Fprintf(w, "%s\n\n", output.EscapeMarkdown(line))
+	}
 	switch {
+	case len(result.Scan.Findings) == 0 && result.Scan.Incomplete:
+		fmt.Fprintf(w, "%s\n\n", scanIncompleteCleanLine)
 	case len(result.Scan.Findings) == 0 && result.Scan.FilesScanned == 0:
 		fmt.Fprintf(w, "%s\n\n", output.EscapeMarkdown(output.NothingScannedMessage(result.Scan)))
 	case len(result.Scan.Findings) == 0:

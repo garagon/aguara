@@ -33,12 +33,18 @@ func (f *MarkdownFormatter) Format(w io.Writer, result *scanner.ScanResult) erro
 
 // printIncomplete states that the scan is incomplete and names what failed.
 func (f *MarkdownFormatter) printIncomplete(w io.Writer, result *scanner.ScanResult) {
-	summary := IncompleteSummary(result)
+	WriteIncompleteMarkdown(w, IncompleteSummary(result), IncompleteDetails(result))
+}
+
+// WriteIncompleteMarkdown writes the warning callout of an incomplete scan
+// or check: the summary, then one item per detail. It writes nothing for an
+// empty summary.
+func WriteIncompleteMarkdown(w io.Writer, summary string, details []string) {
 	if summary == "" {
 		return
 	}
 	fmt.Fprintf(w, "> [!WARNING]\n> **%s**\n", escapeMarkdown(summary))
-	for _, line := range IncompleteDetails(result) {
+	for _, line := range details {
 		fmt.Fprintf(w, "> - %s\n", escapeMarkdown(line))
 	}
 	fmt.Fprintf(w, "\n")
@@ -52,6 +58,9 @@ func (f *MarkdownFormatter) printClean(w io.Writer, result *scanner.ScanResult) 
 			result.FilesScanned, RulesLabel(f.Detections, result.RulesLoaded), result.Duration.Seconds())
 		f.printIncomplete(w, result)
 		fmt.Fprintf(w, "No findings in what was evaluated.\n")
+		if line := SuppressionLine(result.Suppressed); line != "" {
+			fmt.Fprintf(w, "\n<sub>%s</sub>\n", escapeMarkdown(line))
+		}
 		f.printSkipped(w, result)
 		return
 	}

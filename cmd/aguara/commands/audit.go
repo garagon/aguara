@@ -1167,14 +1167,13 @@ func renderAuditTerminal(w io.Writer, result *AuditResult) error {
 		fmt.Fprintf(w, "  %s\n", st.Dim(line))
 	}
 	if summary := output.IncompleteSummary(result.Scan); summary != "" {
-		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("CRITICAL"), st.RedBold(summary))
-		for _, line := range output.IncompleteDetails(result.Scan) {
-			fmt.Fprintf(w, "    %s\n", st.Dim(line))
-		}
+		fmt.Fprintln(w)
+		output.WriteIncompleteBanner(w, st.NoColor, width, summary, output.IncompleteDetails(result.Scan))
 	}
 	switch {
 	case len(result.Scan.Findings) == 0 && result.Scan.Incomplete:
-		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow("No content findings in what was evaluated; the scan is incomplete."))
+		fmt.Fprintln(w)
+		output.WriteWrappedNote(w, width, st.SeverityIcon("MEDIUM"), scanIncompleteCleanLine, st.Yellow)
 	case len(result.Scan.Findings) == 0 && result.Scan.FilesScanned == 0:
 		fmt.Fprintf(w, "\n  %s %s\n", st.SeverityIcon("MEDIUM"), st.Yellow(output.NothingScannedMessage(result.Scan)))
 	case len(result.Scan.Findings) == 0:
