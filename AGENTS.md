@@ -148,10 +148,15 @@ exported through public aliases, rather than copying a partial struct.
   `verdict_label`; the numbers stay. Package findings use CRITICAL, WARNING
   and INFO; for `--fail-on` they count as critical, high and info.
 - CLI JSON from `scan`, `check` and `audit` starts with `schema_version`
-  (`1.x`: additive changes bump the minor, breaking ones the major), `tool`
-  and `catalog` (counts and a digest of the rule set). Ignore fields you do
-  not know. The schemas are in [schema/](schema/); `aguara version --format
-  json` prints the same identity.
+  (`1.x`), `tool` and `catalog` (counts and a digest of the rule set);
+  `discover` JSON starts with `schema_version` and `tool`. A new field or a
+  new value in an open list (finding `kind`, triage reason `kind`,
+  ecosystems) bumps the minor; a removed, renamed or retyped field, or a new
+  value in a closed list (`verdict.status`, `coverage.scope`, `errors` and
+  `skipped` reasons and kinds, `unsupported_evidence.reason`), bumps the
+  major. Ignore fields you do not know. The schemas are in
+  [schema/](schema/); `aguara version --format json` prints the same
+  identity.
 - `fingerprint` on a finding is the value baselines and SARIF
   `partialFingerprints` use; it is absent when the matched text is
   redacted. `baseline_state` (`new`, `baselined`, `non_baselineable`)
@@ -169,9 +174,12 @@ exported through public aliases, rather than copying a partial struct.
   findings removed by dedup and filters. A short report is not proof that
   nothing else matched.
 - Exit codes: 0 no gate tripped (findings may exist), 1 a gate tripped, 2
-  an error, misuse or incomplete scan. `--fail-on` takes critical, high,
-  medium, low or info on every command (`warning` is high). `audit
-  --fail-on-decision review|stop` gates on the triage decision.
+  an error, misuse, or an incomplete scan or package check. An incomplete
+  run writes its report first (`complete: false`, SARIF
+  `executionSuccessful: false`) and exits 2 even when a gate was crossed.
+  `--fail-on` takes critical, high, medium, low or info on every command
+  (`warning` is high). `audit --fail-on-decision review|stop` gates on the
+  triage decision; an incomplete audit is never `proceed`.
 - `decision_impact` distinguishes `context` and `review`; it is not a downstream
   application's allow/block policy.
 - `verdict` (clean=0, flag=1, block=2) depends on the scan profile. A finding
