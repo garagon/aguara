@@ -16,8 +16,6 @@ import (
 	"github.com/garagon/aguara/internal/scanner"
 )
 
-const discoverSchemaPath = "../../../schema/discover-report.schema.json"
-
 // runStdinReport is runReport for a command that reads standard input.
 func runStdinReport(t *testing.T, stdin io.Reader, args ...string) ([]byte, error) {
 	t.Helper()

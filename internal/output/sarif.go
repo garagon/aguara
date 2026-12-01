@@ -632,7 +632,7 @@ func (b *sarifBuilder) addFinding(finding scanner.Finding) {
 		RuleIndex: idx,
 		Level:     severityToLevel(finding.Severity),
 		Message:   sarifMessage{Text: finding.RuleName + ": " + finding.MatchedText},
-		Locations: []sarifLocation{b.location(b.contentURI(finding.FilePath), finding.Line, finding.Column)},
+		Locations: b.locations(b.contentURI(finding.FilePath), finding.Line, finding.Column),
 	}
 	// Emit the baseline fingerprint for baselineable findings, for
 	// baseline files and external tools that match results on it (GitHub
@@ -688,7 +688,7 @@ func (b *sarifBuilder) addExternal(ext SARIFExternalResult) {
 		RuleIndex: idx,
 		Level:     severityToLevel(ext.Severity),
 		Message:   sarifMessage{Text: b.scrub(ext.Message)},
-		Locations: []sarifLocation{b.location(ext.URI, ext.Line, 0)},
+		Locations: b.locations(ext.URI, ext.Line, 0),
 	}
 	if ext.Fingerprint != "" {
 		key := ext.FingerprintKey
@@ -705,6 +705,26 @@ func (b *sarifBuilder) addExternal(ext SARIFExternalResult) {
 	b.results = append(b.results, r)
 }
 
+// failureURI is the artifact URI of the file a scan failure names: a
+// relative path is a content path; an absolute one (a client
+// configuration of scan --auto, a path named on the command line) is
+// located only when it is under a local root, relative to it. "" leaves
+// the notification without a location.
+func (b *sarifBuilder) failureURI(p string) string {
+	switch {
+	case p == "":
+		return ""
+	case isAbsPath(p):
+		rel, ok := b.relativeToRoot(p)
+		if !ok {
+			return ""
+		}
+		return rel
+	default:
+		return b.contentURI(p)
+	}
+}
+
 // contentURI is the artifact URI of a content finding path.
 func (b *sarifBuilder) contentURI(p string) string {
 	p = filepath.ToSlash(p)
@@ -714,9 +734,21 @@ func (b *sarifBuilder) contentURI(p string) string {
 	return path.Join(b.opts.URIPrefix, p)
 }
 
-func (b *sarifBuilder) location(uri string, line, column int) sarifLocation {
+// locations is the location list of a result or notification at uri: one
+// location, or none when uri cannot be written as a relative reference (an
+// absolute local path is never written).
+func (b *sarifBuilder) locations(uri string, line, column int) []sarifLocation {
+	encoded := EncodeURIPath(uri)
+	if encoded == "" {
+		return []sarifLocation{}
+	}
+	return []sarifLocation{b.location(encoded, line, column)}
+}
+
+// location is the location of an encoded relative URI.
+func (b *sarifBuilder) location(encoded string, line, column int) sarifLocation {
 	loc := sarifLocation{PhysicalLocation: sarifPhysicalLocation{
-		ArtifactLocation: sarifArtifactLocation{URI: EncodeURIPath(uri)},
+		ArtifactLocation: sarifArtifactLocation{URI: encoded},
 	}}
 	if b.opts.InWorkTree {
 		loc.PhysicalLocation.ArtifactLocation.URIBaseID = SourceRootBaseID
@@ -770,8 +802,8 @@ func (b *sarifBuilder) invocation(scan *scanner.ScanResult) sarifInvocation {
 		incomplete := []SARIFNotification{{Level: "error", Message: IncompleteSummary(scan)}}
 		for _, f := range scan.Errors {
 			n := SARIFNotification{Level: "error", Message: DescribeFailure(f)}
-			if f.Path != "" {
-				n.URI, n.Line = b.contentURI(f.Path), 1
+			if uri := b.failureURI(f.Path); uri != "" {
+				n.URI, n.Line = uri, 1
 			}
 			incomplete = append(incomplete, n)
 		}
@@ -793,7 +825,7 @@ func (b *sarifBuilder) invocation(scan *scanner.ScanResult) sarifInvocation {
 		}
 		sn.Message = sarifMessage{Text: text}
 		if n.URI != "" {
-			sn.Locations = []sarifLocation{b.location(n.URI, n.Line, 0)}
+			sn.Locations = b.locations(n.URI, n.Line, 0)
 		}
 		inv.ToolExecutionNotifications = append(inv.ToolExecutionNotifications, sn)
 	}
@@ -812,9 +844,13 @@ func securitySeverityOf(doc ruleDoc) string {
 // segment, so spaces, "%", "#", "?", ":" and non-ASCII characters cannot
 // change how the reference parses, while "/" separators stay. The result
 // is never absolute and never climbs with "..": a path that would leave
-// its base keeps only its last segment. Fingerprints are computed from the
-// finding's path, never from this form.
+// its base keeps only its last segment, and an absolute path (which would
+// write a local directory into the report) gives "". Fingerprints are
+// computed from the finding's path, never from this form.
 func EncodeURIPath(p string) string {
+	if isAbsPath(p) || strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) {
+		return ""
+	}
 	clean := path.Clean("/" + p)[1:] // rooted Clean drops leading ".." segments
 	if clean == "" {
 		return ""

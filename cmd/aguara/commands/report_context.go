@@ -96,6 +96,12 @@ func sarifInvocation(runErr error, threshold string, notes []output.SARIFNotific
 		ExitCodeDescription: gateDescription(runErr, threshold),
 		Notifications:       append([]output.SARIFNotification(nil), notes...),
 	}
+	// The error of an incomplete run quotes a failed path cut to a bounded
+	// length, which no scrubber can recognise as a local path; the
+	// notifications name each failure in full.
+	if isIncompleteRun(runErr) {
+		inv.ExitCodeDescription = incompleteExitDescription
+	}
 	// An incomplete scan or check gets one notification per failed
 	// operation from its result (WriteSARIF for a scan,
 	// checkIncompleteNotifications for a check); repeating the command
@@ -105,6 +111,10 @@ func sarifInvocation(runErr error, threshold string, notes []output.SARIFNotific
 	}
 	return inv
 }
+
+// incompleteExitDescription is the SARIF exit description of an incomplete
+// scan, check or audit.
+const incompleteExitDescription = "incomplete: not everything was evaluated; see the notifications"
 
 // isIncompleteRun reports whether err is the error of a scan or check that
 // wrote a partial report.

@@ -15,12 +15,23 @@ import (
 	"github.com/garagon/aguara/internal/schematest"
 )
 
-const (
-	scanSchemaPath  = "../../../schema/scan-report.schema.json"
-	checkSchemaPath = "../../../schema/check-report.schema.json"
-	auditSchemaPath = "../../../schema/audit-report.schema.json"
-	sarifSchemaPath = "../../../internal/output/testdata/sarif-schema-2.1.0.json"
+// Schema paths are made absolute when the package loads, before any test
+// changes the working directory.
+var (
+	scanSchemaPath     = absTestPath("../../../schema/scan-report.schema.json")
+	checkSchemaPath    = absTestPath("../../../schema/check-report.schema.json")
+	auditSchemaPath    = absTestPath("../../../schema/audit-report.schema.json")
+	discoverSchemaPath = absTestPath("../../../schema/discover-report.schema.json")
+	sarifSchemaPath    = absTestPath("../../../internal/output/testdata/sarif-schema-2.1.0.json")
 )
+
+func absTestPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		panic(err)
+	}
+	return abs
+}
 
 const contractSkill = `---
 name: demo

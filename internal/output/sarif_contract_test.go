@@ -226,7 +226,9 @@ func TestEncodeURIPath(t *testing.T) {
 		"./a/./b.md":           "a/b.md",
 		"../outside.md":        "outside.md",
 		"a/../../escape.md":    "escape.md",
-		"/abs/path.md":         "abs/path.md",
+		"/abs/path.md":         "",
+		"C:/Users/x/a.md":      "",
+		`\\server\share\a.md`:  "",
 		"back\\slash.md":       "back%5Cslash.md",
 	} {
 		got := output.EncodeURIPath(in)
@@ -331,6 +333,37 @@ func TestSARIFMessagesHoldNoLocalAbsolutePaths(t *testing.T) {
 	require.NotContains(t, text, home)
 	require.Contains(t, text, "Installed package manifest "+jsonText(filepath.Join("node_modules", "x", "package.json"))+" could not be read")
 	require.Contains(t, text, "Installed package manifest ~"+jsonText(filepath.Join(string(filepath.Separator), ".npm-global", "lib", "node_modules", "y", "package.json"))+" could not be read")
+}
+
+// A scan failure with an absolute path (a client configuration of scan
+// --auto, a path named on the command line) is located relative to the
+// local root that holds it, and has no location outside every root: the
+// URI never carries the local directory, with or without its leading "/".
+func TestSARIFFailureNotificationsNeverLocateAbsolutePaths(t *testing.T) {
+	root := filepath.Join(string(filepath.Separator), "home", "someone", "repo")
+	home := filepath.Join(string(filepath.Separator), "home", "someone")
+	result := &types.ScanResult{Incomplete: true, FailedOperations: 3, Errors: []types.ScanFailure{
+		{Path: filepath.Join(root, "sub", "missing.md"), Stage: types.FailureStageDiscover, Reason: types.FailureReasonIO},
+		{Path: filepath.Join(home, ".claude.json"), Stage: types.FailureStageRead, Reason: types.FailureReasonIO},
+		{Path: "rel/big.md", Stage: types.FailureStageRead, Reason: types.FailureReasonTooLarge},
+	}}
+	run, raw := formatSARIF(t, result, nil, output.SARIFOptions{LocalRoots: []string{root}, HomeDir: home})
+	require.NotContains(t, string(raw), "home/someone")
+	notes := run["invocations"].([]any)[0].(map[string]any)["toolExecutionNotifications"].([]any)
+	uris := map[string]string{}
+	for _, n := range notes {
+		n := n.(map[string]any)
+		text := n["message"].(map[string]any)["text"].(string)
+		locs, _ := n["locations"].([]any)
+		if len(locs) == 0 {
+			uris[text] = ""
+			continue
+		}
+		uris[text] = locs[0].(map[string]any)["physicalLocation"].(map[string]any)["artifactLocation"].(map[string]any)["uri"].(string)
+	}
+	require.Equal(t, "sub/missing.md", uris["sub/missing.md: could not be listed"])
+	require.Equal(t, "", uris["~/.claude.json: could not be read"], "outside every root: no location")
+	require.Equal(t, "rel/big.md", uris["rel/big.md: file exceeds the size limit"])
 }
 
 // jsonText is s as it appears inside a JSON string.
