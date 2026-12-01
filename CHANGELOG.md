@@ -57,16 +57,17 @@ read the upgrade notes before updating a pipeline.
   coverage line. The fields are additive.
 - `scan --fail-on-empty` exits with code 2 when no files were scanned, for
   example when the path points at a directory with no scannable files, an empty
-  change set or `scan --auto` with no MCP configurations. The report is still
-  written. Without the flag, an empty scan still exits 0.
-- `scan` and `audit` report what they did not read. JSON `skipped` (top level)
-  and `coverage.skipped` list the symbolic links, named pipes, sockets, devices
-  and other non-regular files found under the target, each with its `kind`
-  (`symlink`, `named_pipe`, `socket`, `device` or `irregular`), and a link with
-  `resolves`: `inside` (content the scan reads itself), `excluded` (a part of
-  the target the scan does not read: a file with a binary extension, anything
-  under `.git`, `node_modules` or `.aguara`, a path an ignore pattern excludes,
-  a file over the size limit or one that is not a regular file, or a directory
+  change set or `scan --auto` with no MCP configurations. The report is written
+  all the same. Without the flag, an empty scan exits 0, as in v0.29.0.
+- `scan` and `audit` report what they did not read. JSON `coverage.skipped`,
+  and `skipped` at the top level of a scan report (under `scan` in an `audit`
+  report), list the symbolic links, named pipes, sockets, devices and other
+  non-regular files found under the target, each with its `kind` (`symlink`,
+  `named_pipe`, `socket`, `device` or `irregular`), and a link with `resolves`:
+  `inside` (content the scan reads itself), `excluded` (a part of the target
+  the scan does not read: a file with a binary extension, anything under
+  `.git`, `node_modules` or `.aguara`, a path an ignore pattern excludes, a
+  file over the size limit or one that is not a regular file, or a directory
   the scan does not enter), `outside` the target, or `dangling`. These entries
   hold no file content and do not make the scan incomplete. A scan of several
   paths, and a run that finds its own report in the target, add the kinds
@@ -76,12 +77,12 @@ read the upgrade notes before updating a pipeline.
   when the list holds more than special files). Library: `ScanResult.Skipped`,
   `SkippedFile`, the `Skipped*` kinds and the `Link*` values (`LinkInside`,
   `LinkExcluded`, `LinkOutside`, `LinkDangling`).
-- An incomplete scan keeps what it found. The report is still written in every
-  format and to `-o`, and the command still exits 2. Terminal reports start and
-  end with a "SCAN INCOMPLETE" notice naming what failed, and Markdown reports
-  open with it. JSON has `"complete": false`, `errors` (at most 100, discovery
-  failures first, each with `path`, `analyzer`, a `stage` of `discover`, `read`
-  or `analyze`, and a `reason` of `budget`, `too_large`, `not_regular`, `io`,
+- An incomplete scan keeps what it found: the report is written in every format
+  and to `-o`, and the command exits 2. Terminal reports start and end with a
+  "SCAN INCOMPLETE" notice naming what failed, and Markdown reports open with
+  it. JSON has `"complete": false`, `errors` (at most 100, discovery failures
+  first, each with `path`, `analyzer`, a `stage` of `discover`, `read` or
+  `analyze`, and a `reason` of `budget`, `too_large`, `not_regular`, `io`,
   `canceled`, `not_scanned` or `error`) and `failed_operations`, the number of
   all failures. Complete scans carry `"complete": true`, `"errors": []` and
   `"failed_operations": 0`. SARIF marks the run as not successful (see the
@@ -95,13 +96,38 @@ read the upgrade notes before updating a pipeline.
   and `requirements*.txt` / `constraints*.txt`, following `-r` and `-c`
   includes inside the checked directory. Only packages resolved from a package
   index are matched, including private indexes and mirrors; Git, path, URL,
-  editable and workspace entries are skipped, except a direct reference to a
-  wheel or source distribution on `files.pythonhosted.org` in a requirements
-  file, `uv.lock` or `poetry.lock`, which is matched as the PyPI release its
-  file name names when that name agrees with the declared one. In a
+  editable and workspace entries are skipped for matching, except a direct
+  reference to a wheel or source distribution on `files.pythonhosted.org` in a
+  requirements file, `uv.lock` or `poetry.lock`, which is matched as the PyPI
+  release its file name names when that name agrees with the declared one. In a
   requirements file such a reference may be bare or follow `name @`, with or
   without spaces (`name@url`, `name[extra]@url`); only the URL is read. Aguara
   does not run uv, Poetry, Pipenv, PDM or pip to read these files.
+  - Requirements files are read as pip 25.2 and 26.0 read them: a long option
+    abbreviated to any prefix that names exactly one of their options
+    (`--extra-index`, `--constr`, `--edit`), the options after a requirement
+    read and ignored, and one include or editable install per line (`-e` before
+    `-r` before `-c`, the first of each). Requirements follow pip's PEP 508
+    grammar: an empty marker after `;` is no marker (`name==1.2.3;`), one
+    trailing comma ends a specifier (`name==1.2.3,`, `(==1.2.3,)`), environment
+    markers must parse as packaging 25.0 and 26.0 parse them, and an extras
+    list may not hold an empty name (`[a,]`).
+  - A line of a requirements or constraints file outside the pip grammar Aguara
+    reads (an unknown or ambiguous option such as `--req`, a malformed
+    requirement, an option without its value) is skipped, and the rest of the
+    file is read: its pins are matched, with findings and exit codes as usual,
+    and its includes are followed. A requirement whose trailing options are
+    rejected is still read, and a skipped line that still starts with an exact
+    pin (a name, optional extras and `(`, then `==` or `===` and a version) or
+    with a `files.pythonhosted.org` reference keeps that pin for matching. A
+    discovered `requirements*.txt` or `constraints*.txt` with such a line,
+    itself or in a file it includes, is also listed under
+    `coverage.unsupported_evidence` with reason `format_not_parsed`, the first
+    skipped line in `detail` and in `skipped_lines` the number of lines skipped
+    in the file and the files it includes, and it never covers a manifest. An
+    unsafe or oversized file, a declared encoding other than UTF-8 or ASCII,
+    content that is not UTF-8, a line over 1 MiB, more than 100,000 entries, or
+    includes nested more than eight levels deep are errors (exit code 2).
 - `check <dir>` and `audit <dir>` also evaluate the packages installed in the
   directory's virtual environment: the directory itself, `.venv`, `venv`, or
   `VIRTUAL_ENV` when it points inside the directory, each with a `pyvenv.cfg`.
@@ -113,7 +139,9 @@ read the upgrade notes before updating a pipeline.
   `coverage.package_evidence` entries carry an `unpinned` count, omitted when
   zero. An exact pin of the same name in the same file, or in a constraints
   file read through `-c`, covers a requirement; constraints files are not
-  counted.
+  counted. An editable or local-path requirement that is not a Python project
+  directory inside the checked directory (a local archive, an editable VCS
+  checkout, a path outside it) counts as unpinned too.
 - A requirements include that is not read (a URL, a path outside the checked
   directory, a path through an environment variable or a missing file) is a
   WARNING finding with its file and line, and is counted as
@@ -266,9 +294,9 @@ read the upgrade notes before updating a pipeline.
     and reported, and the command exits 2.
   - As in a directory walk, symbolic links are not followed and paths inside
     `.git/`, `node_modules/` or `.aguara/` are not scanned. A notice on stderr
-    names each such path, and JSON `skipped` lists it: a link with `resolves`,
-    `in_skipped_dir` for a path inside one of those directories, and `ignored`
-    for a path an ignore pattern excludes.
+    names up to three such paths and counts the rest, and JSON `skipped` lists
+    each one: a link with `resolves`, `in_skipped_dir` for a path inside one of
+    those directories, and `ignored` for a path an ignore pattern excludes.
   - After `--`, every argument is a path, including one named `-`.
   - Cross-file checks see only the scanned files, grouped by directory.
   - `--changed` takes one path. A single path without `--root` behaves as
@@ -278,7 +306,8 @@ read the upgrade notes before updating a pipeline.
   analyzers.
   - No project policy is read for piped content, inline `aguara-ignore`
     directives in it are not honored, and `--project-policy trust` is rejected.
-  - A terminal on standard input exits with code 2 instead of waiting.
+  - When standard input is a terminal, the command exits with code 2 and says
+    how to pipe content in.
   - JSON `coverage.scope` is `stdin`, and empty input is a scan of zero files.
   - When one analyzer cannot evaluate the content within its budget, the other
     analyzers' findings are kept, the report is written and the command exits
@@ -325,10 +354,11 @@ read the upgrade notes before updating a pipeline.
   kept, and the finding counts, are unchanged.
 - SARIF output carries what GitHub Code Scanning needs to rank and document
   alerts. Every rule has `security-severity` (CRITICAL 9.5, HIGH 8.0, MEDIUM
-  5.5, LOW 2.0, INFO 0.0, inside GitHub's bands: over 9.0 critical, 7.0 to 8.9
-  high, 4.0 to 6.9 medium, 0.1 to 3.9 low), the `security` tag,
-  `fullDescription`, `help.text` and `help.markdown` built from the rule's
-  description and remediation (analyzer and NLP rules included, which had no
+  5.5 and LOW 2.0, inside GitHub's bands: over 9.0 critical, 7.0 to 8.9 high,
+  4.0 to 6.9 medium, 0.1 to 3.9 low; INFO 0.0, which GitHub treats as no
+  security severity), the `security` tag, `fullDescription`, `help.text` and
+  `help.markdown` built from the rule's description and remediation (including
+  NLP rules and other rules whose findings carried no remediation, which had no
   help before), and, for built-in rules, a `helpUri` to the rule's own row in
   RULES.md (`RULES.md#cred_002`). Results report a `startColumn` only where the
   analyzer knows the column, carry `baselineState` when a baseline is applied,
@@ -370,12 +400,12 @@ read the upgrade notes before updating a pipeline.
   `security-severity` of 5.5 because they report a gap in what was checked, not
   a compromise; they still gate like any WARNING package finding. Findings
   outside the repository, such as a global environment or a file in the home
-  directory, become tool notifications instead of results. `audit` SARIF is one
-  run with package and content results, and the verdict, triage and action plan
-  in `runs[0].properties.audit`. An incomplete check or audit is never rendered
-  as a clean report: the Markdown report opens the affected section with the
-  same INCOMPLETE notice as `scan`, and the check header says "Incomplete"
-  instead of "No known-compromised packages".
+  directory, are reported as tool notifications, not results. `audit` SARIF is
+  one run with package and content results, and the verdict, triage and action
+  plan in `runs[0].properties.audit`. An incomplete check or audit is never
+  rendered as a clean report: the Markdown report opens the affected section
+  with the same INCOMPLETE notice as `scan`, and the check header says
+  "Incomplete", not "No known-compromised packages".
 - Built-in rules, analyzer rules included, carry a first set of unambiguous CWE
   mappings: hard-coded credentials (CRED_001 to CRED_005, CRED_007, CRED_009,
   CRED_012 to CRED_014, CRED_022 and MCPCFG_003: CWE-798, CWE-259 and CWE-321),
@@ -428,14 +458,16 @@ read the upgrade notes before updating a pipeline.
   (reason `nothing_scanned`), when a dependency file listed under
   `coverage.unsupported_evidence` was found
   (`dependency_evidence_not_evaluated`, or `partial_dependency_coverage` when
-  other files were checked), when a Python dependency is not pinned to one
-  exact version (`unpinned_dependency_evidence`), when a manifest declares
-  dependencies that no lockfile covers (`manifest_without_lockfile`), when a
-  requirements file has an editable or local-path entry that is not a project
-  directory inside the checked directory, or when a NuGet project file has a
-  floating or range version or a version from a property it does not define
-  (`unpinned_dependency_evidence`). The terminal verdict line then ends with
-  "(coverage incomplete, see triage)". An unread requirements include also
+  other files, or the readable lines of a partly read requirements file, were
+  checked), when a Python dependency is not pinned to one exact version
+  (`unpinned_dependency_evidence`), when a manifest declares dependencies that
+  no lockfile covers (`manifest_without_lockfile`), when a requirements file
+  has an editable or local-path entry that is not a project directory inside
+  the checked directory, or when a NuGet project file has a floating or range
+  version, a version from a property it does not define, or a reference whose
+  version cannot be found, such as a central version that is missing or turned
+  off (`unpinned_dependency_evidence`). The terminal verdict line then ends
+  with "(coverage incomplete, see triage)". An unread requirements include also
   leads to `review` through its WARNING finding.
 - An analyzer that fails or exceeds its budget on one file fails only that file
   for that analyzer: the other analyzers' findings for the file, the findings
@@ -467,20 +499,18 @@ read the upgrade notes before updating a pipeline.
 - The MCP capability check applies its 2 MiB budget to each snippet of a
   Markdown or text file, so a long document with small configuration examples
   is analyzed instead of failing.
-- Canceled scans stop within tens of milliseconds on large inputs (a 20 ms
-  deadline on an 8 MiB skill used to return after about 4 s). A deadline that
-  lands inside one regular expression over a large input still waits for it. A
-  canceled scan's error is an incomplete-scan error that names the
-  cancellation, and it still matches the context's error with `errors.Is`.
+- Canceled and interrupted scans stop within tens of milliseconds on large
+  inputs; with v0.29.0, a scan of an 8 MiB skill took about 9 s to stop after
+  Ctrl-C. A deadline that lands inside one regular expression over a large
+  input still waits for it. A canceled scan's error is an incomplete-scan error
+  that names the cancellation, and it still matches the context's error with
+  `errors.Is`.
 - `check` reports an installed `package.json` that is a named pipe, device or
   unreadable file, and a `node_modules` directory it cannot list, as a WARNING
-  finding instead of leaving the package out. The finding title names the
-  manifest relative to the project
+  finding; v0.29.0 left such a package out, or waited forever on a named pipe.
+  The finding title names the manifest relative to the project
   (`Installed package manifest node_modules/pipe/package.json ...`), and its
-  `path` is the package directory as discovered. `scan --auto` warns about a
-  client configuration that exists but cannot be read: a named pipe or device
-  there is listed as skipped, and any other read error makes the scan
-  incomplete.
+  `path` is the package directory as discovered.
 - Versions are compared the way each ecosystem's tooling compares them, on both
   sides of the match: Go module versions with or without the leading `v` and,
   from major version 2, with or without `+incompatible` (pseudo-versions,
@@ -502,34 +532,6 @@ read the upgrade notes before updating a pipeline.
   is matched only against advisories covering every version of the module. A
   version `go.mod` requires is matched in full even when `go.sum` lacks it, and
   so is one `go.mod` both requires and excludes.
-- Requirements files are read as pip 25.2 and 26.0 read them: a long option
-  abbreviated to any prefix that names exactly one of their options
-  (`--extra-index`, `--constr`, `--edit`), the options after a requirement read
-  and ignored, and one include or editable install per line (`-e` before `-r`
-  before `-c`, the first of each). Requirements follow pip's PEP 508 grammar:
-  an empty marker after `;` is no marker (`name==1.2.3;`), one trailing comma
-  ends a specifier (`name==1.2.3,`, `(==1.2.3,)`), environment markers must
-  parse as packaging 25.0 and 26.0 parse them, and an extras list may not hold
-  an empty name (`[a,]`).
-- A line of a requirements or constraints file outside the pip grammar Aguara
-  reads (an unknown or ambiguous option such as `--req`, a malformed
-  requirement, an option without its value) is skipped, and the rest of the
-  file is read: its pins are matched, with findings and exit codes as usual,
-  and its includes are followed. A requirement whose trailing options are
-  rejected is still read, and a skipped line that still starts with an exact
-  pin (a name, optional extras and `(`, then `==` or `===` and a version) or
-  with a `files.pythonhosted.org` reference keeps that pin for matching. A
-  discovered `requirements*.txt` or `constraints*.txt` with such a line, itself
-  or in a file it includes, is also listed under
-  `coverage.unsupported_evidence` with reason `format_not_parsed`, the first
-  skipped line in `detail` and in `skipped_lines` the number of lines skipped
-  in the file and the files it includes, and it never covers a manifest. An
-  unsafe or oversized file, a declared encoding other than UTF-8 or ASCII,
-  content that is not UTF-8, a line over 1 MiB, more than 100,000 entries, or
-  includes nested more than eight levels deep remain errors.
-- An editable or local-path requirement that is not a Python project directory
-  inside the checked directory (a local archive, an editable VCS checkout, a
-  path outside it) counts as `unpinned`.
 - A `Gemfile.lock` platform gem such as `nokogiri (1.16.2-x86_64-linux)` is
   read as version `1.16.2`, as Bundler reads it, and platform builds of one
   release are one dependency and one finding. A NuGet project file version
@@ -538,8 +540,9 @@ read the upgrade notes before updating a pipeline.
   credentials, only when a critical finding reports a compromised package.
   Warnings alone, such as an unread requirements include, get a REVIEW section
   that lists each warning's remediation. JSON is unchanged.
-- `check` describes a project whose only dependency files are manifests without
-  a lockfile as such instead of "No dependency files found".
+- `check` says that no resolved versions were checked when a project's only
+  dependency files are manifests without a lockfile, instead of "No
+  known-compromised packages or persistence artifacts found."
 - Dependency discovery no longer descends into `.venv`, `site-packages`,
   `dist-packages` or `__pypackages__` directories below the checked directory,
   for any ecosystem, so dependency files shipped inside installed packages are
@@ -590,9 +593,10 @@ read the upgrade notes before updating a pipeline.
   policy owned by the scanned project (`.aguara.yml`, `.aguaraignore`, inline
   `aguara-ignore` directives). A `fail_on` in the project's `.aguara.yml` still
   applies when `--fail-on` is not passed, because a failure threshold can only
-  add a gate. A notice on stderr names the variable, the files and settings
-  that were not applied, and any `fail_on` that was. Local scans still apply
-  the whole policy, and `--project-policy trust` applies it in CI.
+  add a gate. A notice on stderr names the variable, the `.aguara.yml` settings
+  and the `.aguaraignore` that were not applied, and any `fail_on` that was;
+  inline directives are not named. Local scans still apply the whole policy,
+  and `--project-policy trust` applies it in CI.
 - When `scan` or `audit` applies project-owned policy that takes effect, for
   example an exclusion that hides a file or finding, or a non-default `format`,
   it prints one notice on stderr naming the files and settings applied.
@@ -639,7 +643,8 @@ read the upgrade notes before updating a pipeline.
     notice saying so instead of being accepted silently.
 - The GitHub Action does not upload SARIF when the scan exits 2, and prints an
   error annotation that says whether the scan was incomplete.
-- `discover` lists servers in name order.
+- `discover` lists the servers of each client file in name order; v0.29.0
+  listed them in an order that could change between runs.
 - A tripped gate says what tripped it: the number of findings at or above the
   threshold by severity, where the threshold came from (`--fail-on`, `--ci` or
   a `fail_on` in `.aguara.yml`) and how many baselined findings were not
@@ -688,7 +693,8 @@ read the upgrade notes before updating a pipeline.
   unknown `--disable-rule` IDs; the library returns a `*ConfigError`. In
   `.aguara.yml`, unknown keys, unknown rule IDs and invalid severities are
   warnings on stderr that name the file (and the line, for keys); the entry is
-  ignored, or only its severity when the severity is invalid.
+  ignored, or only its severity when the severity is invalid. An override there
+  that sets both `apply_to_tools` and `exempt_tools` is also a warning.
 - Override keys match rule IDs case-insensitively, and repeated
   `WithRuleOverrides` calls merge, a later entry for the same rule replacing
   the earlier one. Built-in tool exemptions match tool names
@@ -702,33 +708,39 @@ read the upgrade notes before updating a pipeline.
   named pipe (including one named `SKILL.md` or swapped in for a tracked file),
   and no longer read a device such as `/dev/zero` without end. A single scan
   target that is itself a named pipe or device is an error (exit code 2), and a
-  file replaced by a special file during a scan is a read failure. The same
-  applies to `--baseline`, a `baseline:` in `.aguara.yml`, `.aguara.yml`,
-  `.aguaraignore` (also in a trusted local scan), the `--monitor` state file,
-  `scan --auto` client configurations, installed `node_modules` package files,
-  the intel cache, the cross-device copy of `clean` quarantine, and a named
-  pipe inside a directory named in a scan of several paths.
-- `check` and `audit` do not block on a named pipe in any position the package
-  checks read (a manifest, a requirements include, a `go.mod` beside a
-  `go.sum`, a `Directory.Packages.props`, a conda environment file), and
-  `audit` no longer waits forever on one in its content scan.
+  file replaced by a special file during a scan is a read failure. Named pipes
+  and devices are also no longer read from `--baseline`, a `baseline:` in
+  `.aguara.yml`, `.aguara.yml`, `.aguaraignore` (also in a trusted local scan),
+  the `--monitor` state file, `scan --auto` client configurations, installed
+  `node_modules` package files, the intel cache, the cross-device copy of
+  `clean` quarantine, or a directory named in a scan of several paths: a
+  baseline or `.aguaraignore` there fails the run (exit code 2), `.aguara.yml`
+  and the state file are skipped with a warning, and an entry inside a named
+  directory is listed as skipped.
+- `audit` no longer waits forever on a named pipe in its content scan, and a
+  named pipe in any position the package checks read (a manifest, a
+  requirements include, a `go.mod` beside a `go.sum`, a
+  `Directory.Packages.props`, a conda environment file) does not block `check`
+  or `audit`.
 - `discover` and `scan --auto` no longer hang on a named pipe at a client
   configuration path or read a link to `/dev/zero` there without end, in every
-  configuration reader: `discover` lists such a file as unreadable and
-  `scan --auto` as skipped, while a file that is read but is not JSON is listed
-  with a warning.
-- Dependency files can no longer exhaust memory or CPU. A 48 MiB `Cargo.lock`
-  made of one array reached 3.4 GiB; `pnpm-lock.yaml`, `package-lock.json`,
-  `bun.lock`, `composer.lock`, `Pipfile.lock`, `Gemfile.lock` and `pom.xml`
-  near the 50 MiB limit reached 1.8 to 4.2 GiB, and a `pnpm-lock.yaml` with
-  many package keys never finished. These are now rejected before decoding (at
-  about 150 to 280 MiB), and the largest documents that pass the new limits
-  peak at about 620 MiB. Real lockfiles read the same packages as before. The
-  dependency manifests read without a lockfile get the same budgets before they
-  are decoded (`package.json` and `composer.json` as JSON,
+  configuration reader. `discover` lists such a file as unreadable;
+  `scan --auto` warns, lists a named pipe or device there as skipped, and
+  treats any other read error of an existing configuration as an incomplete
+  scan (exit code 2). A file that is read but is not JSON is listed with a
+  warning.
+- Dependency files can no longer exhaust memory or CPU. With v0.29.0, a 45 MiB
+  `Cargo.lock` made of one array of one-character values peaked at 3.2 GiB, a
+  `pnpm-lock.yaml` of the same size made of one flow sequence at 4.6 GiB and a
+  `package-lock.json` of empty package entries at almost 1 GiB, and a 5 MiB
+  `pnpm-lock.yaml` with 97,000 package keys took 32 seconds, where a 45 MiB one
+  with 860,000 keys did not finish within five minutes. Such documents are now
+  rejected before decoding, in under a second and at about 250 to 270 MiB, and
+  the other dependency file formats are bounded the same way. Real lockfiles
+  read the same packages as before. The dependency manifests read without a
+  lockfile get these budgets too (`package.json` and `composer.json` as JSON,
   `Directory.Packages.props` as XML, the TOML manifests as TOML), and a conda
-  `environment.yml` a YAML pass capped at 200,000 values; every manifest format
-  at its size cap peaks below 290 MiB.
+  `environment.yml` a YAML pass capped at 200,000 values.
 - Reads of installed `METADATA` and `.pth` files are bounded and do not block
   on special files. A `.pth` file is inspected up to 1 MiB; a larger one with
   no executable line in that part is reported as a WARNING.
@@ -778,13 +790,18 @@ read the upgrade notes before updating a pipeline.
 - `aguara scan /dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` scanned the input
   as an extensionless file named `stdin`, so only rules that apply to every
   file ran. They are now read like `scan -`.
-- `discover` printed secrets from MCP server commands, arguments, environment
-  values, URLs and headers in terminal and JSON output. They now read
-  `[REDACTED]`, in two ways:
+- `discover` printed secrets from MCP server commands, arguments and
+  environment values in terminal and JSON output. They now read `[REDACTED]`,
+  as do secrets in the URLs and headers of remote servers, which `discover` now
+  shows (see Added):
   - Commands, argument lists, the script after `-c`, `/c` or `-Command`, the
     value of `--exec`, the arguments of `eval`, the word after `<<<` when a
     shell reads it, and an `echo` or `printf` argument piped into a shell are
-    read like a shell reads them, and only the secret is replaced. This covers:
+    read like a shell reads them, and only the secret is replaced; operators,
+    quoting and the rest of the line stay as written. A command whose redacted
+    text still looks secret is masked from its first argument; in an argument
+    list, the arguments from the first one the secret-looking text spans to the
+    end are masked. This covers:
     - option values with sensitive names, in any letter case, also after the
       option and when they start with a dash;
     - `NAME=value`, `NAME = value`, `$env:NAME = value`, `Name: value`,
@@ -793,12 +810,6 @@ read the upgrade notes before updating a pipeline.
     - a command substitution used as a secret value;
     - the body of a `$( )` or backtick substitution, read as a command line, so
       only the secret inside it is replaced.
-
-    Operators, quoting and the rest of the line stay as written. A command
-    whose redacted text still looks secret is masked from its first argument;
-    in an argument list, the arguments from the first one the secret-looking
-    text spans to the end are masked.
-
   - Any other value, such as an environment value or a shown header value, is
     replaced whole when any part of it looks secret. A value that is one URL
     (userinfo, every query and fragment value, credential-like path segments,
@@ -806,19 +817,18 @@ read the upgrade notes before updating a pipeline.
     its parts.
   - Header values other than `Accept`, `Content-Type`, `User-Agent` and
     `MCP-Protocol-Version`, and known token formats, are always redacted.
-
-  Values under sensitive environment names keep `***REDACTED***`, and every
-  environment value v0.29.0 masked is still masked. Option names match as whole
-  words, by suffix with exceptions for common words, and by a few substrings,
-  so options such as `--keyboard` stay visible.
-
+  - Values under sensitive environment names keep `***REDACTED***`, and every
+    environment value v0.29.0 masked is still masked; option names match as
+    whole words, by suffix with exceptions for common words, and by a few
+    substrings, so options such as `--keyboard` stay visible.
 - An MCP client file disappeared from `discover` and `scan --auto`, with no
   error, when one value had an unexpected type, when a server's `command` was
   an object, or when the file could not be read as JSON (comments, trailing
-  commas, deep nesting). Entries are now read leniently, odd values are
-  reported as warnings, a `command` object with `path`, `args` and `env` is
-  read as the server's command, arguments and environment, and a file that
-  cannot be read as JSON is listed with a warning and scanned by `scan --auto`.
+  commas, deep nesting). Entries are now read leniently: numbers and booleans
+  are read as text, arrays and objects as JSON text with a warning, a `command`
+  object with `path`, `args` and `env` is read as the server's command,
+  arguments and environment, and a file that cannot be read as JSON is listed
+  with a warning and scanned by `scan --auto`.
 - Scan profiles no longer report `clean` while a HIGH or CRITICAL finding
   remains. `content-aware` and `minimal` decided the verdict from rule IDs that
   are not in Aguara's catalog, so with the built-in rules they returned `clean`
@@ -876,11 +886,14 @@ read the upgrade notes before updating a pipeline.
 ### Upgrade Notes
 
 - An incomplete `scan`, `check` or `audit` still exits 2 but now writes its
-  report, in every format and to `-o`. Treat `"complete": false` (JSON),
+  report, in every format and to `-o`. A run that stops before scanning, for
+  example on an invalid flag or configuration, a path outside `--root`, or a
+  single scan target that does not exist, still exits 2 without a report, so
+  check the exit code before reading one. Treat `"complete": false` (JSON),
   `executionSuccessful: false` (SARIF) or the SCAN INCOMPLETE or CHECK
-  INCOMPLETE notice as a failed run, never as a clean one; SARIF sets
-  `executionSuccessful: false` for every run that exits with code 2, including
-  a `--fail-on-empty` failure. A file over the size limit, an unreadable
+  INCOMPLETE notice as a failed run, never as a clean one; a SARIF report
+  written by a run that exits with code 2 always has
+  `executionSuccessful: false`. A file over the size limit, an unreadable
   directory or an analyzer that fails on one file no longer stops the scan: the
   rest is evaluated and reported, and the run still exits 2.
 - `check` and `audit` can exit 2 where they did not. A dependency manifest
@@ -891,8 +904,9 @@ read the upgrade notes before updating a pipeline.
   `incomplete`; a manifest larger than 4 MiB, a link or special file in its
   place, or one past the discovery read budget is listed as not evaluated
   without making the run incomplete. They also read files they did not read
-  before, and a symlinked `go.mod` beside a `go.sum`, or a symlinked, malformed
-  or larger than 4 MiB `Directory.Packages.props`, is an error.
+  before, and a symlinked or special `go.mod` beside a `go.sum`, or a
+  symlinked, special, malformed or larger than 4 MiB
+  `Directory.Packages.props`, is an error.
 - New limits; files over them are an error (exit code 2) unless noted:
   dependency files with more than 100,000 package entries; JSON or YAML
   lockfiles with more than 2,000,000 values or a collection of more than
@@ -909,6 +923,26 @@ read the upgrade notes before updating a pipeline.
   rule files more than 32 directories deep (a configuration problem).
   Dependency manifests read without a lockfile make the run incomplete instead
   (see above).
+- Scripts that pass `--severity`, `--format`, `-o`, `--workers`, `--rules` or
+  `--disable-rule` to a command that ignored them, or an unsupported `--format`
+  value, now fail with exit code 2. So does `scan` with an unsupported
+  `format:` in `.aguara.yml`, and a GitHub Action `format:` input with an
+  unsupported value fails the step. `scan --changed` outside a git work tree,
+  in a bare repository or with a file target also exits with code 2.
+- Invalid rule configuration in `--rules` directories now fails `scan`,
+  `audit`, `list-rules` and `explain` with exit code 2, and unknown
+  `--disable-rule` IDs fail `scan`, `audit` and `list-rules`; before, they
+  produced a warning or nothing. The same applies to a rules directory named by
+  `rules:` in the project's `.aguara.yml` wherever that file is applied: a
+  local `scan`, or `--project-policy trust`. A rules directory given as a
+  symbolic link now loads, so its rules start running and must compile.
+  `--rules` given more than once now loads every directory instead of only the
+  last, so all their rules run and two directories that define the same rule ID
+  exit with code 2; a symbolic link to a directory inside a rules directory,
+  which v0.29.0 skipped without a word, is now a configuration problem (exit
+  code 2). In a detected CI environment, problems in the project's own
+  `.aguara.yml` do not fail `scan`, except an invalid `fail_on`, because the
+  rest of the file is not applied there.
 - Review CI gates on skills and agent instruction files. Fenced commands in
   `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/commands/` and other
   instruction files are no longer lowered one level: a fenced `curl ... | bash`
@@ -932,38 +966,52 @@ read the upgrade notes before updating a pipeline.
   spread across a file. When one of these rules, or another `match_mode: all`
   rule with excludes, now chooses a different hit, its baseline and SARIF
   fingerprint changes and a baselined finding can reappear once.
+- Existing `rule_overrides` and `WithRuleOverrides` entries that v0.29.0
+  ignored without a warning start to apply: entries for analyzer-emitted rules,
+  and entries whose key differs from the rule ID only in letter case (such as
+  `extdl_013`). This includes the helper findings the skill-chain check reads,
+  so an override can also add or remove an AGENT_FORCED_HELPER_RISK_001
+  finding. This replaces the v0.29.0 RULES.md note that analyzer rules such as
+  K8S_IDENTITY_CAPABILITIES_001 support only `--disable-rule`.
 - Large Markdown or text files with small capability examples can report new
   MCP_009 findings, because the capability check now analyzes each snippet
   within its budget.
 - `check` and `audit` can start failing on Python projects: a malicious PyPI
   version pinned in a lockfile or requirements file, or installed in the
   project's virtual environment, is now reported, and so is one in the active
-  `VIRTUAL_ENV` when `audit` runs with no path. A malformed Python lockfile is
-  an error (exit code 2), not a clean result, and so is an unsupported format
-  version (supported: uv.lock version 1, poetry.lock lock-version 1.x and 2.x,
-  pdm.lock lock_version 3.x and 4.x, pylock.toml lock-version 1.x, Pipfile.lock
+  `VIRTUAL_ENV` when `audit` runs with no path, an installed version spelled
+  differently from the advisory (`1.0` for `1.0.0`, `1.0.0-RC1` for
+  `1.0.0rc1`), which v0.29.0 did not match, and a direct
+  `files.pythonhosted.org` reference. A malformed Python lockfile is an error
+  (exit code 2), not a clean result, and so is an unsupported format version
+  (supported: uv.lock version 1, poetry.lock lock-version 1.x and 2.x, pdm.lock
+  lock_version 3.x and 4.x, pylock.toml lock-version 1.x, Pipfile.lock
   pipfile-spec up to 6), a requirements file that declares an encoding other
-  than UTF-8 or ASCII or has includes nested more than eight levels deep, or a
-  symlinked or special (for example a named pipe) dependency file. A
-  requirements line outside the pip grammar Aguara reads, such as an unknown
-  option, is skipped instead: the other lines are checked, and an exact pin at
-  the start of the skipped line too, so the run exits 1 on a compromised pin
-  among them under a gate and 0 otherwise, and `audit` returns `review` while
-  such a line remains.
-- `check --ci` and `audit --ci` can also start failing (exit 1) on other
-  ecosystems: a `go.sum` with the zip hash of a compromised Go module version,
-  or a `go.mod` requiring one (also when its `require` line uses a tab or a
+  than UTF-8 or ASCII, is not UTF-8 (for example the UTF-16 file Windows
+  PowerShell writes for `pip freeze > requirements.txt`), has a line over 1 MiB
+  or has includes nested more than eight levels deep, or a symlinked or special
+  (for example a named pipe) dependency file. A requirements line outside the
+  pip grammar Aguara reads, such as an unknown option, is skipped instead: the
+  other lines are checked, and an exact pin at the start of the skipped line
+  too, so the run exits 1 on a compromised pin among them under a gate and 0
+  otherwise, and `audit` returns `review` while such a line remains.
+- `check --ci` and `audit --ci` can also start failing (exit 1) in these cases:
+  a `go.sum` with the zip hash of a compromised Go module version, or a
+  `go.mod` requiring one (also when its `require` line uses a tab or a
   `require(` block, or `go.mod` also excludes the version); a platform gem in
   `Gemfile.lock`; a NuGet `[x.y.z]` reference, a central version in
   `Directory.Packages.props`, or any of several conditional central versions; a
-  Composer or NuGet version spelled differently from the advisory; a direct
-  `files.pythonhosted.org` reference; and an exact pin of a compromised release
-  in a manifest without a lockfile (a `setup.py` literal list included), in a
-  listed pip requirements file or in a conda `pip:` list.
-- `check` and `audit` report unreadable installed package manifests as WARNING
-  findings: `verdict.status` becomes `findings`, and `--fail-on high` (or
-  `warning`) or a lower level exits 1. The title names the manifest relative to
-  the project, and `path` holds the package directory.
+  Composer or NuGet version spelled differently from the advisory; and an exact
+  pin of a compromised release in a manifest without a lockfile (a `setup.py`
+  literal list included), in a listed pip requirements file or in a conda
+  `pip:` list.
+- `check` and `audit` report unreadable installed package manifests, and
+  installed `.pth` files larger than 1 MiB, as WARNING findings:
+  `verdict.status` becomes `findings`, and `--fail-on high` (or `warning`) or a
+  lower level exits 1. The manifest finding's title names the manifest relative
+  to the project, and `path` holds the package directory. Only the first 1 MiB
+  of a `.pth` file is inspected, so executable code after that point is
+  reported by this WARNING instead of a CRITICAL finding.
 - `scan --fail-on warning` and `.aguara.yml` `fail_on: warning` exited with
   code 2 and now gate at high. `check --fail-on high|medium|low` and
   `audit --fail-on high|medium|low` were errors and are now gates. Existing
@@ -976,12 +1024,12 @@ read the upgrade notes before updating a pipeline.
   that only appears there no longer fails `check` or `audit`. A
   `pnpm-lock.yaml` whose package values use alias fan-out was rejected
   ("excessive aliasing", exit 2); it is now read without expanding the aliases,
-  so the result can become exit 0 or 1. `Gemfile.lock` platform builds of one
-  release are reported as one finding instead of one per platform.
+  so the result can become exit 0 or 1.
 - TypeScript repositories can report new findings: JS_CI_SECRET_HARVEST_001
-  (CRITICAL), JS_DAEMON_001 (HIGH) and the other JavaScript risk rules now
-  apply to `.ts`, `.mts` and `.cts` files. JS_CI_SECRET_HARVEST_001 fires when
-  a file reads a CI token such as `GITHUB_TOKEN` or `NPM_TOKEN` from
+  (CRITICAL), JS_DAEMON_001 (HIGH, or CRITICAL when the file also reads a CI
+  secret or makes a network or publish call) and the other JavaScript risk
+  rules now apply to `.ts`, `.mts` and `.cts` files. JS_CI_SECRET_HARVEST_001
+  fires when a file reads a CI token such as `GITHUB_TOKEN` or `NPM_TOKEN` from
   `process.env` and calls a network client, which can include legitimate API
   clients; JS_DAEMON_001 fires on detached child processes with ignored stdio.
 - SUPPLY_007 now reports `chmod g+s` and octal `2xxx` modes on directories, for
@@ -996,14 +1044,20 @@ read the upgrade notes before updating a pipeline.
   protection based on them, whose default threshold is "High or higher". Pull
   requests that add HIGH or CRITICAL findings can start being blocked where
   only "error" level alerts blocked before.
-- The GitHub Action no longer uploads SARIF from a scan that exits 2, so Code
-  Scanning keeps the previous alerts for that run instead of closing alerts for
-  files that were not evaluated.
+- Pipelines that upload SARIF themselves: an incomplete scan now writes a
+  partial SARIF file where v0.29.0 wrote none, and uploading it lets Code
+  Scanning close alerts for files that were not evaluated. Skip the upload when
+  the command exits 2 or `executionSuccessful` is false, as the GitHub Action
+  now does.
 - Code Scanning alert identity. GitHub tracks an alert by tool, analysis
-  category, rule, file path and the line hash its upload action computes, not
-  by `partialFingerprints`. These upgrade actions change it, so the affected
-  alerts close and reopen as new (dismissals must be redone, and the upgrade
-  pull request shows them as new):
+  category, rule, file path and the `primaryLocationLineHash` its upload action
+  adds to `partialFingerprints`, not by Aguara's `aguara/v1` fingerprint. Path
+  and category changes leave rule IDs, result levels, line numbers and
+  `aguara/v1` fingerprints as they are, while the rule changes described above
+  (fenced commands in skills, AGENT_FORCED_HELPER_RISK_001, `within_lines` and
+  exclude scoping) change some of them. These upgrade actions change alert
+  identity, so the affected alerts close and reopen as new (dismissals must be
+  redone, and the upgrade pull request shows them as new):
   - Scanning a subdirectory, or running the Action with a `path` below the
     repository root: SARIF paths now start at the repository root
     (`skills/demo/SKILL.md` instead of `demo/SKILL.md`). Scans of the
@@ -1017,10 +1071,6 @@ read the upgrade notes before updating a pipeline.
   - Uploading the new `check` or `audit` SARIF: it is a run of the same tool,
     `aguara`, so give it its own category; uploaded under the scan's category
     it replaces the scan analysis and closes its alerts.
-
-  Rule IDs, result levels, line numbers and the `partialFingerprints` of
-  existing findings are unchanged.
-
 - New `aguara init` workflows gate on CRITICAL findings through `audit` instead
   of HIGH through `scan`, and no longer comment on pull requests. Workflows
   scaffolded by earlier versions build their pull request comment from the
@@ -1070,43 +1120,15 @@ read the upgrade notes before updating a pipeline.
   records (for example a bump that was staged and then checked out back, or a
   submodule commit that was not staged); run `git submodule update --init`
   first. Before, any changed submodule exited 2.
-- Scripts that pass `--severity`, `--format`, `-o`, `--workers`, `--rules` or
-  `--disable-rule` to a command that ignored them, or an unsupported `--format`
-  value, now fail with exit code 2. So does `scan` with an unsupported
-  `format:` in `.aguara.yml`, and a GitHub Action `format:` input with an
-  unsupported value fails the step. `scan --changed` outside a git work tree,
-  in a bare repository or with a file target also exits with code 2.
-- Invalid rule configuration in `--rules` directories now fails `scan`,
-  `audit`, `list-rules` and `explain` with exit code 2, and unknown
-  `--disable-rule` IDs fail `scan`, `audit` and `list-rules`; before, they
-  produced a warning or nothing. The same applies to a rules directory named by
-  `rules:` in the project's `.aguara.yml` wherever that file is applied: a
-  local `scan`, or `--project-policy trust`. A rules directory given as a
-  symbolic link now loads, so its rules start running and must compile. In a
-  detected CI environment, problems in the project's own `.aguara.yml` do not
-  fail `scan`, except an invalid `fail_on`, because the rest of the file is not
-  applied there.
-- Existing `rule_overrides` and `WithRuleOverrides` entries for
-  analyzer-emitted rules start to apply, including to the helper findings the
-  skill-chain check reads, so an override can also add or remove an
-  AGENT_FORCED_HELPER_RISK_001 finding. This replaces the v0.29.0 RULES.md note
-  that analyzer rules such as K8S_IDENTITY_CAPABILITIES_001 support only
-  `--disable-rule`.
 - Agents and wrappers reading `audit` `triage`, `agent_handoff` or
-  `action_plan` now see `review`, with install, execution and CI withheld, for
-  empty targets, for projects with a dependency file listed under
-  `coverage.unsupported_evidence` (even when other files were checked), for
-  Python dependency files with any unpinned entry, and for requirements
-  includes that were not read. Manifests without a lockfile, conda environment
-  files and pip files under other conventional names, such as `dev-reqs.txt` or
-  `requirements.pip`, are listed too (see below). Exit codes and
-  `verdict.status` are unchanged, except that an unread include adds a WARNING
-  finding: `verdict.status` becomes `findings`, and `check` or `audit` with
-  `--fail-on high` (or `warning`) or a lower level exits 1. `--ci` still fails
-  only on critical findings.
-- Projects that got `proceed` from `audit` now get `review`, with install,
-  execution and CI withheld in `agent_handoff` and `action_plan`:
-  - when a manifest declares dependencies without a lockfile (for example a
+  `action_plan` now see `review` where v0.29.0 said `proceed`, with install,
+  execution and CI withheld, in the cases below. `verdict.status` and exit
+  codes do not change for them, except where noted, and `--ci` still fails only
+  on critical findings. Commit the lockfile (or a fully pinned requirements
+  file), or run the audit where the lockfile is, to get `proceed` again.
+  - an empty target;
+  - a dependency file listed under `coverage.unsupported_evidence`, even when
+    other files were checked: manifests without a lockfile (for example a
     `package.json` without `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`
     or `bun.lock`, a library `Cargo.toml` without `Cargo.lock`, a `Gemfile`
     without `Gemfile.lock`, a `composer.json` without `composer.lock`, or a
@@ -1114,31 +1136,30 @@ read the upgrade notes before updating a pipeline.
     with no Python lockfile and no requirements file that pins it, including a
     `requirements.txt` that only holds `-e .`, one that only holds
     `-c constraints.txt`, and, for a manifest whose dependency names cannot all
-    be read, a pinned file the manifest does not name);
-  - when a requirements file installs the project with `-e .` or a path without
-    pinning its dependencies, even if another file pins them, or installs a
-    local archive or an editable VCS checkout;
-  - when a requirements file has a line Aguara does not read, including lines
-    pip rejects, such as an environment marker that does not parse (a dangling
+    be read, a pinned file the manifest does not name), conda environment
+    files, pip files under other conventional names such as `dev-reqs.txt` or
+    `requirements.pip`, and the other files the coverage block lists;
+  - a Python dependency file with any unpinned entry, including a requirements
+    file that installs the project with `-e .` or a path without pinning its
+    dependencies, even if another file pins them, or installs a local archive
+    or an editable VCS checkout;
+  - a requirements file with a line Aguara does not read, including lines pip
+    rejects, such as an environment marker that does not parse (a dangling
     `and`) or an empty extra name (`[a,]`); their exact pins are still matched;
-  - when the project has a conda environment file;
-  - when it has pip files named like `dev-reqs.txt` or `requirements.pip`;
-  - when a NuGet project file uses central versions it cannot find, floating
+  - a requirements include that was not read, which also adds a WARNING
+    finding: `verdict.status` becomes `findings`, and `check` or `audit` with
+    `--fail-on high` (or `warning`) or a lower level exits 1;
+  - a NuGet project file that uses central versions it cannot find, floating
     versions or ranges, a version from a property it does not define, or turns
     central package management off and references a package without a version.
-
-  Commit the lockfile (or a fully pinned requirements file), or run the audit
-  where the lockfile is, to get `proceed` again. `verdict.status` and exit
-  codes do not change for these cases.
-
 - `audit` consumers: `verdict.status` can be `incomplete`, and the triage
   reasons `scan_incomplete`, `check_incomplete` and `entries_not_evaluated`
-  make the decision at least `review`, with install and execution withheld. A
-  skill file that is a symbolic link to a binary-extension file, or to a file
-  under `node_modules` or `.git`, in the audited directory now resolves
-  `excluded` and returns `review` instead of `proceed`, and a named pipe,
-  socket or device in the audited directory returns `review` instead of
-  blocking the audit.
+  make the decision at least `review`, with install and execution withheld. An
+  audited directory that holds a symbolic link the scan does not follow to
+  content it reads (a link outside the directory, a dangling link, or a link to
+  a binary-extension file or to a file under `node_modules` or `.git`) now
+  returns `review` instead of `proceed`, and a named pipe, socket or device in
+  it returns `review` instead of blocking the audit.
 - Scan profiles: callers relying on `content-aware` or `minimal` returning
   `clean` now get `flag` for HIGH and CRITICAL findings. The CLI exit code
   still follows `--fail-on`, not the profile. Callers that load their own rules
@@ -1148,17 +1169,18 @@ read the upgrade notes before updating a pipeline.
   `rule_overrides` `exempt_tools`. Built-in tool exemptions now also apply to
   tool names in other letter cases, such as `bash`.
 - Consumers of JSON reports: `scan`, `check` and `audit` reports start with
-  `schema_version`, `tool` and `catalog`, carry `complete`, `errors` and
-  `failed_operations` (`check` JSON also under `audit`'s `check`), and scan
-  reports carry `skipped`, `suppressed` and `verdict_label`; findings gain
-  `severity_label`, `fingerprint`, `also_matched` and `baseline_state`, and
-  package findings `kind`, `ecosystem`, `package` and `version`. The fields are
-  additive. Package finding titles list every matching advisory ID, manual ones
-  first, instead of only the first, in every ecosystem; read `advisory_ids`,
-  now also present on installed npm and cached PyPI findings. `confidence` is
-  rounded to 4 decimal places and `score` and `risk_score` to 2, so a consumer
-  cutoff at exactly a formerly unrounded value can flip; ordering and verdicts
-  are computed before rounding. Empty `audit` arrays now read `[]` instead of
+  `schema_version`, `tool` and `catalog` and carry `complete`; `scan` and
+  `check` reports also carry `errors` and `failed_operations`, which `audit`
+  reports under its `scan` and `check` halves, and scan reports carry
+  `skipped`, `suppressed` and `verdict_label`; findings gain `severity_label`,
+  `fingerprint`, `also_matched` and `baseline_state`, and package findings
+  `kind`, `ecosystem`, `package` and `version`. The fields are additive.
+  Package finding titles list every matching advisory ID, manual ones first,
+  instead of only the first, in every ecosystem; read `advisory_ids`, now also
+  present on installed npm and cached PyPI findings. `confidence` is rounded to
+  4 decimal places and `score` and `risk_score` to 2, so a consumer cutoff at
+  exactly a formerly unrounded value can flip; ordering and verdicts are
+  computed before rounding. Empty `audit` arrays now read `[]` instead of
   `null`.
 - Closed lists of `schema_version` 1.x hold only the values the published
   schemas list, and a new value in them is a major change: `severity_label`,
@@ -1175,8 +1197,9 @@ read the upgrade notes before updating a pipeline.
   above); `help.text` now starts with the rule description, and `help.markdown`
   is new; `$schema` has a new URL (see Changed); results no longer carry
   `startColumn: 1` when the column is not known, so only findings with a real
-  column report one; and empty `results` and `rules` are `[]` instead of
-  `null`.
+  column report one; result `confidence` and `rank` and the run's `riskScore`
+  are rounded like the JSON values; and empty `results` and `rules` are `[]`
+  instead of `null`.
 - `discover --format json`: the report starts with `schema_version` and `tool`
   before `clients`, and lists configurations it could not read under
   `unreadable`; consumers that require exactly the old keys must ignore unknown
@@ -1193,19 +1216,22 @@ read the upgrade notes before updating a pipeline.
   followed by "+N more on this line"; the footer can add a "not listed
   separately" line, a "Skipped" line and a "Run with -v" hint; long rule names
   are no longer cut to 36 characters (on a terminal they wrap, and the location
-  can move to its own line); `audit` lists content findings with a two-space
-  indent and the scan layout; package paths in `check` and `audit` are
-  relative; a `check` run with only warnings prints a REVIEW section instead of
-  ACTION REQUIRED; and incomplete runs open with an INCOMPLETE notice. Markdown
-  reports write absolute targets and paths relative to the target or working
-  directory, and the home directory as `~`, including in `discover` Markdown.
-  Use `--format json` for anything machine-read.
-- `-o` now writes terminal reports to the file for `check`, `audit`, `clean`,
-  `discover`, `list-rules` and `explain`, and stdout stays empty. `scan --auto`
-  JSON and SARIF carry the highest verdict and risk score of the scanned
-  configurations instead of `clean` and 0, and with no MCP configurations
-  `scan --auto --format json` prints a JSON report on stdout instead of a text
-  notice.
+  can move to its own line); `audit` content findings use the scan report's
+  columns, with full rule IDs, the `[code]` marker and "+N more on this line";
+  `check` and `audit` print Coverage lines; package paths in `check` and
+  `audit` are relative; a `check` run with only warnings prints a REVIEW
+  section instead of ACTION REQUIRED; incomplete runs open with an INCOMPLETE
+  notice; and a scan of zero files says "Nothing was scanned" (Markdown:
+  "Nothing scanned") instead of "No security issues found" or "Passed".
+  Markdown reports write absolute targets and paths relative to the target or
+  working directory, and the home directory as `~`, including in `discover`
+  Markdown. Use `--format json` for anything machine-read.
+- `-o` now writes to the file, leaving stdout empty, for terminal reports of
+  `check`, `audit` and `clean` and for every format of `discover`, `list-rules`
+  and `explain`, which ignored `-o` before. `scan --auto` JSON and SARIF carry
+  the highest verdict and risk score of the scanned configurations instead of
+  `clean` and 0, and with no MCP configurations `scan --auto --format json`
+  prints a JSON report on stdout instead of a text notice.
 - Library: `NewScanner`, the package-level scan functions and `ListRulesE`
   return a `*ConfigError` for configuration that v0.29.0 skipped, at most with
   a warning on stderr. Fix the configuration or pass `WithLenientConfig()` to
@@ -1228,6 +1254,10 @@ read the upgrade notes before updating a pipeline.
   `severity_label`, `fingerprint` and the rounding are added where a
   `ScanResult` is marshalled, which is what the CLI and the WASM build
   serialize. Code that compares `ScanResult` JSON byte for byte needs updating.
+- Library: `discover.FormatTree` now redacts secrets as `Result.Redacted` does,
+  shows the transport and URL of remote servers and lists the configurations
+  that could not be read; v0.29.0 printed server commands and arguments as
+  found.
 - Rule files that use `within_lines`, an exclude `scope` or `cwe` fail to load
   on v0.29.0 and earlier, which exit with an error. Keep separate rule packs
   for older binaries if you need them.
