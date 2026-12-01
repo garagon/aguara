@@ -4073,6 +4073,13 @@ const (
 	braceExpression
 	// braceSubstitution is the `${` of a template literal.
 	braceSubstitution
+
+	// braceHoldsStatements marks, on the brace stack only, a brace whose
+	// content is statements: a block or a function, method or class body,
+	// including the body of a function or class expression, which is a
+	// braceExpression as far as its `}` is concerned. An object literal or
+	// a substitution holds an expression.
+	braceHoldsStatements braceKind = 1 << 7
 )
 
 // regexContext answers couldBeRegexStart questions for one walker pass
@@ -4124,6 +4131,9 @@ type regexContext struct {
 	lastClose int         // offset of the last `}` read as code, -1 before the first
 	lastKind  braceKind   // what that `}` closed
 	steps     int         // bytes examined and stack operations for braces (tests bound it)
+	// body is set while a `{` is classified when it opens the body of a
+	// function or class expression.
+	body bool
 
 	// findOpen, when set, replaces the forward paren stack. Tests set it to
 	// a backward scan to check the stack against.
@@ -4299,6 +4309,14 @@ func (r *regexContext) afterDot(start int) bool {
 	if k < 0 || r.buf[k] != '.' {
 		return false
 	}
+	if k > 0 && r.buf[k-1] != '.' && isJSIdentifierByte(r.buf[k-1]) {
+		// The decimal point of a number (`1.`) is not a member access;
+		// a hexadecimal, binary or octal literal has none.
+		if s := r.identStart(k - 1); r.buf[s] >= '0' && r.buf[s] <= '9' &&
+			(s+1 >= k || r.buf[s] != '0' || !strings.ContainsRune("xXbBoO", rune(r.buf[s+1]))) {
+			return false
+		}
+	}
 	if crossed {
 		// `cfg.\ndefault` is a property; the period that ends a line
 		// comment (left in place when the pass reads raw bytes) is not.
@@ -4345,7 +4363,12 @@ func (r *regexContext) bangIsNonNullAssertion(bang int) bool {
 
 // openBrace records a `{` read as code at offset i.
 func (r *regexContext) openBrace(i int) {
-	r.braces = append(r.braces, r.braceKindAt(i))
+	r.body = false
+	kind := r.braceKindAt(i)
+	if kind == braceStatement || r.body {
+		kind |= braceHoldsStatements
+	}
+	r.braces = append(r.braces, kind)
 	r.steps++
 }
 
@@ -4361,7 +4384,7 @@ func (r *regexContext) openSubstitution(int) {
 func (r *regexContext) closeBrace(i int) {
 	kind := braceStatement
 	if n := len(r.braces); n > 0 && r.braces[n-1] != braceSubstitution {
-		kind = r.braces[n-1]
+		kind = r.braces[n-1] &^ braceHoldsStatements
 		r.braces = r.braces[:n-1]
 	}
 	r.lastClose, r.lastKind = i, kind
@@ -4381,14 +4404,12 @@ func (r *regexContext) closeSubstitution(int) {
 	}
 }
 
-// enclosingKind is the kind of the innermost open brace: the statement
-// level outside any brace, and an expression inside a substitution.
+// enclosingKind is what the innermost open brace holds: statements outside
+// any brace and in a block or a function or class body (an expression's
+// too), an expression in an object literal or a substitution.
 func (r *regexContext) enclosingKind() braceKind {
-	if n := len(r.braces); n > 0 {
-		if r.braces[n-1] == braceSubstitution {
-			return braceExpression
-		}
-		return r.braces[n-1]
+	if n := len(r.braces); n > 0 && r.braces[n-1]&braceHoldsStatements == 0 {
+		return braceExpression
 	}
 	return braceStatement
 }
@@ -4414,7 +4435,7 @@ func (r *regexContext) braceKindAt(i int) braceKind {
 		// a slash after the `}` stays a division.
 		if r.typescript {
 			if lt := r.typeArgumentsStart(j); lt > 0 {
-				if k := r.skipSpaceBack(lt - 1); k >= 0 && isJSIdentifierByte(r.buf[k]) {
+				if k := r.skipSpaceBack(lt - 1); k >= 0 && isJSIdentifierByte(r.buf[k]) && r.namesAType(k) {
 					return r.braceAfterWord(k, i)
 				}
 			}
@@ -4432,7 +4453,14 @@ func (r *regexContext) braceKindAt(i int) braceKind {
 		return braceExpression
 	case c == ';', c == '}', c == ']', c == '\'', c == '"', c == '`':
 		// A new statement, a TypeScript return type (`(): string[] {`) or
-		// declaration name (`declare module 'm' {`).
+		// declaration name (`declare module 'm' {`). A return type is
+		// decided by its parameter list, which can belong to a function
+		// expression.
+		if r.typescript && c != ';' {
+			if p := r.returnTypeParen(j); p >= 0 {
+				return r.braceAfterParen(p)
+			}
+		}
 		return braceStatement
 	case c == '/' && j > 0 && r.buf[j-1] == '*':
 		// After a block comment the lexer reads unmasked.
@@ -4494,10 +4522,184 @@ func (r *regexContext) braceAfterWord(j, brace int) braceKind {
 	if k := r.skipSpaceBack(start - 1); k >= 0 && keywordEndingAt(r.buf, k+1) == "class" {
 		return r.declarationOrExpression(k + 1 - len("class"))
 	}
-	// else, try, finally, do, static and, in TypeScript, return types and
-	// interface, enum or namespace names.
+	// A TypeScript return type such as `(): A | B {` or `(x): x is T {`:
+	// the parameter list decides.
+	if r.typescript {
+		if p := r.returnTypeParen(j); p >= 0 {
+			return r.braceAfterParen(p)
+		}
+	}
+	// else, try, finally, do, static and, in TypeScript, interface, enum or
+	// namespace names.
 	return braceStatement
 }
+
+// namesAType reports whether the identifier ending at k, followed by a
+// TypeScript type argument list, is in a type position where a body can
+// follow: after `class`, `interface`, `extends`, `implements` (also as a
+// later entry of their list: `implements A<T>, B<U> {`) or the `:` of a
+// return type. Anything else (`a < b > {}`) is a comparison.
+func (r *regexContext) namesAType(k int) bool {
+	s := r.identStart(k)
+	if r.afterDot(s) {
+		s = r.qualifiedNameStart(s)
+	}
+	p := r.skipSpaceBack(s - 1)
+	if p < 0 {
+		return false
+	}
+	switch r.buf[p] {
+	case ':':
+		return true
+	case ',':
+		return r.typeListAfter(p, "implements", "extends")
+	}
+	switch keywordEndingAt(r.buf, p+1) {
+	case "class", "interface", "extends", "implements":
+		return true
+	}
+	return false
+}
+
+// typeListAfter reports whether the `,` at comma separates the entries of a
+// list of type names that follows one of the keywords (`implements A<T>,
+// B`). The look back stays within maxTypeArgumentsLen bytes and reads names,
+// dots, commas and balanced type argument lists.
+func (r *regexContext) typeListAfter(comma int, keywords ...string) bool {
+	depth := 0
+	wordEnd := -1
+	for k := comma - 1; comma-k <= maxTypeArgumentsLen; k-- {
+		r.steps++
+		if k >= 0 && isJSIdentifierByte(r.buf[k]) {
+			if wordEnd < 0 {
+				wordEnd = k
+			}
+			continue
+		}
+		if wordEnd >= 0 {
+			if depth == 0 {
+				for _, kw := range keywords {
+					if string(r.buf[k+1:wordEnd+1]) == kw {
+						return true
+					}
+				}
+			}
+			wordEnd = -1
+		}
+		if k < 0 {
+			return false
+		}
+		switch r.buf[k] {
+		case '>':
+			depth++
+		case '<':
+			if depth == 0 {
+				return false
+			}
+			depth--
+		case ' ', '\t', '\r', ',', '.':
+		default:
+			if depth == 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+// returnTypeParen returns the `)` of the parameter list whose TypeScript
+// return type ends at j (`(): number[] {`, `(): 'a' | 'b' {`, `(x): x is T {`,
+// `(): { a: T } {`), or -1. The look back stays on one line, skips balanced
+// brackets and string literal types, and covers at most
+// maxTypeArgumentsLen bytes.
+func (r *regexContext) returnTypeParen(j int) int {
+	depth := 0
+	for k := j; k >= 0 && j-k <= maxTypeArgumentsLen; k-- {
+		r.steps++
+		switch c := r.buf[k]; c {
+		case '\n', ';':
+			return -1
+		case '>':
+			if k > 0 && r.buf[k-1] == '=' {
+				k-- // `=>` in a function type
+				continue
+			}
+			depth++
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{', '<':
+			if depth == 0 {
+				return -1
+			}
+			depth--
+		case '=':
+			if depth == 0 {
+				return -1
+			}
+		case ':':
+			if depth == 0 && k < j {
+				if p := r.skipSpaceBack(k - 1); p >= 0 && r.buf[p] == ')' {
+					return p
+				}
+				return -1
+			}
+		case '\'', '"', '`':
+			// A string literal type, inside the same window.
+			q := k - 1
+			for q >= 0 && j-q <= maxTypeArgumentsLen && r.buf[q] != c && r.buf[q] != '\n' {
+				q--
+				r.steps++
+			}
+			if q < 0 || j-q > maxTypeArgumentsLen || r.buf[q] == '\n' {
+				return -1
+			}
+			k = q
+		}
+	}
+	return -1
+}
+
+// decoratorStart returns the offset of the `@` of a TypeScript decorator
+// that ends at k (`@dec`, `@ns.dec`, `@dec(args)`), or -1. Arguments are
+// matched within maxDecoratorArgsLen bytes.
+func (r *regexContext) decoratorStart(k int) int {
+	if k < 0 {
+		return -1
+	}
+	if r.buf[k] == ')' {
+		depth := 0
+		open := -1
+		for q := k; q >= 0 && k-q <= maxDecoratorArgsLen; q-- {
+			r.steps++
+			if r.buf[q] == ')' {
+				depth++
+			} else if r.buf[q] == '(' {
+				if depth--; depth == 0 {
+					open = q
+					break
+				}
+			}
+		}
+		if open < 0 {
+			return -1
+		}
+		k = r.skipSpaceBack(open - 1)
+	}
+	if k < 0 || !isJSIdentifierByte(r.buf[k]) {
+		return -1
+	}
+	s := r.identStart(k)
+	if r.afterDot(s) {
+		s = r.qualifiedNameStart(s)
+	}
+	if s > 0 && r.buf[s-1] == '@' {
+		return s - 1
+	}
+	return -1
+}
+
+// maxDecoratorArgsLen bounds the look back over a decorator's arguments.
+const maxDecoratorArgsLen = 512
 
 // braceAfterParen classifies a `{` that follows the `)` at closeParen:
 // a statement header or a function, method or arrow parameter list. A
@@ -4515,6 +4717,14 @@ func (r *regexContext) braceAfterParen(closeParen int) braceKind {
 	if keyword == "" && start > 0 && isJSIdentifierByte(r.buf[start-1]) {
 		// A name longer than any keyword: walk all of it.
 		nameStart = r.identStart(start - 1)
+	}
+	if keyword == "" && nameStart == start {
+		// `function* (`: an anonymous generator.
+		if k := r.skipSpaceBack(start - 1); k >= 0 && r.buf[k] == '*' {
+			if k = r.skipSpaceBack(k - 1); k >= 0 && keywordEndingAt(r.buf, k+1) == "function" {
+				return r.declarationOrExpression(k + 1 - len("function"))
+			}
+		}
 	}
 	if keyword != "" || nameStart < start {
 		// `function name(`, `function* name(`.
@@ -4665,15 +4875,28 @@ func (r *regexContext) colonOpensBlock(colon int) bool {
 // from a declaration's by the token before the `function` or `class`
 // keyword at fn (an `async` before it is skipped).
 func (r *regexContext) declarationOrExpression(fn int) braceKind {
+	r.body = true // a function or class body holds statements either way
 	k := r.skipSpaceBack(fn - 1)
 	if k >= 0 && keywordEndingAt(r.buf, k+1) == "async" {
 		k = r.skipSpaceBack(k - len("async"))
+	}
+	// TypeScript decorators before a class (`@dec class {}`) are skipped.
+	for r.typescript && k >= 0 {
+		d := r.decoratorStart(k)
+		if d < 0 {
+			break
+		}
+		k = r.skipSpaceBack(d - 1)
 	}
 	if k < 0 {
 		return braceStatement
 	}
 	switch c := r.buf[k]; {
-	case c == ';', c == '{', c == '}', c == ')':
+	case c == '{':
+		// A block's statement, or the operand of a template
+		// substitution (`${function () {}}`).
+		return r.enclosingKind()
+	case c == ';', c == '}', c == ')':
 		return braceStatement
 	case c == ':':
 		if r.enclosingKind() == braceStatement && r.colonOpensBlock(k) {

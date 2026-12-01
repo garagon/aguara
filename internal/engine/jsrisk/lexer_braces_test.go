@@ -29,9 +29,9 @@ var lexerEvasionPayloads = map[string]string{
 //
 // js and ts say where the prefix is valid (checked with V8 and the
 // TypeScript compiler's syntax diagnostics, the payloads after it). main
-// records whether the reading before brace tracking detected the payloads;
+// records whether the reading of the last release detected the payloads;
 // want is the reading now. A shape main detected must stay detected; the
-// three shapes with want false are the remaining limits in CLAUDE.md.
+// shapes with want false are the remaining limits listed in CLAUDE.md.
 var lexerShapes = []struct {
 	name   string
 	prefix string
@@ -121,6 +121,67 @@ var lexerShapes = []struct {
 	{"postfix increment division", "let i = 1; const a = i++ / 2; const sA = '/'; const tA = '`';", true, true, false, true},
 	{"postfix decrement division", "let j = 1; const a = j-- / 2; const sA = '/'; const tA = '`';", true, true, false, true},
 	{"hashbang", "#!/usr/bin/env node\n const sA = '/'; const tA = '`';", true, true, false, true},
+	// Anonymous generator function expressions.
+	{"anonymous generator expression", "const rv = function* () {} / 2; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"anonymous generator without a space", "const rv = function*() {} / 2; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"anonymous async generator expression", "const rv = async function* () {} / 2; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"anonymous generator as call argument", "f(function* () {} / 2); const sA = '/'; const tA = '`';", true, true, true, true},
+	{"anonymous generator as property value", "const o = { k: function* () {} / 2 }; const sA = '/'; const tA = '`';", true, true, true, true},
+	// Function and class expressions inside a template substitution.
+	{"function expression in a substitution", "const s = `${function () {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"named function expression in a substitution", "const s = `${function named() {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"class expression in a substitution", "const s = `${class {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"class extends in a substitution", "const s = `${class extends Base {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"async function in a substitution", "const s = `${async function () {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"generator in a substitution", "const s = `${function* () {} / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"function in a nested substitution", "const s = `a${`b${function () {} / 2}`}`; const sA = '/'; const tA = '`';", true, true, true, true},
+	// A comparison chain before an object: `a < b > {}` is no type argument list in TypeScript either.
+	{"comparison chain with object", "const rv = a < b > {} / 2; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"comparison chain in call arguments", "f(a < b > {} / 2); const sA = '/'; const tA = '`';", true, true, true, true},
+	{"comparison chain in a ternary", "const rv = c ? a < b > {} / 2 : 0; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"comparison chain in an if", "if (a < b > {} / 2) {} const sA = '/'; const tA = '`';", true, true, true, true},
+	{"comparison chain after return", "function f() { return a < b > {} / 2; } const sA = '/'; const tA = '`';", true, true, true, true},
+	// TypeScript function expressions with a return type other than a name.
+	{"array return type", "const g = function (): number[] { return []; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"union return type", "const g = function (): number | string { return 1; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"string literal return type", "const g = function (): 'a' | 'b' { return 'a'; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"tuple return type", "const g = function (): [number, string] { return [1, 'a']; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"typeof return type", "const g = function (): typeof x { return x; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"type predicate return type", "const g = function (v: unknown): v is T { return true; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"generic array return type", "const g = function (): Array<number>[] { return []; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"object type return type", "const g = function (): { a: T } { return o; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"generic union return type", "const g = function (): Promise<number> | number { return 1; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"async function with a generic array return type", "const g = async function (): Promise<number[]> { return []; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"named function with a union return type", "const g = function named(): A | B { return a; } / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	// TypeScript decorators on a class expression.
+	{"decorated class expression", "const C = @dec class {} / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"decorated class expression with arguments", "const C = @dec() class {} / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"two decorators on a class expression", "const C = @a @b(1) class {} / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	{"dotted decorator on a class expression", "const C = @ns.dec class {} / 2; const sA = '/'; const tA = '`';", false, true, true, true},
+	// A number ending in a decimal point is no member access.
+	{"decimal point then return", "function f() { let x = 1.\nreturn /`/.test(process.title); }", true, true, true, true},
+	{"decimal point then typeof", "let x = 1.\ntypeof /`/.test(process.title);", true, true, true, true},
+	{"decimal point then void", "let x = 1.\nvoid /`/.test(process.title);", true, true, true, true},
+	{"decimal number then return", "function f() { let x = 2.5\nreturn /`/.test(process.title); }", true, true, true, true},
+	// TypeScript heritage lists, and nested labels (a remaining limit).
+	{"class implementing two interfaces then regex", "class G implements A, B {} /`/.test(process.title);", false, true, false, true},
+	{"class implementing a dotted interface then regex", "class G implements ns.B {} /`/.test(process.title);", false, true, false, false},
+	{"class implementing two generic interfaces then regex", "class G implements A<T>, B<U> {} /`/.test(process.title);", false, true, false, true},
+	{"generic class implementing two interfaces then regex", "class G<T> implements A, B {} /`/.test(process.title);", false, true, false, true},
+	{"class extending and implementing two then regex", "class G extends C implements A, B {} /`/.test(process.title);", false, true, false, true},
+	{"class implementing a generic interface then regex", "class G implements A<T> {} /`/.test(process.title);", false, true, false, true},
+	{"class implementing one interface then regex", "class G implements A {} /`/.test(process.title);", false, true, false, true},
+	{"nested labels then regex", "outer: inner: { break inner; } /`/.test(process.title);", true, true, false, false},
+	// Statements inside a function or class expression body.
+	{"block in a function expression then regex", "const g = function () { { init(); } /`/.test(process.title); };", true, true, false, true},
+	{"function declaration in a function expression then regex", "const g = function () { function f() {} /`/.test(process.title); };", true, true, false, true},
+	{"label in a function expression then regex", "const g = function () { outer: { break outer; } /`/.test(process.title); };", true, true, false, true},
+	{"if block in a function expression then regex", "const g = function () { if (a) {} /`/.test(process.title); };", true, true, false, true},
+	{"object value in a function expression", "const g = function () { return { k: {} / 2 }; }; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"ternary object in a function expression", "const g = function () { return c ? 1 : {} / 2; }; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"nested object in a function expression", "const g = function () { return { k: { j: 1 } / 2 }; }; const sA = '/'; const tA = '`';", true, true, true, true},
+	{"block in a class expression method then regex", "const K = class { m() { { init(); } /`/.test(process.title); } };", true, true, false, true},
+	{"function in a block in a substitution", "const s = `${(() => { function f() {} return f; })() / 2}`; const sA = '/'; const tA = '`';", true, true, true, true},
 	// Remaining limits: a regex literal after a division operator, and a
 	// division at the start of a line, are read the other way.
 	{"regex after a division", "const a = 2 / /`/.exec(s).length;", true, true, false, false},
