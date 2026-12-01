@@ -117,10 +117,11 @@ func sarifInvocation(runErr error, threshold string, notes []output.SARIFNotific
 const incompleteExitDescription = "incomplete: not everything was evaluated; see the notifications"
 
 // isIncompleteRun reports whether err is the error of a scan or check that
-// wrote a partial report.
+// wrote a partial report: an incomplete scan (scanner.ErrIncompleteScan
+// matches both a whole scan's error and the failure of one scan --auto
+// configuration) or an incomplete check.
 func isIncompleteRun(err error) bool {
-	var incomplete *scanner.IncompleteError
-	return errors.As(err, &incomplete) || errors.Is(err, errCheckIncomplete)
+	return errors.Is(err, scanner.ErrIncompleteScan) || errors.Is(err, errCheckIncomplete)
 }
 
 // checkIncompleteNotifications are the SARIF notifications of an

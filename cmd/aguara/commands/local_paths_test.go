@@ -97,8 +97,11 @@ func TestSARIFNotificationOfAnUnreadableClientConfigHoldsNoLocalPath(t *testing.
 	requireNoLocalPath(t, "sarif", data, home)
 	requireGitHubSARIF(t, data)
 	inv := sarifInvocationOf(t, data)
+	// The scan error is never quoted: it cuts the path at 160 bytes.
+	require.Equal(t, incompleteExitDescription, inv.ExitCodeDescription)
 	found := false
 	for _, n := range inv.Notifications {
+		require.NotContains(t, n.Message.Text, "scan incomplete: read target", "the command error is not repeated")
 		if strings.Contains(n.Message.Text, ".claude.json") {
 			found = true
 			require.Contains(t, n.Message.Text, "~/.claude.json")
