@@ -1,5 +1,5 @@
 name: 'Aguara Security Scanner'
-description: 'Scan agent instructions, tool configurations, CI workflows and dependency manifests for security risks.'
+description: 'Scan agent skills and instructions, MCP and agent settings, CI workflows and dependency manifests for security risks.'
 author: 'garagon'
 
 branding:

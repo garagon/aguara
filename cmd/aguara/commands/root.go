@@ -31,12 +31,15 @@ const (
 
 var rootCmd = &cobra.Command{
 	Use:   "aguara",
-	Short: "Security engine for AI agent and supply-chain trust",
-	Long: `Aguara is an open source security engine for AI agent and supply-chain
-trust. It detects prompt injection, data exfiltration, credential leaks,
-and known-compromised packages across AI agent skills, MCP servers, CI
-workflows, and dependency lockfiles. No SaaS account, no telemetry, no
-LLM calls; default runs stay offline.`,
+	Short: "Local, offline scanner for dependencies, agent skills and CI workflows",
+	Long: `Check a repository before you, or your agent, trust it.
+
+Aguara is a local, offline scanner for dependencies, agent skills and
+instructions, MCP and agent settings, and CI workflows. It matches
+dependencies against known malicious releases and scans files for risky
+content without running anything. No account, no LLM, no telemetry;
+only 'aguara update', --fresh and the release check in 'aguara version'
+use the network.`,
 	Example: `  aguara scan ./my-skill     Scan a skill or MCP server directory
   aguara audit . --ci        Package check + content scan, one verdict, gate CI
   aguara check               Check dependencies for known-compromised packages
