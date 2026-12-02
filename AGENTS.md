@@ -6,8 +6,9 @@ they are trusted or executed. Scans are static and deterministic: they do not
 execute inspected packages, call an LLM, or send telemetry.
 
 This file describes the source checkout, not necessarily the published release.
-Check `aguara version`, [development coverage](README.md#development-version)
+Check `aguara version`, the [release history](CHANGELOG.md)
 and [unreleased changes](CHANGELOG.md#unreleased) before claiming a feature ships.
+The user guides are in [doc/](doc/).
 The installed binary's catalog is authoritative for that binary.
 
 ## Choose the Entry Point
@@ -31,7 +32,7 @@ The installed binary's catalog is authoritative for that binary.
 Default scans use embedded or available local intelligence offline. `update`
 and explicit freshness options fetch data; those operations are not offline.
 `check` detects known malicious packages, not comprehensive CVE/SCA coverage.
-See [package coverage](README.md#packages-and-lockfiles) for evidence and
+See [package coverage](doc/packages.md) for evidence and
 version-matching limits.
 
 ## Trust Boundary
@@ -239,8 +240,10 @@ exported through public aliases, rather than copying a partial struct.
   so with trusted project policy the target's own `.aguaraignore` can keep
   it out of triage. A scan of several paths also lists the named paths a
   scan of the root would not read (`in_skipped_dir`, `ignored`), and a
-  trusted local run the report or baseline it writes (`output_file`); of
-  those only `in_skipped_dir` asks `audit` for review. A named path that is
+  run that trusts project policy the report or baseline it writes
+  (`output_file`). `audit` takes a single path, so it never lists
+  `in_skipped_dir` or `ignored`, and `output_file` does not ask it for
+  review. A named path that is
   missing, special or over the size limit makes a several-paths scan
   incomplete; the others are still scanned. `scan --changed` scans a changed
   submodule whole; one that is not checked out at the commit the index

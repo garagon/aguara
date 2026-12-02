@@ -1,8 +1,8 @@
 #!/bin/sh
 #
 # Behavioral smoke test for the v0.16 native-threat-intel commands.
-# Exercises each command documented in the README under the
-# Supply-Chain Check section so docs and binary cannot drift:
+# Exercises the package-check commands that the README and
+# doc/packages.md document, so docs and binary cannot drift:
 #
 #   aguara check              (auto-detect; offline)
 #   aguara check --ci         (--fail-on critical, exit code)
@@ -39,7 +39,9 @@ ok() {
 }
 
 # --- Case 1: aguara check (no flags, auto-detect npm) ---------------
-# The README's Quick Start leads with `aguara check`. The contract:
+# The README's Quick Start leads with `aguara audit .` (Case 5), and
+# its event-stream 3.3.6 example is the package half of that audit;
+# doc/packages.md leads with `aguara check .`. The contract:
 # (a) it must auto-detect node_modules when present without
 # requiring --ecosystem, and (b) it must surface compromised
 # packages with the manual SOCKET advisory ID.
@@ -62,8 +64,8 @@ fi
 ok "aguara check auto-detected node_modules and flagged event-stream@3.3.6"
 
 # --- Case 2: aguara check --ci exits non-zero on compromised --------
-# The README's CI usage promises `--ci` returns a non-zero exit code
-# when a compromised package is present. Same fixture as Case 1.
+# The CI guide (doc/ci.md) promises `--ci` returns a non-zero exit
+# code when a compromised package is present. Same fixture as Case 1.
 # Also asserts the Cobra usage block does NOT print: a CI log that
 # reads "Error: findings exceed severity threshold" followed by a
 # full --help dump looks like command misuse to non-technical
