@@ -1046,13 +1046,14 @@ read the upgrade notes before updating a pipeline.
   fingerprint changes and a baselined finding can reappear once. Decoder
   findings drop where v0.29.0 reported a single pattern of a `match_mode: all`
   rule, where an exclude pattern now applies, where the decoded data is not
-  UTF-8 text or more than a fifth of its characters are not text (v0.29.0
-  accepted data with less than 30 percent non-printable bytes, so a payload
-  padded with binary bytes was still matched), for inline source maps, for
-  escape sequences without an ASCII letter or digit (for example UNI_001 on
-  escaped accented text holding a right-to-left override; see Fixed), and for a
-  second encoded value that completes the same rule without a window, which is
-  reported once per file.
+  UTF-8 text, more than a fifth of its characters are not text, or any of them
+  is not text in a value as long as a common digest (v0.29.0 accepted data with
+  less than 30 percent non-printable bytes, so a payload padded with binary
+  bytes was still matched), for inline source maps, for escape sequences
+  without an ASCII letter or digit (for example UNI_001 on escaped accented
+  text holding a right-to-left override; see Fixed), and for a second encoded
+  value that completes the same rule without a window, which is reported once
+  per file.
 - Existing `rule_overrides` and `WithRuleOverrides` entries that v0.29.0
   ignored without a warning start to apply: entries for analyzer-emitted rules,
   and entries whose key differs from the rule ID only in letter case (such as
