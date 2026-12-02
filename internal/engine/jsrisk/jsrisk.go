@@ -427,7 +427,7 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	if lx.done() {
 		return m
 	}
-	execaMatches := execaCallRe.FindAllIndex(code, -1)
+	execaMatches := lx.findAll(execaCallRe, code)
 	shelljsCalls := collectShelljsExecCalls(lx, code)
 	if lx.done() {
 		return m
@@ -521,7 +521,7 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	}
 	// process.env.SECRET reads must be real code: a `process.env.GITHUB_TOKEN`
 	// inside a string or comment is documentation, not a read.
-	for _, match := range envReadRe.FindAllSubmatchIndex(code, -1) {
+	for _, match := range lx.findAllSubmatch(envReadRe, code) {
 		if m.HasCISecretRead {
 			break
 		}
@@ -531,7 +531,7 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 		checkSecretName(string(code[match[2]:match[3]]), match[0])
 	}
 	if !m.HasCISecretRead {
-		for _, match := range envDestructureRe.FindAllSubmatchIndex(code, -1) {
+		for _, match := range lx.findAllSubmatch(envDestructureRe, code) {
 			if m.HasCISecretRead {
 				break
 			}
@@ -575,13 +575,13 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	// an assignment LHS (`process.env.NPM_TOKEN = x`) is a write, not a
 	// read, so it is excluded (same handling as the DNS detector).
 	envLHSStarts := map[int]bool{}
-	for _, loc := range processEnvDotLHSAssignRe.FindAllIndex(code, -1) {
+	for _, loc := range lx.findAll(processEnvDotLHSAssignRe, code) {
 		envLHSStarts[loc[0]] = true
 	}
-	for _, loc := range processEnvBracketLHSAssignRe.FindAllIndex(code, -1) {
+	for _, loc := range lx.findAll(processEnvBracketLHSAssignRe, code) {
 		envLHSStarts[loc[0]] = true
 	}
-	for _, match := range envReadRe.FindAllSubmatchIndex(code, -1) {
+	for _, match := range lx.findAllSubmatch(envReadRe, code) {
 		if m.HasStrongSecretRead {
 			break
 		}
@@ -601,7 +601,7 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	}
 	// Destructured form: const { AWS_SECRET_ACCESS_KEY = "" } = process.env.
 	if !m.HasStrongSecretRead {
-		for _, match := range envDestructureRe.FindAllSubmatchIndex(code, -1) {
+		for _, match := range lx.findAllSubmatch(envDestructureRe, code) {
 			if m.HasStrongSecretRead {
 				break
 			}
@@ -647,7 +647,7 @@ func computeMetricsWith(lx *jsLexer, content []byte) *metrics {
 	// the single-key process.env[k] lookup is one variable (possibly
 	// GITHUB_TOKEN), which is the release-bot shape, not a credential dump.
 	if !m.HasStrongSecretRead {
-		for _, loc := range wholeProcessEnvDumpRe.FindAllIndex(code, -1) {
+		for _, loc := range lx.findAll(wholeProcessEnvDumpRe, code) {
 			if matchInCode(view, loc) {
 				m.HasStrongSecretRead = true
 				break
@@ -776,7 +776,7 @@ func collectChildProcessCalls(lx *jsLexer, content []byte) []cpCallSite {
 	sr := lx.interiors(content)
 
 	// Inline require chain: require('child_process').spawn(...)
-	for _, loc := range inlineRequireReceiverRe.FindAllIndex(content, -1) {
+	for _, loc := range lx.findAll(inlineRequireReceiverRe, content) {
 		if insideStringInterior(sr, loc[0]) {
 			continue
 		}
@@ -787,13 +787,13 @@ func collectChildProcessCalls(lx *jsLexer, content []byte) []cpCallSite {
 	// Only names that are ACTUALLY bound from child_process count as
 	// receivers; an unrelated local variable called `cp` does not.
 	aliases := map[string]bool{}
-	for _, m := range lx.dialect(childProcessAliasAssignRe).FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(lx.dialect(childProcessAliasAssignRe), content) {
 		if insideStringInterior(sr, m[2]) {
 			continue
 		}
 		aliases[string(content[m[2]:m[3]])] = true
 	}
-	for _, m := range childProcessAliasESMRe.FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(childProcessAliasESMRe, content) {
 		if insideStringInterior(sr, m[2]) {
 			continue
 		}
@@ -803,7 +803,7 @@ func collectChildProcessCalls(lx *jsLexer, content []byte) []cpCallSite {
 		// Generic identifier-method matcher; filter to imported names.
 		// jsIdentBoundary handles `$`-prefixed aliases that a literal
 		// `\b` would skip.
-		for _, m := range identifierCPMethodCallRe.FindAllSubmatchIndex(content, -1) {
+		for _, m := range lx.findAllSubmatch(identifierCPMethodCallRe, content) {
 			if aliases[string(content[m[2]:m[3]])] {
 				// Submatch 0 spans the boundary char + alias + .method(.
 				// The actual identifier starts at m[2]; that is the
@@ -837,20 +837,20 @@ func collectChildProcessCalls(lx *jsLexer, content []byte) []cpCallSite {
 			}
 		}
 	}
-	for _, m := range childProcessDestructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(childProcessDestructureRe, content) {
 		if insideStringInterior(sr, m[2]) {
 			continue
 		}
 		addDestructure(string(content[m[2]:m[3]]), ":")
 	}
-	for _, m := range childProcessESMDestructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(childProcessESMDestructureRe, content) {
 		if insideStringInterior(sr, m[2]) {
 			continue
 		}
 		addDestructure(string(content[m[2]:m[3]]), " as ")
 	}
 	if len(destructuredNames) > 0 {
-		for _, loc := range anyBareInvokeRe.FindAllSubmatchIndex(content, -1) {
+		for _, loc := range lx.findAllSubmatch(anyBareInvokeRe, content) {
 			if src, ok := destructuredNames[string(content[loc[2]:loc[3]])]; ok {
 				sites = append(sites, cpCallSite{Start: loc[0], ArgsStart: loc[1], Method: src})
 			}
@@ -966,7 +966,7 @@ func findGitHubWriteChannel(view jsLexicalView, lowerCode []byte) (string, int) 
 	// a SHA) followed by a later write endpoint is still detected; a
 	// read-only endpoint, or an endpoint that is merely data, is skipped.
 	for _, re := range []*regexp.Regexp{githubContentsEndpointRe, githubGitDataEndpointRe} {
-		for _, loc := range re.FindAllIndex(lowerCode, -1) {
+		for _, loc := range view.lexer.findAll(re, lowerCode) {
 			if restEndpointIsWrite(view, lowerCode, loc[0]) {
 				return "rest-write", lineOf(code, loc[0])
 			}
@@ -1330,7 +1330,7 @@ func writeMethodNear(view jsLexicalView, endpointIdx int) bool {
 	if !ok {
 		return false
 	}
-	for _, loc := range httpWriteMethodRe.FindAllIndex(code[start:end], -1) {
+	for _, loc := range view.lexer.findAll(httpWriteMethodRe, code[start:end]) {
 		p := start + loc[0]
 		if !matchInCode(view, []int{p, start + loc[1]}) {
 			continue
@@ -1468,7 +1468,7 @@ func fsDataArg(code []byte, firstArgEndIdx int, stringRanges [][2]int) []byte {
 // or a stringified example is not counted. Shared by the DNS-TXT envs.txt
 // staging check and the host-trust tamper detector.
 func collectFSWriteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []fsWriteCall {
-	fsBindings := collectModuleBindings(stripped, stringRanges,
+	fsBindings := collectModuleBindings(lx, stripped, stringRanges,
 		lx.dialect(fsModuleAliasRe), fsModuleAliasESMRe, fsDestructureRe, fsDestructureESMRe, fsModuleAliasESMCombinedRe)
 	var calls []fsWriteCall
 	add := func(matchEnd int) {
@@ -1479,7 +1479,7 @@ func collectFSWriteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []
 		}
 		calls = append(calls, fsWriteCall{openParen + 1, argEnd})
 	}
-	for _, mt := range fsWriteReceiverRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsWriteReceiverRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -1492,7 +1492,7 @@ func collectFSWriteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []
 		}
 		add(mt[1])
 	}
-	for _, mt := range fsWriteBareCallRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsWriteBareCallRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -1501,7 +1501,7 @@ func collectFSWriteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []
 		}
 		add(mt[1])
 	}
-	for _, mt := range fsPromisesWriteReceiverRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsPromisesWriteReceiverRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -1514,7 +1514,7 @@ func collectFSWriteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []
 		}
 		add(mt[1])
 	}
-	for _, mt := range inlineRequireFsWriteRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(inlineRequireFsWriteRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -1866,7 +1866,7 @@ func collectBoundShellCommands(view jsLexicalView, stringRanges [][2]int) (scrip
 	code := view.Code
 	cpCalls := collectChildProcessCalls(view.lexer, code)
 	shelljsCalls := collectShelljsExecCalls(view.lexer, code)
-	execaMatches := execaCallRe.FindAllIndex(code, -1)
+	execaMatches := view.lexer.findAll(execaCallRe, code)
 	add := func(start, argsStart int) {
 		if start < 0 || view.InString(start) {
 			return
@@ -2412,15 +2412,15 @@ func isBroadHomePathArg(parg []byte, osBindings moduleBindings) bool {
 // rimraf bound from the rimraf module. Returns the first-argument (path)
 // ranges; the path token / os.homedir() target is read from there.
 func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) []fsDeleteCall {
-	fsBindings := collectModuleBindings(stripped, stringRanges,
+	fsBindings := collectModuleBindings(lx, stripped, stringRanges,
 		lx.dialect(fsModuleAliasRe), fsModuleAliasESMRe, fsDestructureRe, fsDestructureESMRe, fsModuleAliasESMCombinedRe)
-	fsExtraBindings := collectModuleBindings(stripped, stringRanges,
+	fsExtraBindings := collectModuleBindings(lx, stripped, stringRanges,
 		lx.dialect(fsExtraAliasRe), fsExtraAliasESMRe, fsExtraDestructureRe, fsExtraDestructureESMRe, fsExtraAliasESMCombinedRe)
 	// Aliases bound to fs/promises (or fs.promises): async-only, so a *Sync
 	// method on them does not exist.
 	fsPromisesAliases := map[string]bool{}
 	for _, re := range []*regexp.Regexp{lx.dialect(fsPromisesAliasRequireRe), fsPromisesAliasDotRe, fsPromisesAliasESMRe, fsPromisesAliasESMCombinedRe} {
-		for _, mt := range re.FindAllSubmatchIndex(stripped, -1) {
+		for _, mt := range lx.findAllSubmatch(re, stripped) {
 			if insideStringInterior(stringRanges, mt[0]) {
 				continue
 			}
@@ -2444,13 +2444,13 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 			}
 		}
 	}
-	for _, mt := range fsPromisesDestructureRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsPromisesDestructureRe, stripped) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
 		addPromisesLocals(string(stripped[mt[2]:mt[3]]), ":")
 	}
-	for _, mt := range fsPromisesDestructureESMRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsPromisesDestructureESMRe, stripped) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -2471,7 +2471,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 		dirFinal, recursive := deleteModeCaps(mode, optRecursive)
 		calls = append(calls, fsDeleteCall{openParen + 1, argEnd, dirFinal, recursive})
 	}
-	for _, mt := range fsDeleteReceiverRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsDeleteReceiverRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -2492,7 +2492,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 		}
 		add(mt[1], cap.mode)
 	}
-	for _, mt := range fsWriteBareCallRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsWriteBareCallRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -2512,7 +2512,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 		}
 		add(mt[1], cap.mode)
 	}
-	for _, mt := range fsPromisesDeleteReceiverRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(fsPromisesDeleteReceiverRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -2532,7 +2532,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 		}
 		add(mt[1], cap.mode)
 	}
-	for _, mt := range inlineRequireFsDeleteRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range lx.findAllSubmatch(inlineRequireFsDeleteRe, stripped) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -2552,7 +2552,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 	}
 	// Inline require('rimraf')(...) / require('rimraf').sync(...): rimraf
 	// removes directories recursively, so it is always dir-capable.
-	for _, mt := range inlineRimrafRe.FindAllIndex(stripped, -1) {
+	for _, mt := range lx.findAll(inlineRimrafRe, stripped) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -2560,19 +2560,19 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 	}
 	// rimraf(path), bound from the rimraf import (default or named).
 	rimrafAliases := map[string]bool{}
-	for _, mm := range lx.dialect(rimrafAliasRe).FindAllSubmatchIndex(stripped, -1) {
+	for _, mm := range lx.findAllSubmatch(lx.dialect(rimrafAliasRe), stripped) {
 		if insideStringInterior(stringRanges, mm[2]) {
 			continue
 		}
 		rimrafAliases[string(stripped[mm[2]:mm[3]])] = true
 	}
-	for _, mm := range rimrafAliasESMRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mm := range lx.findAllSubmatch(rimrafAliasESMRe, stripped) {
 		if insideStringInterior(stringRanges, mm[2]) {
 			continue
 		}
 		rimrafAliases[string(stripped[mm[2]:mm[3]])] = true
 	}
-	for _, mm := range rimrafAliasESMCombinedRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mm := range lx.findAllSubmatch(rimrafAliasESMCombinedRe, stripped) {
 		if insideStringInterior(stringRanges, mm[2]) {
 			continue
 		}
@@ -2592,20 +2592,20 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 			}
 		}
 	}
-	for _, mm := range rimrafDestructureRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mm := range lx.findAllSubmatch(rimrafDestructureRe, stripped) {
 		if insideStringInterior(stringRanges, mm[2]) {
 			continue
 		}
 		addRimrafDestructure(string(stripped[mm[2]:mm[3]]), ":")
 	}
-	for _, mm := range rimrafNamedESMRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mm := range lx.findAllSubmatch(rimrafNamedESMRe, stripped) {
 		if insideStringInterior(stringRanges, mm[2]) {
 			continue
 		}
 		addRimrafDestructure(string(stripped[mm[2]:mm[3]]), " as ")
 	}
 	if len(rimrafAliases) > 0 {
-		for _, mm := range fsWriteBareCallRe.FindAllSubmatchIndex(stripped, -1) {
+		for _, mm := range lx.findAllSubmatch(fsWriteBareCallRe, stripped) {
 			if insideStringInterior(stringRanges, mm[2]) {
 				continue
 			}
@@ -2614,7 +2614,7 @@ func collectFSDeleteCalls(lx *jsLexer, stripped []byte, stringRanges [][2]int) [
 			}
 		}
 		// Namespace property calls: rr.rimraf(...), rr.sync(...).
-		for _, mm := range rimrafReceiverCallRe.FindAllSubmatchIndex(stripped, -1) {
+		for _, mm := range lx.findAllSubmatch(rimrafReceiverCallRe, stripped) {
 			if insideStringInterior(stringRanges, mm[2]) {
 				continue
 			}
@@ -3195,7 +3195,7 @@ func detectWiperTripwire(path string, m *metrics, content []byte) *types.Finding
 		return nil
 	}
 	// 1. fs / fs-extra / rimraf delete calls.
-	osBindings := collectModuleBindings(code, stringRanges,
+	osBindings := collectModuleBindings(m.lexer, code, stringRanges,
 		m.lexer.dialect(osModuleAliasRe), osModuleAliasESMRe, osDestructureRe, osDestructureESMRe, osModuleAliasESMCombinedRe)
 	if m.lexer.done() {
 		return nil
@@ -3287,27 +3287,27 @@ func collectShelljsExecCalls(lx *jsLexer, code []byte) []cpCallSite {
 	// A shelljs binding or call quoted inside a string literal is text, not a
 	// real import; skip those (mirrors collectChildProcessCalls).
 	sr := lx.interiors(code)
-	for _, loc := range shelljsInlineExecRe.FindAllIndex(code, -1) {
+	for _, loc := range lx.findAll(shelljsInlineExecRe, code) {
 		if insideStringInterior(sr, loc[0]) {
 			continue
 		}
 		sites = append(sites, cpCallSite{Start: loc[0], ArgsStart: loc[1]})
 	}
 	aliases := map[string]bool{}
-	for _, mm := range lx.dialect(shelljsAliasAssignRe).FindAllSubmatchIndex(code, -1) {
+	for _, mm := range lx.findAllSubmatch(lx.dialect(shelljsAliasAssignRe), code) {
 		if insideStringInterior(sr, mm[2]) {
 			continue
 		}
 		aliases[string(code[mm[2]:mm[3]])] = true
 	}
-	for _, mm := range shelljsAliasESMRe.FindAllSubmatchIndex(code, -1) {
+	for _, mm := range lx.findAllSubmatch(shelljsAliasESMRe, code) {
 		if insideStringInterior(sr, mm[2]) {
 			continue
 		}
 		aliases[string(code[mm[2]:mm[3]])] = true
 	}
 	if len(aliases) > 0 {
-		for _, mm := range aliasExecCallRe.FindAllSubmatchIndex(code, -1) {
+		for _, mm := range lx.findAllSubmatch(aliasExecCallRe, code) {
 			if aliases[string(code[mm[2]:mm[3]])] {
 				// mm[2] is the alias identifier start (mm[0] is the leading
 				// boundary char from jsIdentBoundary); anchor the site there.
@@ -3326,16 +3326,16 @@ func collectShelljsExecCalls(lx *jsLexer, code []byte) []cpCallSite {
 // call appears.
 func findNetworkAliasSink(lx *jsLexer, content []byte) int {
 	aliases := map[string]bool{}
-	for _, m := range lx.dialect(httpModuleAliasAssignRe).FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(lx.dialect(httpModuleAliasAssignRe), content) {
 		aliases[string(content[m[2]:m[3]])] = true
 	}
-	for _, m := range httpModuleAliasESMRe.FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(httpModuleAliasESMRe, content) {
 		aliases[string(content[m[2]:m[3]])] = true
 	}
 	if len(aliases) == 0 {
 		return 0
 	}
-	for _, m := range lx.dialect(identifierHTTPMethodCallRe).FindAllSubmatchIndex(content, -1) {
+	for _, m := range lx.findAllSubmatch(lx.dialect(identifierHTTPMethodCallRe), content) {
 		if aliases[string(content[m[2]:m[3]])] {
 			return lineOf(content, m[2])
 		}
@@ -5313,30 +5313,30 @@ var fsDestructureESMRe = regexp.MustCompile(
 // real binding. The optional combinedESMRe captures the default
 // identifier in combined imports such as `import os, { platform }
 // from 'os'`.
-func collectModuleBindings(content []byte, stringRanges [][2]int,
+func collectModuleBindings(lx *jsLexer, content []byte, stringRanges [][2]int,
 	aliasRe, aliasESMRe, destructureRe, destructureESMRe, combinedESMRe *regexp.Regexp) moduleBindings {
 	b := newModuleBindings()
-	for _, mt := range aliasRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(aliasRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
 		b.aliases[string(content[mt[2]:mt[3]])] = true
 	}
-	for _, mt := range aliasESMRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(aliasESMRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
 		b.aliases[string(content[mt[2]:mt[3]])] = true
 	}
 	if combinedESMRe != nil {
-		for _, mt := range combinedESMRe.FindAllSubmatchIndex(content, -1) {
+		for _, mt := range lx.findAllSubmatch(combinedESMRe, content) {
 			if insideStringInterior(stringRanges, mt[0]) {
 				continue
 			}
 			b.aliases[string(content[mt[2]:mt[3]])] = true
 		}
 	}
-	for _, mt := range destructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(destructureRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -5364,7 +5364,7 @@ func collectModuleBindings(content []byte, stringRanges [][2]int,
 			}
 		}
 	}
-	for _, mt := range destructureESMRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(destructureESMRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -5911,6 +5911,25 @@ func (lx *jsLexer) done() bool {
 	return lx != nil && lx.ctx != nil && lx.ctx.Err() != nil
 }
 
+// findAll and findAllSubmatch run one regex pass over b, or none once the
+// analysis is canceled, so the metrics and the rules stop between their
+// regex passes; a canceled run's metrics and the rule it was in are
+// dropped, so the empty result is never reported. One pass still runs to
+// its end.
+func (lx *jsLexer) findAll(re *regexp.Regexp, b []byte) [][]int {
+	if lx.done() {
+		return nil
+	}
+	return re.FindAllIndex(b, -1)
+}
+
+func (lx *jsLexer) findAllSubmatch(re *regexp.Regexp, b []byte) [][]int {
+	if lx.done() {
+		return nil
+	}
+	return re.FindAllSubmatchIndex(b, -1)
+}
+
 func (lx *jsLexer) release(rc *regexContext) {
 	if rc != nil {
 		lx.open32, lx.open, lx.braces = rc.open32[:0], rc.open[:0], rc.braces[:0]
@@ -6024,6 +6043,9 @@ func countCodeTokenMatches(view jsLexicalView, re *regexp.Regexp, threshold int)
 	code := view.Code
 	count, first := 0, -1
 	for pos := 0; pos < len(code); {
+		if view.lexer.done() {
+			break
+		}
 		loc := re.FindIndex(code[pos:])
 		if loc == nil {
 			break
@@ -6054,6 +6076,9 @@ func countCodeTokenMatches(view jsLexicalView, re *regexp.Regexp, threshold int)
 func firstCodeTokenIndex(view jsLexicalView, re *regexp.Regexp) int {
 	code := view.Code
 	for pos := 0; pos < len(code); {
+		if view.lexer.done() {
+			return -1
+		}
 		loc := re.FindIndex(code[pos:])
 		if loc == nil {
 			return -1
@@ -6328,7 +6353,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	stringRanges := lx.interiors(rawContent)
 	_ = stringRanges // referenced below via insideStringInterior
 	// Inline-require chain: require('dns').resolveTxt(...)
-	for _, mt := range dnsInlineRequireResolveTxtRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsInlineRequireResolveTxtRe, content) {
 		// The boundary byte at mt[0] can be a quote opening a
 		// string literal; the actual `require` token at mt[2]
 		// is the position we must verify is in executable code.
@@ -6345,13 +6370,13 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	// alias.
 	aliases := map[string]bool{}
 	resolverCtorNames := map[string]bool{}
-	for _, mt := range lx.dialect(dnsAliasAssignRe).FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(lx.dialect(dnsAliasAssignRe), content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
 		aliases[string(content[mt[2]:mt[3]])] = true
 	}
-	for _, mt := range dnsAliasESMRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsAliasESMRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6362,7 +6387,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	// existing dnsAliasESMRe / dnsPromisesESMDestructureRe /
 	// dnsResolveTxtDestructureRe regexes which now accept an
 	// optional leading `<default>,` prefix.
-	for _, mt := range dnsAliasESMCombinedRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsAliasESMCombinedRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6372,7 +6397,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	// confirmed dns binding; otherwise an unrelated SDK whose own
 	// constructor happens to be named `Resolver` would be misread
 	// as a Node DNS resolver and produce false positives.
-	for _, mt := range dnsResolverAliasReceiverRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsResolverAliasReceiverRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6382,7 +6407,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	}
 	// `new (require('dns').Resolver)()` is unambiguous and registers
 	// without an alias-set check.
-	for _, mt := range dnsResolverInlineRequireRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsResolverInlineRequireRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6398,7 +6423,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	// `const { Resolver } = require('dns'); const r = new Resolver()`
 	// can register `r` as a resolveTxt receiver through the
 	// new-instance assignment scan below.
-	for _, mt := range dnsPromisesCJSDestructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsPromisesCJSDestructureRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6410,7 +6435,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 			resolverCtorNames[local] = true
 		}
 	}
-	for _, mt := range dnsPromisesESMDestructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsPromisesESMDestructureRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6427,7 +6452,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	// module, register `new <ctor>()` instance bindings as receivers
 	// so `r.resolveTxt(...)` later in the file fires the sink.
 	if len(resolverCtorNames) > 0 {
-		for _, mt := range newInstanceAssignRe.FindAllSubmatchIndex(content, -1) {
+		for _, mt := range lx.findAllSubmatch(newInstanceAssignRe, content) {
 			if insideStringInterior(stringRanges, mt[0]) {
 				continue
 			}
@@ -6438,7 +6463,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	}
 
 	if len(aliases) > 0 {
-		for _, mt := range identifierResolveTxtCallRe.FindAllSubmatchIndex(content, -1) {
+		for _, mt := range lx.findAllSubmatch(identifierResolveTxtCallRe, content) {
 			if !aliases[string(content[mt[2]:mt[3]])] {
 				continue
 			}
@@ -6456,7 +6481,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	bareNames := map[string]bool{}
 	// Also pick up destructures whose RHS is a previously-bound
 	// dns alias (e.g. `const { resolveTxt } = dns.promises`).
-	for _, mt := range dnsResolveTxtFromAliasRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsResolveTxtFromAliasRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6477,7 +6502,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 			}
 		}
 	}
-	for _, mt := range dnsResolveTxtDestructureRe.FindAllSubmatchIndex(content, -1) {
+	for _, mt := range lx.findAllSubmatch(dnsResolveTxtDestructureRe, content) {
 		if insideStringInterior(stringRanges, mt[0]) {
 			continue
 		}
@@ -6511,7 +6536,7 @@ func findDNSTXTSink(lx *jsLexer, rawContent []byte) int {
 	}
 
 	if len(bareNames) > 0 {
-		for _, mt := range bareResolveTxtCallRe.FindAllSubmatchIndex(content, -1) {
+		for _, mt := range lx.findAllSubmatch(bareResolveTxtCallRe, content) {
 			if !bareNames[string(content[mt[2]:mt[3]])] {
 				continue
 			}
@@ -6838,10 +6863,10 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 	// positions are recognized as writes (not reads) and excluded
 	// from the secret partner.
 	envLHSStarts := map[int]bool{}
-	for _, loc := range processEnvDotLHSAssignRe.FindAllIndex(stripped, -1) {
+	for _, loc := range m.lexer.findAll(processEnvDotLHSAssignRe, stripped) {
 		envLHSStarts[loc[0]] = true
 	}
-	for _, match := range envReadRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, match := range m.lexer.findAllSubmatch(envReadRe, stripped) {
 		// Skip stringified examples like
 		// "export process.env.GITHUB_TOKEN in CI".
 		if insideStringInterior(stringRanges, match[0]) {
@@ -6862,7 +6887,7 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 		}
 	}
 	if !hasSecret {
-		for _, match := range envDestructureRe.FindAllSubmatchIndex(stripped, -1) {
+		for _, match := range m.lexer.findAllSubmatch(envDestructureRe, stripped) {
 			if insideStringInterior(stringRanges, match[0]) {
 				continue
 			}
@@ -6918,10 +6943,10 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 		// an assignment (`process.env[k] = ...`) are WRITES, not
 		// reads, and must be excluded.
 		assignLHSStarts := map[int]bool{}
-		for _, loc := range processEnvBracketLHSAssignRe.FindAllIndex(stripped, -1) {
+		for _, loc := range m.lexer.findAll(processEnvBracketLHSAssignRe, stripped) {
 			assignLHSStarts[loc[0]] = true
 		}
-		for _, loc := range wholeProcessEnvRe.FindAllIndex(stripped, -1) {
+		for _, loc := range m.lexer.findAll(wholeProcessEnvRe, stripped) {
 			if insideStringInterior(stringRanges, loc[0]) {
 				continue
 			}
@@ -6946,7 +6971,7 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 	// statement, does not register. Shared with the host-trust tamper rule.
 	fsCalls := collectFSWriteCalls(m.lexer, stripped, stringRanges)
 	if len(fsCalls) > 0 {
-		for _, loc := range envsTxtTokenRe.FindAllIndex(stripped, -1) {
+		for _, loc := range m.lexer.findAll(envsTxtTokenRe, stripped) {
 			for _, c := range fsCalls {
 				if loc[0] >= c.pathStart && loc[0] < c.pathEnd {
 					hasEnvsTxt = true
@@ -6965,10 +6990,10 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 	// sharing rejects a help-string archive mention adjacent to an
 	// unrelated tmpdir call.
 	hasArchive := false
-	osBindingsDNS := collectModuleBindings(stripped, stringRanges,
+	osBindingsDNS := collectModuleBindings(m.lexer, stripped, stringRanges,
 		m.lexer.dialect(osModuleAliasRe), osModuleAliasESMRe, osDestructureRe, osDestructureESMRe, osModuleAliasESMCombinedRe)
 	var archiveTmpPositions []int
-	for _, mt := range archiveTmpReceiverRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range m.lexer.findAllSubmatch(archiveTmpReceiverRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -6977,7 +7002,7 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 		}
 		archiveTmpPositions = append(archiveTmpPositions, mt[2])
 	}
-	for _, mt := range archiveTmpBareCallRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range m.lexer.findAllSubmatch(archiveTmpBareCallRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
@@ -6986,14 +7011,14 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 		}
 		archiveTmpPositions = append(archiveTmpPositions, mt[2])
 	}
-	for _, mt := range inlineRequireOsTmpdirRe.FindAllSubmatchIndex(stripped, -1) {
+	for _, mt := range m.lexer.findAllSubmatch(inlineRequireOsTmpdirRe, stripped) {
 		if insideStringInterior(stringRanges, mt[2]) {
 			continue
 		}
 		archiveTmpPositions = append(archiveTmpPositions, mt[2])
 	}
 	if len(archiveTmpPositions) > 0 {
-		for _, loc := range archiveTokenRe.FindAllIndex(stripped, -1) {
+		for _, loc := range m.lexer.findAll(archiveTokenRe, stripped) {
 			for _, a := range archiveTmpPositions {
 				if sameStatement(stripped, a, loc[0], 160, stringRanges) {
 					hasArchive = true
@@ -7033,7 +7058,7 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 		args := extractCallArgs(stripped, site.ArgsStart)
 		argRanges := m.lexer.interiors(args)
 		foundDetached := false
-		for _, loc := range detachedTrueRe.FindAllIndex(args, -1) {
+		for _, loc := range m.lexer.findAll(detachedTrueRe, args) {
 			if !insideStringInterior(argRanges, loc[0]) {
 				foundDetached = true
 				break
@@ -7043,7 +7068,7 @@ func detectDNSTXTExfil(path string, m *metrics, content []byte) *types.Finding {
 			continue
 		}
 		foundStdio := false
-		for _, loc := range stdioIgnoredRe.FindAllIndex(args, -1) {
+		for _, loc := range m.lexer.findAll(stdioIgnoredRe, args) {
 			if !insideStringInterior(argRanges, loc[0]) {
 				foundStdio = true
 				break

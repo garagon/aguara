@@ -91,3 +91,26 @@ func TestWalkersStopOnCancel(t *testing.T) {
 	require.Empty(t, jsStringInteriorsWith(withStrings, newPass))
 	require.Empty(t, legacyInteriors(withStrings, legacyPass))
 }
+
+// Once the analysis is canceled, the regex passes of the metrics and the
+// rules are skipped: a collector returns nothing and a streamed token search
+// finds nothing, on code where both find a call when not canceled.
+func TestRegexPassesStopOnCancel(t *testing.T) {
+	code := []byte(lexerEvasionPayloads[RuleDaemon] + "fetch('https://x.example/b');\n")
+	live := &jsLexer{}
+	view := live.view(code)
+	require.NotEmpty(t, collectChildProcessCalls(live, view.Code))
+	require.GreaterOrEqual(t, firstCodeTokenIndex(view, networkSinkRe), 0)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stopped := &jsLexer{ctx: ctx}
+	view.lexer = stopped
+	require.Nil(t, stopped.findAll(networkSinkRe, view.Code))
+	require.Nil(t, stopped.findAllSubmatch(envReadRe, view.Code))
+	require.Empty(t, collectChildProcessCalls(stopped, view.Code))
+	require.Equal(t, -1, firstCodeTokenIndex(view, networkSinkRe))
+	count, first := countCodeTokenMatches(view, networkSinkRe, 10)
+	require.Zero(t, count)
+	require.Equal(t, -1, first)
+}
