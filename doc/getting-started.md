@@ -35,7 +35,7 @@ Here is the full report for a small project whose `package-lock.json` pins `even
 
   ■ AGENTCFG_BROAD_ALLOW_001 Claude Code permissions pre-approve dangerous commands .claude/settings.json:3
 
-Intel: embedded · generated 2026-11-23 (8 days ago) · sources: manual, osv
+Intel: embedded · generated 2026-11-30 (1 day ago) · sources: manual, osv
 
 ────────────────────────────────────────────────────────────────────────
   ■ Verdict: FINDINGS (check: 1 critical / 0 warning, scan: 0 critical / 0 high)

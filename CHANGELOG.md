@@ -18,7 +18,8 @@ pins in it are still checked. A run that cannot evaluate everything now writes
 its report, marked incomplete, and still exits with code 2, and named pipes,
 devices and oversized dependency files no longer hang a run or exhaust its
 memory. The relaxed scan profiles no longer return `clean` while a HIGH or
-CRITICAL finding remains.
+CRITICAL finding remains. Repeated scans of the same input now give the same
+findings in the same order.
 
 `check` and `audit` now read Python lockfiles, requirements files and project
 virtual environments, and the JavaScript risk checks also analyze TypeScript.
@@ -713,6 +714,10 @@ read the upgrade notes before updating a pipeline.
   case-insensitively, as tool-scoped overrides already did. TC-005, which is
   not a rule in Aguara's catalog, is no longer a built-in tool exemption.
 - RULES.md now lists every detection in the catalog.
+- Embedded intelligence now uses the verified November 30 snapshot, filtered
+  through the current malicious-package admission policy: 39,628 record rows
+  and 204,980 all-version entries across eight ecosystems (v0.29.0: 39,337 and
+  204,861), separate data structures rather than a count of unique packages.
 
 ### Fixed
 
