@@ -4,7 +4,8 @@ The v0.29.0 catalog contains **259 detections**: **191 built-in pattern rules** 
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
-Kubernetes container paths, not proven escalation or host access. Privilege
+Kubernetes container paths, not proven escalation or host access. This is not a
+full Kubernetes compliance check. Privilege
 commands remain under SUPPLY_007; MCP_009 broad grants are unchanged. Aliases,
 templates and ambiguous structures keep legacy matching rather than receiving
 this classification. Disabling the new ID hides the observation without bringing

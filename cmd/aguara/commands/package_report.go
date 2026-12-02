@@ -18,7 +18,7 @@ import (
 const packageFingerprintKey = "aguara/package/v1"
 
 // packageDocsURI documents package checks on the default branch.
-const packageDocsURI = "https://github.com/garagon/aguara/blob/main/README.md#packages-and-lockfiles"
+const packageDocsURI = "https://github.com/garagon/aguara/blob/main/doc/packages.md"
 
 // packageRule documents the SARIF rule of one package finding class.
 type packageRule struct {
