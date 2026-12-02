@@ -2,7 +2,7 @@
 
 This guide covers `aguara discover` and `aguara scan --auto`: finding the MCP servers configured on your machine, scanning their configurations, and what discovery redacts. Read it when you want to review the tools your agents already load, not a project you are about to clone. Back to the [README](../README.md); related guides: [Scanning content](scanning.md) and [Reports and integrations](output.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ## List and scan configured servers
 
@@ -26,11 +26,9 @@ Total: 2 MCP servers across 1 clients
 
 `scan --auto` scans the same configurations with the content rules, so the `helper` server above is reported as CRITICAL download-and-execute, and a token written into a server's `env` block as a committed credential. Configuration coverage is specific to supported file formats; it does not imply support for every agent host.
 
-*Coming in the next release.* `discover` also lists, in every format (`unreadable` in JSON), configurations that exist but could not be read, such as a named pipe at a configuration path, whose servers are unknown.
+`discover` also lists, in every format (`unreadable` in JSON), configurations that exist but could not be read, such as a named pipe at a configuration path, whose servers are unknown.
 
 ## Remote servers and redaction
-
-*Coming in the next release.*
 
 `discover` shows the transport and URL of remote servers and redacts what looks secret in commands, arguments, environment values, URLs and headers:
 
@@ -43,10 +41,10 @@ Commands and arguments are read like a shell, including the commands inside a `$
 
 ## Lenient reading
 
-*Coming in the next release.* Configuration entries of an unexpected type are read leniently and reported as warnings, so one odd value no longer hides a file's servers from `discover` and `scan --auto`. A configuration file that cannot be read as JSON, for example because it has comments or trailing commas, is listed with a warning and still scanned by `scan --auto`.
+Configuration entries of an unexpected type are read leniently and reported as warnings, so one odd value does not hide a file's servers from `discover` and `scan --auto`. A configuration file that cannot be read as JSON, for example because it has comments or trailing commas, is listed with a warning and still scanned by `scan --auto`.
 
 ## Reports
 
 `scan --auto` writes the usual scan report in every format. Review reports before sharing them: redaction does not guarantee that every field is safe to publish.
 
-*Coming in the next release.* In SARIF and Markdown, a configuration outside the repository is named from the home directory (for example `~/.claude.json`), and `discover --format json` starts with `schema_version` and `tool`; its schema is [`schema/discover-report.schema.json`](../schema/discover-report.schema.json).
+In SARIF and Markdown, a configuration outside the repository is named from the home directory (for example `~/.claude.json`), and `discover --format json` starts with `schema_version` and `tool`; its schema is [`schema/discover-report.schema.json`](../schema/discover-report.schema.json).

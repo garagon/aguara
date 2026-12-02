@@ -135,8 +135,8 @@ func TestInitWorkflowStructure(t *testing.T) {
 	var run, summary string
 	for _, step := range job.Steps {
 		switch {
-		case step.Uses == "garagon/aguara@v0.29.0":
-			require.Equal(t, "v0.29.0", step.With["version"])
+		case step.Uses == "garagon/aguara@v0.30.0":
+			require.Equal(t, "v0.30.0", step.With["version"])
 			require.Contains(t, step.With["upload-sarif"], "github.event.pull_request.head.repo.full_name == github.repository",
 				"fork pull requests cannot write to code scanning")
 			require.Contains(t, step.With["upload-sarif"], "vars.AGUARA_UPLOAD_SARIF")

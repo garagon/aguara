@@ -5,6 +5,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-02
+
 Aguara now says what it did not evaluate instead of reporting a clean result
 for it. `scan`, `check` and `audit` state what they covered, a scan of zero
 files says that nothing was scanned, `audit` asks for review when a dependency
@@ -16,7 +18,8 @@ pins in it are still checked. A run that cannot evaluate everything now writes
 its report, marked incomplete, and still exits with code 2, and named pipes,
 devices and oversized dependency files no longer hang a run or exhaust its
 memory. The relaxed scan profiles no longer return `clean` while a HIGH or
-CRITICAL finding remains.
+CRITICAL finding remains. Repeated scans of the same input now give the same
+findings in the same order.
 
 `check` and `audit` now read Python lockfiles, requirements files and project
 virtual environments, and the JavaScript risk checks also analyze TypeScript.
@@ -504,9 +507,12 @@ read the upgrade notes before updating a pipeline.
 - The MCP capability check applies its 2 MiB budget to each snippet of a
   Markdown or text file, so a long document with small configuration examples
   is analyzed instead of failing.
-- Canceled and interrupted scans stop within tens of milliseconds on large
-  inputs; with v0.29.0, a scan of an 8 MiB skill could take several seconds to
-  stop after Ctrl-C. The JavaScript and TypeScript risk checks, which v0.29.0
+- Canceled and interrupted scans stop between the passes each check makes over
+  a file, and a pass that has started runs to its end. On an 8 MiB skill, a
+  cancel during the pattern checks stopped the scan in under a second (v0.29.0:
+  up to 1.6 seconds), but a cancel while the prompt-injection analysis parsed
+  the file waited for that parse to finish, up to about 30 seconds, as it does
+  with v0.29.0. The JavaScript and TypeScript risk checks, which v0.29.0
   ran to the end of each script, now stop between their regex passes; on a
   script of several MiB one pass can take several hundred milliseconds. A
   deadline that lands inside one regular expression over a large input still
@@ -708,6 +714,10 @@ read the upgrade notes before updating a pipeline.
   case-insensitively, as tool-scoped overrides already did. TC-005, which is
   not a rule in Aguara's catalog, is no longer a built-in tool exemption.
 - RULES.md now lists every detection in the catalog.
+- Embedded intelligence now uses the verified November 30 snapshot, filtered
+  through the current malicious-package admission policy: 39,628 record rows
+  and 204,980 all-version entries across eight ecosystems (v0.29.0: 39,337 and
+  204,861), separate data structures rather than a count of unique packages.
 
 ### Fixed
 

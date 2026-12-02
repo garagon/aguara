@@ -68,7 +68,7 @@ brews:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Formula
     homepage: "https://github.com/garagon/aguara"
-    description: "Security scanner for AI agent skills and MCP servers"
+    description: "Local, offline scanner for dependencies, agent skills and CI workflows"
     license: "Apache-2.0"
     test: |
       system "#{bin}/aguara", "version"
