@@ -222,7 +222,6 @@ CI currently does not gate on self-scan output; rule coverage is asserted by the
 The script cannot check prose. In the same release branch, also update the documentation the release changes:
 
 - Refresh the README Quick Start output from the new release binary.
-- When the release ships the determinism fix and the coverage reporting listed under `[Unreleased]`, restore the README wording they make true: "the same input gives the same findings" in the bold line under the introduction and in the first "Why You Can Rely on It" bullet, and "Aguara says what it could not evaluate" in the last one.
 - In `doc/`, update each guide's header that names the latest release and the "In vX.Y.Z" notes, and remove the *Coming in the next release.* notes for what the release ships.
 - Replace the `rev:` placeholder in the pre-commit example in `doc/ci.md` with the new tag.
 
