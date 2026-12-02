@@ -12,7 +12,7 @@
 
 Cloning a project brings more than its source code. Its dependencies can run install scripts, its agent settings can pre-approve shell commands or start MCP servers, and its instruction files can tell a coding agent to read your credentials or run a script nobody reviewed.
 
-Aguara reads those files without running anything and tells you what needs a decision: a dependency pinned to a known malicious release, an instruction that sends secrets to a URL, a hook that downloads and runs a script. Each finding names the package, or the file and line. Run it before you install dependencies, before an agent works in a repository or loads a skill, and on every pull request. No account, configuration or AI agent is needed.
+Aguara reads those files without running anything and tells you what needs a decision: a dependency pinned to a known malicious release, an instruction to read your SSH keys or cloud credentials, a hook that downloads and runs a script. Each finding names the package, or the file and line. Run it before you install dependencies, before an agent works in a repository or loads a skill, and on every pull request. No account, configuration or AI agent is needed.
 
 **Runs locally and offline. No LLM, no telemetry, nothing uploaded, and none of the inspected code is executed.**
 

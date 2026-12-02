@@ -32,13 +32,13 @@ Package-intelligence checking is a separate path used by `check` and combined wi
 
 ## Large files and scan time
 
-On a fresh clone of a few hundred files, `scan` and `audit` take a few seconds. Scan time grows with the size of the files read more than with their number. Files with a binary extension (`.exe`, `.dll`, `.so`, `.dylib`, `.o`, `.a`, `.bin`, images, fonts, archives, PDFs and media) are skipped, but every other file is read as text, including build output without an extension, such as a compiled Go, Rust or C program. Each such file can add from seconds to minutes. On one machine, v0.29.0 took about 4 seconds longer for a 2 MB compiled binary in the tree, 19 seconds for a 4 MB one, 36 seconds for an 8 MB one and several minutes for a 17 MB one.
+On a fresh clone of a few hundred files, `scan` and `audit` take a few seconds. Scan time grows with the size and content of the files read more than with their number. Files with one of these extensions are skipped: `.exe`, `.dll`, `.so`, `.dylib`, `.o`, `.a`, `.bin`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.ico`, `.svg`, `.woff`, `.woff2`, `.ttf`, `.eot`, `.zip`, `.tar`, `.gz`, `.bz2`, `.xz`, `.7z`, `.pdf`, `.mp3`, `.mp4`, `.avi` and `.mov`. Every other file is read as text, including build output without an extension, such as a compiled Go, Rust or C program, and binary formats such as `.jar`, `.wasm` or `.webp`. Each such file can add from seconds to minutes: on one machine, a compiled Go program of about 2 MB added about 40 seconds to a v0.29.0 scan, and one of 17 MB about two minutes.
 
 To keep large files out of the run:
 
 - Run Aguara on a clean checkout, such as a fresh clone or the tree before a build.
 - Point `scan` at the directories you need, for example `aguara scan ./skills/`.
-- For a local `scan`, list the build output in `.aguaraignore` or the `ignore:` list of `.aguara.yml`, by file name (`myapp`) or as `bin/**`. Directory forms such as `bin/` take effect from the next release (see [Ignore patterns](configuration.md#ignore-patterns)).
+- For a local `scan`, list the build output in `.aguaraignore` or the `ignore:` list of `.aguara.yml`, by file name (`myapp`) or as `bin/**` (see [Ignore patterns](configuration.md#ignore-patterns)). *Coming in the next release.* Directory forms such as `bin/` take effect too.
 - `audit`, `scan --ci` and the GitHub Action do not apply those files, because they ignore project policy. On your own repository, where you own the policy files, `--project-policy trust` makes `audit` and `scan --ci` apply them. On a project you are reviewing, run on a clean checkout instead.
 
 `--max-file-size` (accepted by `scan` only) and the `max_file_size` key do not skip a larger file: the scan becomes incomplete and exits 2, naming the file. That shows which file is too large; it is not a way around it.
