@@ -500,11 +500,11 @@ read the upgrade notes before updating a pipeline.
   Markdown or text file, so a long document with small configuration examples
   is analyzed instead of failing.
 - Canceled and interrupted scans stop within tens of milliseconds on large
-  inputs; with v0.29.0, a scan of an 8 MiB skill took about 9 s to stop after
-  Ctrl-C. A deadline that lands inside one regular expression over a large
-  input still waits for it. A canceled scan's error is an incomplete-scan error
-  that names the cancellation, and it still matches the context's error with
-  `errors.Is`.
+  inputs; with v0.29.0, a scan of an 8 MiB skill could take several seconds to
+  stop after Ctrl-C. A deadline that lands inside one regular expression over a
+  large input still waits for it. A canceled scan's error is an incomplete-scan
+  error that names the cancellation, and it still matches the context's error
+  with `errors.Is`.
 - `check` reports an installed `package.json` that is a named pipe, device or
   unreadable file, and a `node_modules` directory it cannot list, as a WARNING
   finding; v0.29.0 left such a package out, or waited forever on a named pipe.
@@ -731,14 +731,15 @@ read the upgrade notes before updating a pipeline.
   warning.
 - Dependency files can no longer exhaust memory or CPU. With v0.29.0, a 45 MiB
   `Cargo.lock` made of one array of one-character values peaked at 3.2 GiB, a
-  `pnpm-lock.yaml` of the same size made of one flow sequence at 4.6 GiB and a
-  `package-lock.json` of empty package entries at almost 1 GiB, and a 5 MiB
-  `pnpm-lock.yaml` with 97,000 package keys took 32 seconds, where a 45 MiB one
-  with 860,000 keys did not finish within five minutes. Such documents are now
-  rejected before decoding, in under a second and at about 250 to 270 MiB, and
-  the other dependency file formats are bounded the same way. Real lockfiles
-  read the same packages as before. The dependency manifests read without a
-  lockfile get these budgets too (`package.json` and `composer.json` as JSON,
+  `pnpm-lock.yaml` of the same size made of one flow sequence at 4.6 GiB, a
+  `package-lock.json` of empty package entries at almost 1 GiB, and a 45 MiB
+  `pnpm-lock.yaml` with 860,000 package keys did not finish within five
+  minutes; these are now rejected before decoding, in under a second and at
+  about 250 to 270 MiB, and the other dependency file formats are bounded the
+  same way. A 5 MiB `pnpm-lock.yaml` with 97,000 package keys, which took over
+  30 seconds with v0.29.0, is now read in under a second. Real lockfiles read
+  the same packages as before. The dependency manifests read without a lockfile
+  get these budgets too (`package.json` and `composer.json` as JSON,
   `Directory.Packages.props` as XML, the TOML manifests as TOML), and a conda
   `environment.yml` a YAML pass capped at 200,000 values.
 - Reads of installed `METADATA` and `.pth` files are bounded and do not block
