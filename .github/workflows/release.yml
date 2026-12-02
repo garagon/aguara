@@ -52,15 +52,57 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
+      # Point the Action alias `garagon/aguara@v1` at this release once
+      # GoReleaser has published it. Only the newest plain vX.Y.Z tag with
+      # major 0 or 1 moves it: a pre-release, a patch to an older line or a
+      # v2 or later tag leaves it where it is. The tag points at the release
+      # commit, not at the release's tag object.
+      #
+      # git authenticates with the GITHUB_TOKEN that actions/checkout
+      # persisted (contents: write). A push made with that token starts no
+      # workflow, and no tag trigger here (v[0-9]+.*) matches v1.
+      #
+      # A failure here, such as GitHub refusing the push because this token
+      # may not change files under .github/workflows, does not fail the
+      # published release: the step is marked failed with a warning that
+      # gives the manual commands, and verify-release.sh reports an alias
+      # that did not move.
       - name: Update v1 action tag
-        if: success() && startsWith(github.ref_name, 'v1')
+        if: success()
+        continue-on-error: true
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[01]\.[0-9]+\.[0-9]+$ ]]; then
+            echo "v1 not moved: $TAG is not a v0.x.y or v1.x.y release"
+            exit 0
+          fi
+          tags=$(git ls-remote --tags origin)
+          newest=$(awk '{sub("^refs/tags/", "", $2); print $2}' <<<"$tags" |
+            { grep -E '^v[01]\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+          if [ "$TAG" != "$newest" ]; then
+            echo "v1 not moved: $TAG is not the newest v0.x.y or v1.x.y release ($newest)"
+            exit 0
+          fi
+          target=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          current=$(awk '$2 == "refs/tags/v1^{}" {print $1}' <<<"$tags")
+          if [ -z "$current" ]; then
+            current=$(awk '$2 == "refs/tags/v1" {print $1}' <<<"$tags")
+          fi
+          if [ "$current" = "$target" ]; then
+            echo "v1 already points at $TAG ($target)"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -fa v1 -m "v1 action alias → ${{ github.ref_name }}"
-          git push origin v1 --force
+          git tag -fa v1 "$target" -m "v1 action alias → $TAG"
+          if ! git push --force origin refs/tags/v1:refs/tags/v1; then
+            echo "::warning::The v1 Action alias was not moved to $TAG. Move it by hand: git tag -fa v1 '$TAG^{commit}' -m 'v1 action alias → $TAG' && git push --force origin refs/tags/v1"
+            exit 1
+          fi
+          echo "v1 moved to $TAG ($target)"
 
       - name: Trigger observatory rescan
         if: success()
