@@ -30,11 +30,12 @@ ignore:
   - scripts/**
   - DOCS/**
 
-  # Release notes and rule docs quote attack patterns when describing what
-  # each fix or rule detects.
+  # Release notes, rule docs and the user guides quote attack patterns when
+  # describing what each fix or rule detects.
   - CHANGELOG.md
   - RULES.md
   - README.md
+  - doc/**
 
   # Compiled binaries produced by `make build` and `go test -c`. Aguara's
   # built-in binary extension filter skips `.exe`/`.so`/etc. but not Go's

@@ -20,6 +20,16 @@
 #                                  (install.sh acceptance test target)
 #   README.md                      curl-pipe install snippets:
 #                                  VERSION=vX.Y.Z sh
+#                                  and the pins below other than
+#                                  VERSION= (install.sh URL, image
+#                                  tag, go install, Action)
+#   doc/*.md                       install snippets, release
+#                                  verification and examples:
+#                                  VERSION=vX.Y.Z
+#                                  garagon/aguara/vX.Y.Z/install.sh
+#                                  ghcr.io/garagon/aguara:X.Y.Z
+#                                  aguara@vX.Y.Z (Action, go install)
+#                                  version: vX.Y.Z (Action input)
 #
 # Bumping ONLY the git tag while leaving any of these on the old
 # version ships a release whose first-touch UX (init scaffold, action
@@ -127,6 +137,57 @@ fi
 # the example entirely or the convention changed).
 if ! grep -Fq "VERSION=$VERSION sh" README.md; then
   report "README.md: no install snippet pins 'VERSION=$VERSION sh' (the canonical example)"
+fi
+
+# 6. doc/*.md: the guides repeat the install snippet and pin the
+#    release-verification example, the container image, `go install`,
+#    the GitHub Action and its binary version. Every pin of these
+#    shapes must name $VERSION:
+#
+#      VERSION=vX.Y.Z                 install snippet, verification
+#      garagon/aguara/vX.Y.Z/         install.sh URL
+#      ghcr.io/garagon/aguara:X.Y.Z   container image tag
+#      aguara@vX.Y.Z                  Action ref, go install path
+#      version: vX.Y.Z                Action binary version input
+#
+#    grep -o prints each pin on its own line with its line number, so
+#    a line that holds two pins (one current, one stale) still reports
+#    the stale one. Prose that mentions a release ("in v0.29.0") does
+#    not match any of these shapes.
+#
+#    README.md goes through the same loop for every shape except
+#    VERSION=, which check 5 above already covers, so a stale install
+#    snippet is reported once.
+pin_shapes='garagon/aguara/v[0-9]+\.[0-9]+\.[0-9]+/|ghcr\.io/garagon/aguara:[0-9]+\.[0-9]+\.[0-9]+|aguara@v[0-9]+\.[0-9]+\.[0-9]+|version: v[0-9]+\.[0-9]+\.[0-9]+'
+doc_pin_re="VERSION=v[0-9]+\.[0-9]+\.[0-9]+|$pin_shapes"
+bare_version=${VERSION#v}
+
+# check_pins FILE REGEX reports every pin in FILE that matches REGEX and
+# does not name $VERSION.
+check_pins() {
+  file_pins=$(grep -noE "$2" "$1" || true)
+  [ -z "$file_pins" ] && return 0
+  while IFS= read -r pin; do
+    [ -z "$pin" ] && continue
+    pinned=$(printf '%s\n' "$pin" | sed -E 's/.*[^0-9.]([0-9]+\.[0-9]+\.[0-9]+)[^0-9]*$/\1/')
+    if [ "$pinned" != "$bare_version" ]; then
+      report "$1:$pin (must pin to $VERSION)"
+    fi
+  done <<EOF
+$file_pins
+EOF
+}
+
+check_pins README.md "$pin_shapes"
+for doc in doc/*.md; do
+  [ -f "$doc" ] || continue
+  check_pins "$doc" "$doc_pin_re"
+done
+
+# Sanity: the install guide keeps the canonical install snippet, as
+# README.md does.
+if [ -f doc/install.md ] && ! grep -Fq "VERSION=$VERSION sh" doc/install.md; then
+  report "doc/install.md: no install snippet pins 'VERSION=$VERSION sh' (the canonical example)"
 fi
 
 if [ "$drift_count" -gt 0 ]; then
