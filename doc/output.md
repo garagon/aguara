@@ -20,6 +20,8 @@ aguara scan . --format markdown
 
 JSON findings carry a numeric `severity`: 0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL. `audit` has its own aggregate report, with the `check` and `scan` results, the `verdict`, and the `triage`, `agent_handoff` and `action_plan` guidance described in [Getting started](getting-started.md#read-the-report). Do not assume it has the same schema as a scan result.
 
+JSON reports keep the paths they have always printed: `environment`, `target`, `path`, `requirements_file` and `errors[].path` hold paths as given or discovered, absolute when the invocation was.
+
 ### Versioned reports
 
 *Coming in the next release.*
@@ -29,8 +31,6 @@ JSON reports from `scan`, `check` and `audit` start with `schema_version` (`1.0`
 Additive changes (a new field, or a new value in a list the schema marks as open, such as a finding `kind`) bump the minor version. Removing, renaming or retyping a field, or a new value in a closed list, bumps the major version. Each schema names its own closed lists: `severity_label`, `baseline_state`, `decision_impact`, `verdict_label`, `verdict.status`, `coverage.scope`, the `errors` stages and reasons, the `skipped` kinds and `resolves`, `unsupported_evidence.reason`, package finding `severity`, `intel.mode`, the triage `decision` and reason `severity`, `agent_handoff.status`, `action_plan.trust_state` and `tool.name`. Accept any `1.x` report and ignore fields you do not know.
 
 Findings keep the numeric `severity` and add `severity_label`, a `fingerprint` (the baseline and SARIF value, absent for findings whose matched text is redacted) and, when a baseline is applied, `baseline_state` (`new`, `baselined` or `non_baselineable`). Scan results add `verdict_label`. Confidence is rounded to 4 decimal places and scores to 2. Package findings add `kind`, `ecosystem`, `package` and `version`, and every finding that matched an advisory lists it in `advisory_ids`.
-
-JSON and terminal reports keep the paths they have always printed: `environment`, `target`, `path`, `requirements_file` and `errors[].path` hold paths as given or discovered, absolute when the invocation was.
 
 JSON Schema files for the scan, check, audit and discover reports are in [schema/](../schema/); the test suite validates real command output against them, complete and incomplete, and fails on any field they do not describe.
 
@@ -81,7 +81,7 @@ SARIF is shaped for code scanning:
 
 ## Markdown
 
-*Coming in the next release.* Markdown reports, which are posted as job summaries and pull request comments, name paths relative to the target or the working directory and the home directory as `~`; the header names an absolute target by its path relative to the working directory, or by its last element.
+*Coming in the next release.* Markdown reports, which are posted as job summaries and pull request comments, name paths relative to the target or the working directory and the home directory as `~`; the header names an absolute target by its path relative to the working directory, or by its last element. Terminal and Markdown reports name package files relative to the checked directory.
 
 ## Go library
 

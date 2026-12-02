@@ -614,8 +614,8 @@ func buildScanner(res *rulecatalog.Resolution, cfg config.Config, minSev scanner
 		s.SetIgnorePatterns(cfg.Ignore)
 	}
 	// A report or baseline this run writes is skipped only on a run that
-	// trusts project policy: a local scan, or --project-policy trust on any
-	// command, audit included. With --ci, audit without trust, the Action,
+	// trusts project policy: a local scan, or scan or audit with
+	// --project-policy trust. With --ci, audit without trust, the Action,
 	// --project-policy ignore or a detected CI environment, a file already
 	// at that path is part of the checkout and is scanned.
 	if trustProjectPolicy {

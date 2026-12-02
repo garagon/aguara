@@ -16,6 +16,6 @@ This page lists what an Aguara result does and does not tell you. Read it before
 - Behavior checks are bounded code analysis and heuristics, not whole-program dataflow, and a missing npm or pnpm setting does not prove the effective configuration is secure. See [How content is analyzed](scanning.md#how-content-is-analyzed).
 - Symbolic links are not followed, so the content they point to is not scanned. See [Entries a scan does not read](scanning.md#entries-a-scan-does-not-read).
 - A project's own policy files can exclude files and suppress findings in a local scan. See [Project policy and the trust boundary](scanning.md#project-policy-and-the-trust-boundary).
-- A run that could not evaluate everything exits 2; it is never a pass. See [Incomplete results](output.md#incomplete-results).
+- A scan or package check that could not finish exits 2; it is never a pass. See [Incomplete results](output.md#incomplete-results).
 - The Go library analyzes content; interception, authorization, session policy and enforcement remain the caller's responsibility. See [Go library](output.md#go-library).
 - A verified release identifies the publisher and artifact; it does not guarantee detection of every threat. See [Verifying a release](install.md#verifying-a-release).

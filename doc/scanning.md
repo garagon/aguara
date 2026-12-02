@@ -56,7 +56,7 @@ Piped content is untrusted input: no `.aguara.yml` or `.aguaraignore` is read fo
 
 ### Checking content before an agent tool call
 
-An agent host that runs a command before a tool call can use this to check the content a tool is about to write, or the description of a tool it is about to load. This sketch reads a JSON event on standard input, scans `tool_input.content` under the name in `tool_input.file_path`, and blocks the call when Aguara reports HIGH or CRITICAL findings or cannot complete the scan. Adapt the field names and the blocking exit code to your host's hook contract:
+*Coming in the next release.* An agent host that runs a command before a tool call can use this to check the content a tool is about to write, or the description of a tool it is about to load. This sketch reads a JSON event on standard input, scans `tool_input.content` under the name in `tool_input.file_path`, and blocks the call when Aguara reports HIGH or CRITICAL findings or cannot complete the scan. Adapt the field names and the blocking exit code to your host's hook contract:
 
 ```sh
 #!/bin/sh
@@ -71,7 +71,7 @@ printf '%s' "$event" | jq -r '.tool_input.content // .tool_input.description // 
 
 *Coming in the next release.*
 
-`scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan.
+`scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan. In v0.29.0, `scan` and `audit` wait forever on a named pipe in the target.
 
 A skipped link carries `resolves`: `inside` (content the scan reads anyway), `excluded` (a part of the target the scan does not read: a file with a binary extension, anything under `.git`, `node_modules` or `.aguara`, a path an ignore pattern excludes, a file over the size limit or one that is not a regular file), `outside` the target, or `dangling`.
 
@@ -79,7 +79,7 @@ A skipped link carries `resolves`: `inside` (content the scan reads anyway), `ex
 
 ### Git submodules
 
-`scan --changed` scans a changed git submodule whole, under its path. A changed submodule that is not checked out at the commit the index records for it makes the scan incomplete (reason `not_scanned`; run `git submodule update --init` and scan again): when nothing is checked out nothing is scanned, and when another commit is checked out its files are scanned but the recorded commit is not. A submodule checked out at its recorded commit is scanned with any local edits, and one that holds no scannable files adds no files and leaves the scan complete.
+*Coming in the next release.* `scan --changed` scans a changed git submodule whole, under its path. A changed submodule that is not checked out at the commit the index records for it makes the scan incomplete (reason `not_scanned`; run `git submodule update --init` and scan again): when nothing is checked out nothing is scanned, and when another commit is checked out its files are scanned but the recorded commit is not. A submodule checked out at its recorded commit is scanned with any local edits, and one that holds no scannable files adds no files and leaves the scan complete.
 
 ## Project policy and the trust boundary
 
@@ -99,4 +99,4 @@ Caller-supplied exclusions, overrides and custom rules also affect coverage. Rev
 
 ### Report files in the target
 
-*Coming in the next release.* A run that applies project policy (a local `scan`, or any command given `--project-policy trust`, `audit` included) does not read the report or baseline that the same invocation writes (`-o`, `--write-baseline`), and a notice on stderr names the skipped file; other report files in the target are scanned as usual. This follows the trust boundary: a local run already lets the project's own `.aguaraignore` exclude files, so a project that ships a file under the name you write to is no more trusted than it already was. A run that does not apply project policy (`--ci`, `audit` without `--project-policy trust`, the GitHub Action, `--project-policy ignore`, or `scan` in a detected CI environment) treats a file already at that path as part of the checkout under review and scans it. Write reports outside the target in those runs; [CI and automation](ci.md#github-action) shows how for the GitHub Action.
+*Coming in the next release.* A run that applies project policy (a local `scan`, or `scan` or `audit` given `--project-policy trust`) does not read the report or baseline that the same invocation writes (`-o`, `--write-baseline`), and a notice on stderr names the skipped file; other report files in the target are scanned as usual. This follows the trust boundary: a local run already lets the project's own `.aguaraignore` exclude files, so a project that ships a file under the name you write to is no more trusted than it already was. A run that does not apply project policy (`--ci`, `audit` without `--project-policy trust`, the GitHub Action, `--project-policy ignore`, or `scan` in a detected CI environment) treats a file already at that path as part of the checkout under review and scans it. Write reports outside the target in those runs; [CI and automation](ci.md#github-action) shows how for the GitHub Action.

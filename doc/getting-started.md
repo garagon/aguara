@@ -121,7 +121,7 @@ Replace the broad allow rule with the narrowest specific commands the project ne
 
 ## Exit codes
 
-The exit code reflects the command's failure threshold, not the absence of every risk. Without a gate, the audit above exits 0 even though it reports a compromised package. With `--ci` it exits 1. Exit code 2 means the command failed or could not evaluate everything; never treat it as a pass. [CI and automation](ci.md#exit-codes) has the full table.
+The exit code reflects the command's failure threshold, not the absence of every risk. Without a gate, the audit above exits 0 even though it reports a compromised package. With `--ci` it exits 1. Exit code 2 means the command failed or a scan or package check could not finish; never treat it as a pass. [CI and automation](ci.md#exit-codes) has the full table.
 
 ## Next steps
 
