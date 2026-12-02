@@ -112,14 +112,23 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types
 	}
 	findings := detect(target.RelPath, m, target.Content)
 	if err := ctx.Err(); err != nil {
+		// When the readings differ, the new reading's findings alone can
+		// be less severe than the merged ones, so none is returned.
+		if lx.diverged {
+			return nil, err
+		}
 		return findings, err
 	}
 	if lx.diverged {
 		lm := computeMetricsWith(lx.shadow, target.Content)
 		if err := ctx.Err(); err != nil {
-			return findings, err
+			return nil, err
 		}
-		findings = withLegacyFindings(findings, detect(target.RelPath, lm, target.Content))
+		legacy := detect(target.RelPath, lm, target.Content)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		findings = withLegacyFindings(findings, legacy)
 	}
 	return findings, ctx.Err()
 }
