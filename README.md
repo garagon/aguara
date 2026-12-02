@@ -31,7 +31,7 @@ Then, from the project directory:
 aguara audit .
 ```
 
-`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. No configuration or account is needed; a repository of a few hundred files takes a few seconds. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
+`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. No configuration or account is needed. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
 
 ```text
 ...
@@ -59,6 +59,7 @@ Read the triage line first. `STOP` means a known malicious package, a critical f
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
+- **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
 - **Committed credentials.** A GitHub token written into an MCP server's `env` block.
 
 These are examples; [RULES.md](RULES.md) lists all 259 detections.

@@ -30,6 +30,19 @@ The npm checks read `package.json` and project `.npmrc`; pnpm checks read `pnpm-
 
 Package-intelligence checking is a separate path used by `check` and combined with content analysis by `audit`. [CONTRIBUTING.md](../CONTRIBUTING.md) describes the package layout and [AGENTS.md](../AGENTS.md) which source owns each part.
 
+## Large files and scan time
+
+On a fresh clone of a few hundred files, `scan` and `audit` take a few seconds. Scan time grows with the size of the files read more than with their number. Files with a binary extension (`.exe`, `.dll`, `.so`, `.dylib`, `.o`, `.a`, `.bin`, images, fonts, archives, PDFs and media) are skipped, but every other file is read as text, including build output without an extension, such as a compiled Go, Rust or C program. Each such file can add from seconds to minutes. On one machine, v0.29.0 took about 4 seconds longer for a 2 MB compiled binary in the tree, 19 seconds for a 4 MB one, 36 seconds for an 8 MB one and several minutes for a 17 MB one.
+
+To keep large files out of the run:
+
+- Run Aguara on a clean checkout, such as a fresh clone or the tree before a build.
+- Point `scan` at the directories you need, for example `aguara scan ./skills/`.
+- For a local `scan`, list the build output in `.aguaraignore` or the `ignore:` list of `.aguara.yml`, by file name (`myapp`) or as `bin/**`. Directory forms such as `bin/` take effect from the next release (see [Ignore patterns](configuration.md#ignore-patterns)).
+- `audit`, `scan --ci` and the GitHub Action do not apply those files, because they ignore project policy. On your own repository, where you own the policy files, `--project-policy trust` makes `audit` and `scan --ci` apply them. On a project you are reviewing, run on a clean checkout instead.
+
+`--max-file-size` (accepted by `scan` only) and the `max_file_size` key do not skip a larger file: the scan becomes incomplete and exits 2, naming the file. That shows which file is too large; it is not a way around it.
+
 ## Scanning several paths
 
 *Coming in the next release.*
@@ -71,7 +84,7 @@ printf '%s' "$event" | jq -r '.tool_input.content // .tool_input.description // 
 
 *Coming in the next release.*
 
-`scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan. In v0.29.0, `scan` and `audit` wait forever on a named pipe in the target.
+`scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan. In v0.29.0, a named pipe that the scan would otherwise read, such as `notes.md`, can make `scan` and `audit` wait forever.
 
 A skipped link carries `resolves`: `inside` (content the scan reads anyway), `excluded` (a part of the target the scan does not read: a file with a binary extension, anything under `.git`, `node_modules` or `.aguara`, a path an ignore pattern excludes, a file over the size limit or one that is not a regular file), `outside` the target, or `dangling`.
 

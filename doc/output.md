@@ -20,7 +20,7 @@ aguara scan . --format markdown
 
 JSON findings carry a numeric `severity`: 0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL. `audit` has its own aggregate report, with the `check` and `scan` results, the `verdict`, and the `triage`, `agent_handoff` and `action_plan` guidance described in [Getting started](getting-started.md#read-the-report). Do not assume it has the same schema as a scan result.
 
-JSON reports keep the paths they have always printed: `environment`, `target`, `path`, `requirements_file` and `errors[].path` hold paths as given or discovered, absolute when the invocation was.
+JSON reports keep the paths they have always printed: `environment`, `target` and `path` (and, from the next release, `requirements_file` and `errors[].path`) hold paths as given or discovered, absolute when the invocation was.
 
 ### Versioned reports
 

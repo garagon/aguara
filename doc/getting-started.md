@@ -12,7 +12,7 @@ Install Aguara (see [Installing and verifying](install.md)), then run this from 
 aguara audit .
 ```
 
-`audit` combines a malicious-package check with a content scan. It does not install dependencies or run the project's commands. Read the findings before taking the next step; a passing result is not a guarantee that the project is safe.
+`audit` combines a malicious-package check with a content scan. It does not install dependencies or run the project's commands. Read the findings before taking the next step; a passing result is not a guarantee that the project is safe. On a fresh clone of a few hundred files it takes a few seconds; large files left in the tree, such as compiled binaries, can make it much slower (see [Large files and scan time](scanning.md#large-files-and-scan-time)).
 
 Here is the full report for a small project whose `package-lock.json` pins `event-stream` 3.3.6 and whose `.claude/settings.json` contains `"allow": ["Bash(*)"]`:
 
