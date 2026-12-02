@@ -1,5 +1,5 @@
 <h1 align="center">Aguara</h1>
-<p align="center"><strong>Check what your AI agents are about to trust.</strong></p>
+<p align="center"><strong>Check a repository before you, or your agent, trust it.</strong></p>
 <p align="center">A local security scanner for agent skills and instructions, MCP and agent settings, CI workflows, and dependencies.</p>
 
 <p align="center">
@@ -10,9 +10,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/garagon/aguara" alt="License"></a>
 </p>
 
-A project brings more than source code onto your machine. Its dependencies can run install scripts. Its agent settings can pre-approve shell commands or start MCP servers. Its instruction files can tell a coding agent to read your credentials or run a script you have not reviewed.
+Cloning a project brings more than its source code. Its dependencies can run install scripts, its agent settings can pre-approve shell commands or start MCP servers, and its instruction files can tell a coding agent to read your credentials or run a script nobody reviewed.
 
-Aguara reads those files before you trust them and points to what needs a decision: a dependency pinned to a release known to be malicious, an instruction that sends secrets to a URL, a setting that runs a command when the repository opens. Each finding names the package, or the file and line. Run it before you install a project's dependencies, before an agent works in a repository or loads a skill, and on every pull request. You do not need an AI agent to use it.
+Aguara reads those files without running anything and tells you what needs a decision: a dependency pinned to a known malicious release, an instruction that sends secrets to a URL, a hook that downloads and runs a script. Each finding names the package, or the file and line. Run it before you install dependencies, before an agent works in a repository or loads a skill, and on every pull request. No account, configuration or AI agent is needed.
 
 **Runs locally and offline. No LLM, no telemetry, nothing uploaded, and none of the inspected code is executed.**
 
@@ -31,7 +31,7 @@ Then, from the project directory:
 aguara audit .
 ```
 
-`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. No configuration or account is needed. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
+`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
 
 ```text
 ...
