@@ -217,7 +217,7 @@ CI currently does not gate on self-scan output; rule coverage is asserted by the
 
 ## Release Process
 
-**Before** tagging, run the pin-check script against the new version. Several files hardcode the current release tag (the scaffolded `aguara init` workflow, the action's `DEFAULT_REF`, the install.sh acceptance target, and the README install snippets). The guides in `doc/` also show pinned install, Docker, Action and verification examples (`doc/install.md`, `doc/ci.md`); the script does not check them, so update them in the same release branch. Bumping ONLY the git tag while leaving any of these on the old version ships a release whose first-touch UX still points at the prior version; PR #92 was that exact regression.
+**Before** tagging, run the pin-check script against the new version. Several files hardcode the current release tag (the scaffolded `aguara init` workflow, the action's `DEFAULT_REF`, the install.sh acceptance target, the README install snippets, and the install, container, Action and verification examples in `doc/`). In the same release branch, remove the *Coming in the next release.* notes in `doc/` for what the release ships. Bumping ONLY the git tag while leaving any of these on the old version ships a release whose first-touch UX still points at the prior version; PR #92 was that exact regression.
 
 ```bash
 VERSION=vX.Y.Z .github/scripts/check-version-pins.sh

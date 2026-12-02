@@ -20,6 +20,13 @@
 #                                  (install.sh acceptance test target)
 #   README.md                      curl-pipe install snippets:
 #                                  VERSION=vX.Y.Z sh
+#   doc/*.md                       install snippets, release
+#                                  verification and examples:
+#                                  VERSION=vX.Y.Z
+#                                  garagon/aguara/vX.Y.Z/install.sh
+#                                  ghcr.io/garagon/aguara:X.Y.Z
+#                                  aguara@vX.Y.Z (Action, go install)
+#                                  version: vX.Y.Z (Action input)
 #
 # Bumping ONLY the git tag while leaving any of these on the old
 # version ships a release whose first-touch UX (init scaffold, action
@@ -127,6 +134,44 @@ fi
 # the example entirely or the convention changed).
 if ! grep -Fq "VERSION=$VERSION sh" README.md; then
   report "README.md: no install snippet pins 'VERSION=$VERSION sh' (the canonical example)"
+fi
+
+# 6. doc/*.md: the guides repeat the install snippet and pin the
+#    release-verification example, the container image, `go install`,
+#    the GitHub Action and its binary version. Every pin of these
+#    shapes must name $VERSION:
+#
+#      VERSION=vX.Y.Z                 install snippet, verification
+#      garagon/aguara/vX.Y.Z/         install.sh URL
+#      ghcr.io/garagon/aguara:X.Y.Z   container image tag
+#      aguara@vX.Y.Z                  Action ref, go install path
+#      version: vX.Y.Z                Action binary version input
+#
+#    grep -o prints each pin on its own line with its line number, so
+#    a line that holds two pins (one current, one stale) still reports
+#    the stale one. Prose that mentions a release ("in v0.29.0") does
+#    not match any of these shapes.
+doc_pin_re='VERSION=v[0-9]+\.[0-9]+\.[0-9]+|garagon/aguara/v[0-9]+\.[0-9]+\.[0-9]+/|ghcr\.io/garagon/aguara:[0-9]+\.[0-9]+\.[0-9]+|aguara@v[0-9]+\.[0-9]+\.[0-9]+|version: v[0-9]+\.[0-9]+\.[0-9]+'
+bare_version=${VERSION#v}
+for doc in doc/*.md; do
+  [ -f "$doc" ] || continue
+  doc_pins=$(grep -noE "$doc_pin_re" "$doc" || true)
+  [ -z "$doc_pins" ] && continue
+  while IFS= read -r pin; do
+    [ -z "$pin" ] && continue
+    pinned=$(printf '%s\n' "$pin" | sed -E 's/.*[^0-9.]([0-9]+\.[0-9]+\.[0-9]+)[^0-9]*$/\1/')
+    if [ "$pinned" != "$bare_version" ]; then
+      report "$doc:$pin (must pin to $VERSION)"
+    fi
+  done <<EOF
+$doc_pins
+EOF
+done
+
+# Sanity: the install guide keeps the canonical install snippet, as
+# README.md does.
+if [ -f doc/install.md ] && ! grep -Fq "VERSION=$VERSION sh" doc/install.md; then
+  report "doc/install.md: no install snippet pins 'VERSION=$VERSION sh' (the canonical example)"
 fi
 
 if [ "$drift_count" -gt 0 ]; then

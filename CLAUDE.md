@@ -163,7 +163,7 @@ Go's `regexp` does NOT support lookaheads (`(?!...)`) or lookbehinds. Use `exclu
 
 ## Release Process
 
-1. Create branch `release/vX.Y.Z` from main. Commit the version pins (`cmd/aguara/commands/init.go` scaffold, `action.yml` `DEFAULT_REF`, `Makefile` `INSTALL_SH_TEST_VERSION`, README install snippets and version references, and the pinned examples in `doc/install.md` and `doc/ci.md`, which the pin check does not cover) and the `CHANGELOG.md` entry for the release.
+1. Create branch `release/vX.Y.Z` from main. Commit the version pins (`cmd/aguara/commands/init.go` scaffold, `action.yml` `DEFAULT_REF`, `Makefile` `INSTALL_SH_TEST_VERSION`, README install snippets and version references, and the pinned examples in `doc/install.md` and `doc/ci.md`) and the `CHANGELOG.md` entry for the release. Remove the *Coming in the next release.* notes in `doc/` for what the release ships.
 2. Run `VERSION=vX.Y.Z .github/scripts/check-version-pins.sh` until it exits 0.
 3. Push the branch, open the release PR, and merge it once CI passes.
 4. Create an annotated tag on the merge commit and push it: `git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit> && git push origin vX.Y.Z`.
