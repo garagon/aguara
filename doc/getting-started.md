@@ -2,7 +2,7 @@
 
 This guide walks through a first audit and explains how to read what it reports: the verdict, the triage decision, each finding and the commands to run next. Read it after the [README](../README.md) quick start. Related guides: [Checking packages](packages.md), [Scanning content](scanning.md), [CI and automation](ci.md) and [Limitations](limitations.md).
 
-This guide describes the `main` branch, which is ahead of the latest release, v0.29.0. Passages marked *unreleased* are not in v0.29.0, and the changelog lists more changes under [Unreleased](../CHANGELOG.md#unreleased); `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ## Run a first audit
 
@@ -51,7 +51,7 @@ Intel: embedded · generated 2026-11-23 (8 days ago) · sources: manual, osv
   Next: aguara explain AGENTCFG_BROAD_ALLOW_001
 ```
 
-The `Coverage:` lines are *unreleased*; v0.29.0 prints the same findings without them, and names the lockfile by its absolute path.
+*Coming in the next release.* The report adds the `Coverage:` lines and names the lockfile relative to the target. v0.29.0 prints the same findings without the coverage lines and names the lockfile by its absolute path.
 
 ## Read the report
 
@@ -59,13 +59,17 @@ The `Coverage:` lines are *unreleased*; v0.29.0 prints the same findings without
 
 **Content scan.** Each finding names the rule, the file and the line. [RULES.md](../RULES.md) lists every rule.
 
-**Verdict.** The verdict line counts the package findings (critical and warning) and the content findings (critical and high). Its status is `PASS`, `FINDINGS`, `FAIL` when a gate such as `--ci` or `--fail-on` was crossed, or `INCOMPLETE` when a scan or package check could not finish. When the audit found something it could not cover, such as a dependency manifest without a lockfile, the line ends with "(coverage incomplete, see triage)" (*unreleased*).
+**Verdict.** The verdict line counts the package findings (critical and warning) and the content findings (critical and high). Its status is `PASS`, `FINDINGS`, or `FAIL` when a gate such as `--ci` or `--fail-on` was crossed.
+
+*Coming in the next release.* The status is `INCOMPLETE` when a scan or package check could not finish, and when the audit found something it could not cover, such as a dependency manifest without a lockfile, the line ends with "(coverage incomplete, see triage)".
 
 **Triage.** The triage decision says what to do next:
 
 - `STOP`: a known malicious package, a critical content finding or a crossed gate. Do not install or run anything yet.
-- `REVIEW`: findings below that level, or something that could not be evaluated, such as a dependency manifest without a lockfile. A person should decide before installing or running the project.
+- `REVIEW`: findings below that level. A person should decide before installing or running the project.
 - `PROCEED`: no finding requires review. Supporting context and findings accepted in a baseline can still be listed.
+
+*Coming in the next release.* `REVIEW` is also the decision when something could not be evaluated, such as a dependency manifest without a lockfile or a scan that could not finish.
 
 The agent handoff and action plan lines restate the decision for automated workflows: what an agent may do with the repository, and whether install and execution are allowed. They are guidance, not enforcement.
 
@@ -88,7 +92,9 @@ A `.claude/settings.json` containing `"allow": ["Bash(*)"]` grants broad shell a
 }
 ```
 
-Here `severity: 2` means MEDIUM (`severity_label` is *unreleased*). The finding is not a claim that the project is malware. It identifies a permission decision to review: does the tool need unrestricted shell access, or can the approval be narrowed?
+Here `severity: 2` means MEDIUM. The finding is not a claim that the project is malware. It identifies a permission decision to review: does the tool need unrestricted shell access, or can the approval be narrowed?
+
+*Coming in the next release.* JSON findings also carry `severity_label`, shown above next to the numeric `severity`.
 
 These commands give more detail:
 

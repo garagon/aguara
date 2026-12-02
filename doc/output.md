@@ -2,11 +2,11 @@
 
 This guide covers the report formats (terminal, JSON, SARIF and Markdown), the JSON contract and schemas, what a report says about coverage and incomplete runs, and the Go library. Read it when another tool, a pipeline or an agent consumes Aguara's results. Back to the [README](../README.md); related guides: [CI and automation](ci.md) for exit codes and gates, and [Scanning content](scanning.md). [AGENTS.md](../AGENTS.md) summarizes the same contracts for contributors and AI agents.
 
-This guide describes the `main` branch, which is ahead of the latest release, v0.29.0. Passages marked *unreleased* are not in v0.29.0, and the changelog lists more changes under [Unreleased](../CHANGELOG.md#unreleased); `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ## Formats
 
-`scan` offers terminal, JSON, SARIF, and Markdown output. `audit` offers a combined terminal or JSON report, and `check` offers terminal or JSON; *unreleased:* both also write SARIF and Markdown. Use SARIF for GitHub Code Scanning; other SAST services may require a different schema.
+`scan` offers terminal, JSON, SARIF, and Markdown output. `audit` offers a combined terminal or JSON report, and `check` offers terminal or JSON. Use SARIF for GitHub Code Scanning; other SAST services may require a different schema.
 
 ```bash
 aguara audit . --format json -o aguara.json
@@ -14,35 +14,49 @@ aguara scan . --format sarif -o aguara.sarif
 aguara scan . --format markdown
 ```
 
-*Unreleased:* a `--format` value a command cannot render is rejected with exit code 2 instead of falling back to the terminal report, and `-o` writes the selected format, terminal included, to the file without color. Flags such as `--severity`, `--rules`, `--disable-rule` and `--workers` are accepted only by the commands they affect; `aguara <command> --help` lists them.
+*Coming in the next release.* `check` and `audit` also write SARIF and Markdown. A `--format` value a command cannot render is rejected with exit code 2 instead of falling back to the terminal report, and `-o` writes the selected format, terminal included, to the file without color. Flags such as `--severity`, `--rules`, `--disable-rule` and `--workers` are accepted only by the commands they affect; `aguara <command> --help` lists them.
 
 ## JSON reports
 
-*Unreleased:* JSON reports from `scan`, `check` and `audit` start with `schema_version` (`1.0`), `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does); `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
+JSON findings carry a numeric `severity`: 0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL. `audit` has its own aggregate report, with the `check` and `scan` results, the `verdict`, and the `triage`, `agent_handoff` and `action_plan` guidance described in [Getting started](getting-started.md#read-the-report). Do not assume it has the same schema as a scan result.
+
+### Versioned reports
+
+*Coming in the next release.*
+
+JSON reports from `scan`, `check` and `audit` start with `schema_version` (`1.0`), `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does); `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
 
 Additive changes (a new field, or a new value in a list the schema marks as open, such as a finding `kind`) bump the minor version. Removing, renaming or retyping a field, or a new value in a closed list, bumps the major version. Each schema names its own closed lists: `severity_label`, `baseline_state`, `decision_impact`, `verdict_label`, `verdict.status`, `coverage.scope`, the `errors` stages and reasons, the `skipped` kinds and `resolves`, `unsupported_evidence.reason`, package finding `severity`, `intel.mode`, the triage `decision` and reason `severity`, `agent_handoff.status`, `action_plan.trust_state` and `tool.name`. Accept any `1.x` report and ignore fields you do not know.
 
-Findings keep the numeric `severity` (0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL) and add `severity_label`, a `fingerprint` (the baseline and SARIF value, absent for findings whose matched text is redacted) and, when a baseline is applied, `baseline_state` (`new`, `baselined` or `non_baselineable`). Scan results add `verdict_label`. Confidence is rounded to 4 decimal places and scores to 2. Package findings add `kind`, `ecosystem`, `package` and `version`, and every finding that matched an advisory lists it in `advisory_ids`.
+Findings keep the numeric `severity` and add `severity_label`, a `fingerprint` (the baseline and SARIF value, absent for findings whose matched text is redacted) and, when a baseline is applied, `baseline_state` (`new`, `baselined` or `non_baselineable`). Scan results add `verdict_label`. Confidence is rounded to 4 decimal places and scores to 2. Package findings add `kind`, `ecosystem`, `package` and `version`, and every finding that matched an advisory lists it in `advisory_ids`.
 
 JSON and terminal reports keep the paths they have always printed: `environment`, `target`, `path`, `requirements_file` and `errors[].path` hold paths as given or discovered, absolute when the invocation was.
 
 JSON Schema files for the scan, check, audit and discover reports are in [schema/](../schema/); the test suite validates real command output against them, complete and incomplete, and fails on any field they do not describe.
 
-`audit` has its own aggregate report, with the `check` and `scan` results, the `verdict`, and the `triage`, `agent_handoff` and `action_plan` guidance described in [Getting started](getting-started.md#read-the-report). Do not assume it has the same schema as a scan result.
-
 ### Findings on the same line
 
-Findings reported on the same file and line are still merged into the most severe one. *Unreleased:* the surviving finding lists the others in `also_matched` (rule ID, severity and category, never their matched text), the terminal and Markdown reports show `+N more on this line`, and `suppressed` counts the findings removed by deduplication, the minimum severity, disabled rules, tool exemptions and inline directives, and the files excluded by ignore patterns.
+Findings reported on the same file and line are merged into the most severe one.
+
+*Coming in the next release.* The surviving finding lists the others in `also_matched` (rule ID, severity and category, never their matched text), the terminal and Markdown reports show `+N more on this line`, and `suppressed` counts the findings removed by deduplication, the minimum severity, disabled rules, tool exemptions and inline directives, and the files excluded by ignore patterns.
 
 ## What a report covers
 
-*Unreleased:* JSON reports from `scan`, `check` and `audit` include a `coverage` block stating what was evaluated: files scanned, package evidence read per ecosystem and source (with an `unpinned` count where entries have no exact version), `unsupported_evidence`, dependency files that were found but that Aguara did not evaluate (for example `deno.lock`, `gems.locked`, `Podfile.lock`, a `dev-requirements.txt` that no discovered requirements file includes, or a `package.json` without a lockfile), each with a `reason`, and `unresolved_includes`, requirements includes that were not read. Only the exact pins of unsupported files were checked (`exact_pins_checked`). Read the coverage before treating an empty result as clean. [Checking packages](packages.md#files-that-are-not-evaluated) explains each `reason`.
+*Coming in the next release.*
 
-*Unreleased:* `scan` and `audit` also list the entries they did not read, such as symbolic links and named pipes, under `skipped` and `coverage.skipped`; see [Entries a scan does not read](scanning.md#entries-a-scan-does-not-read).
+JSON reports from `scan`, `check` and `audit` include a `coverage` block stating what was evaluated: files scanned, package evidence read per ecosystem and source (with an `unpinned` count where entries have no exact version), `unsupported_evidence`, dependency files that were found but that Aguara did not evaluate (for example `deno.lock`, `gems.locked`, `Podfile.lock`, a `dev-requirements.txt` that no discovered requirements file includes, or a `package.json` without a lockfile), each with a `reason`, and `unresolved_includes`, requirements includes that were not read. Only the exact pins of unsupported files were checked (`exact_pins_checked`). Read the coverage before treating an empty result as clean. [Checking packages](packages.md#files-that-are-not-evaluated) explains each `reason`.
+
+`scan` and `audit` also list the entries they did not read, such as symbolic links and named pipes, under `skipped` and `coverage.skipped`; see [Entries a scan does not read](scanning.md#entries-a-scan-does-not-read).
 
 ## Incomplete results
 
-A scan that cannot evaluate everything is incomplete and exits with code 2, whatever `--fail-on` says: a file that cannot be read or exceeds the size limit, an analyzer that fails or exceeds its budget on a file, or an interrupted run. *Unreleased:* the report is still written, in every format and to `-o`:
+A scan that cannot evaluate everything is incomplete and exits with code 2, whatever `--fail-on` says: a file that cannot be read or exceeds the size limit, an analyzer that fails or exceeds its budget on a file, or an interrupted run. A package check that cannot read a dependency file also exits 2. In v0.29.0 the command prints an error naming what failed and writes no report, even with `-o`.
+
+### Reports of incomplete runs
+
+*Coming in the next release.*
+
+The report is still written, in every format and to `-o`:
 
 - the findings from everything that was evaluated are kept;
 - the terminal and Markdown reports open with a "SCAN INCOMPLETE" notice;
@@ -55,7 +69,9 @@ The verdict of an incomplete result is never `clean`. No baseline is written and
 
 ## SARIF for code scanning
 
-*Unreleased:* SARIF is shaped for code scanning:
+*Coming in the next release.*
+
+SARIF is shaped for code scanning:
 
 - Every rule carries `security-severity` (CRITICAL 9.5, HIGH 8.0, MEDIUM 5.5, LOW 2.0, INFO 0.0), inside the bands GitHub documents for its [SARIF support](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning): over 9.0 critical, 7.0 to 8.9 high, 4.0 to 6.9 medium, 0.1 to 3.9 low. Result levels are unchanged (CRITICAL `error`, HIGH `warning`, MEDIUM and LOW `note`, INFO `none`); the score is what separates MEDIUM from LOW. Rules also carry the `security` tag, `fullDescription`, `help` text (the description followed by the remediation) and Markdown, a `helpUri` to the rule's own row in [RULES.md](../RULES.md) for built-in rules, and, for rules with an unambiguous CWE mapping, tags such as `external/cwe/cwe-079` (zero-padded like CodeQL's) and a CWE taxonomy.
 - When the target is inside a git work tree, artifact URIs are relative to the work tree root (`uriBaseId` `%SRCROOT%`), so `scan ./skills` maps to repository files; otherwise they stay relative to the target. URIs are percent-encoded path segments (a space is `%20`) and are never absolute. Run properties, result messages, notifications and the exit description carry no local absolute paths either: paths under the repository are made relative, a file outside it (such as a client configuration found by `scan --auto`) is named from the home directory (`~/.claude.json`) and has no location, and other paths are left out. A column is reported only where the analyzer knows one.
@@ -65,7 +81,7 @@ The verdict of an incomplete result is never `clean`. No baseline is written and
 
 ## Markdown
 
-*Unreleased:* Markdown reports, which are posted as job summaries and pull request comments, name paths relative to the target or the working directory and the home directory as `~`; the header names an absolute target by its path relative to the working directory, or by its last element.
+*Coming in the next release.* Markdown reports, which are posted as job summaries and pull request comments, name paths relative to the target or the working directory and the home directory as `~`; the header names an absolute target by its path relative to the working directory, or by its last element.
 
 ## Go library
 

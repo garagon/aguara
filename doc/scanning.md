@@ -2,7 +2,7 @@
 
 This guide covers `aguara scan` and the content half of `aguara audit`: what a scan looks at, how content is analyzed, how to scan several paths or piped content, which entries a scan does not read, and when a project's own policy files are applied. Read it when you scan skills, agent configuration or code, or when you need to know what a scan left out. Back to the [README](../README.md); related guides: [Configuration](configuration.md), [CI and automation](ci.md), [Reports and integrations](output.md) and [MCP discovery](mcp.md).
 
-This guide describes the `main` branch, which is ahead of the latest release, v0.29.0. Passages marked *unreleased* are not in v0.29.0, and the changelog lists more changes under [Unreleased](../CHANGELOG.md#unreleased); `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ## What a scan looks at
 
@@ -16,7 +16,9 @@ This guide describes the `main` branch, which is ahead of the latest release, v0
 | Package-manager policy | Explicit npm and pnpm settings that relax install-time protections | `aguara scan .` |
 | Project code and CI | Suspicious install hooks, credential access, execution chains, and GitHub Actions trust risks | `aguara scan .` |
 
-The first two rows are package checks, covered in [Checking packages](packages.md). `scan --auto` reads the MCP client configurations on the machine; see [MCP discovery](mcp.md). [RULES.md](../RULES.md) lists every detection, and the agent instruction files (such as `AGENTS.md`, `CLAUDE.md` and Cursor rules) that are scanned with the Markdown rules whatever their extension.
+The first two rows are package checks, covered in [Checking packages](packages.md). `scan --auto` reads the MCP client configurations on the machine; see [MCP discovery](mcp.md). [RULES.md](../RULES.md) lists every detection.
+
+*Coming in the next release.* Agent instruction files such as Cursor rules (`.cursor/rules/*.mdc`) are scanned with the Markdown rules whatever their extension; [RULES.md](../RULES.md#reading-the-tables) lists the locations.
 
 ## How content is analyzed
 
@@ -30,21 +32,25 @@ Package-intelligence checking is a separate path used by `check` and combined wi
 
 ## Scanning several paths
 
+*Coming in the next release.*
+
 ```bash
 aguara scan SKILL.md scripts/ .mcp.json
 ```
 
-*Unreleased:* `scan` accepts several files and directories and writes one report. The scan is rooted at the current directory, or at `--root DIR`, which also works with a single path: policy files are read from the root, ignore patterns apply to every path including files named on the command line, and findings report paths relative to the root, so baselines written by `aguara scan .` match. Every path must be inside the root.
+`scan` accepts several files and directories and writes one report. The scan is rooted at the current directory, or at `--root DIR`, which also works with a single path: policy files are read from the root, ignore patterns apply to every path including files named on the command line, and findings report paths relative to the root, so baselines written by `aguara scan .` match. Every path must be inside the root.
 
 As in a directory walk, symbolic links named on the command line are not followed and paths inside `.git/`, `node_modules/` or `.aguara/` are not scanned; a notice names them, and they are listed under `skipped` with the paths an ignore pattern excludes. A named path that does not exist, is a named pipe or device, or is over the size limit makes the scan incomplete (exit code 2) while the other paths are still scanned and reported. After `--`, every argument is a path, including one named `-`. Cross-file checks group the scanned files by directory and see only the files of this scan. `--changed` takes a single path. A single path without `--root` behaves as before: a file is reported by its name and policy is read from its directory.
 
 ## Scanning piped content
 
+*Coming in the next release.*
+
 ```bash
 cat tool-description.md | aguara scan - --stdin-filename SKILL.md --fail-on high
 ```
 
-*Unreleased:* `scan -` reads the content to scan from standard input, up to `--max-file-size` (50 MB by default), and supports every scan format and the usual exit codes. The name given with `--stdin-filename` decides how the content is analyzed, as a file with that name would be: `SKILL.md` for a skill, `mcp.json` for an MCP configuration, `.github/workflows/ci.yml` for a workflow. The default is `skill.md`, the same as the Go API's `ScanContent`.
+`scan -` reads the content to scan from standard input, up to `--max-file-size` (50 MB by default), and supports every scan format and the usual exit codes. The name given with `--stdin-filename` decides how the content is analyzed, as a file with that name would be: `SKILL.md` for a skill, `mcp.json` for an MCP configuration, `.github/workflows/ci.yml` for a workflow. The default is `skill.md`, the same as the Go API's `ScanContent`.
 
 Piped content is untrusted input: no `.aguara.yml` or `.aguaraignore` is read for it, inline `aguara-ignore` directives in it are not honored, and `--project-policy trust` is rejected. Empty input is a scan of nothing, which `--fail-on-empty` turns into exit code 2. When standard input is a terminal, `scan -` exits with code 2 and a usage hint instead of waiting for input. Piped content that one analyzer cannot evaluate within its budget is reported like any incomplete scan: the other analyzers' findings are written and the command exits 2. `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` are read the same way as `-`; earlier versions scanned them as a file named `stdin` with no extension, so only rules that apply to every file ran and Markdown rules such as prompt injection did not.
 
@@ -63,7 +69,9 @@ printf '%s' "$event" | jq -r '.tool_input.content // .tool_input.description // 
 
 ## Entries a scan does not read
 
-*Unreleased:* `scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan.
+*Coming in the next release.*
+
+`scan` and `audit` list under `skipped` and `coverage.skipped` the entries they did not read because they are not regular files: symbolic links (never followed inside a directory), named pipes, sockets and devices. A scan of several paths also lists the paths it was given that a scan of the root would not read (`in_skipped_dir` for a path inside `.git/`, `node_modules/` or `.aguara/`, `ignored` for a path an ignore pattern excludes), and a run that applies project policy lists the report or baseline it writes when it finds it in the target (`output_file`; see [Report files in the target](#report-files-in-the-target)). Such entries hold no file content to evaluate and never block the scan.
 
 A skipped link carries `resolves`: `inside` (content the scan reads anyway), `excluded` (a part of the target the scan does not read: a file with a binary extension, anything under `.git`, `node_modules` or `.aguara`, a path an ignore pattern excludes, a file over the size limit or one that is not a regular file), `outside` the target, or `dangling`.
 
@@ -78,10 +86,12 @@ A skipped link carries `resolves`: `inside` (content the scan reads anyway), `ex
 A scanned project can carry its own policy: `.aguara.yml`, `.aguaraignore` and inline `aguara-ignore` directives can exclude files and suppress findings. A review should not let the project under review decide what it sees, so whether that policy applies depends on the command:
 
 - **`audit`, `scan --ci` and the public scanning API** ignore exclusions and suppressions owned by the scanned project by default, from v0.28.0. In the Go API, `WithTrustedTargetPolicy()` opts in when the caller owns that policy.
-- **A local `scan`** still applies them. Use `--project-policy ignore` for unfamiliar projects. *Unreleased:* when applying the policy changed the result, for example an exclusion that hides a file or finding, a notice on stderr names the files and settings applied.
-- **`scan` in a detected CI environment without `--ci`** (*unreleased*) ignores that policy too. A CI environment is detected when `CI` is set to a value other than `false` or `0`, or when `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `BUILDKITE`, `JENKINS_URL`, `TEAMCITY_VERSION` or `TRAVIS` is set. The one exception is a `fail_on` in `.aguara.yml`: it still applies when `--fail-on` is not passed, since a failure threshold can only add a gate. A notice on stderr names the CI variable, the policy that was skipped and any `fail_on` that was applied. In v0.29.0, a `scan` in CI without `--ci` applies project policy.
-- **Content piped to `scan -`** never applies project policy, and `--project-policy trust` is rejected there.
+- **A local `scan`** still applies them. Use `--project-policy ignore` for unfamiliar projects.
+- *Coming in the next release.* **`scan` in a detected CI environment without `--ci`** ignores that policy too. A CI environment is detected when `CI` is set to a value other than `false` or `0`, or when `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `BUILDKITE`, `JENKINS_URL`, `TEAMCITY_VERSION` or `TRAVIS` is set. The one exception is a `fail_on` in `.aguara.yml`: it still applies when `--fail-on` is not passed, since a failure threshold can only add a gate. A notice on stderr names the CI variable, the policy that was skipped and any `fail_on` that was applied. In v0.29.0, a `scan` in CI without `--ci` applies project policy.
+- *Coming in the next release.* **Content piped to `scan -`** never applies project policy, and `--project-policy trust` is rejected there.
 - **Commit hooks** apply the committer's own policy; see [Commit hooks](ci.md#commit-hooks).
+
+*Coming in the next release.* When a local scan's project policy changes the result, for example an exclusion that hides a file or finding, a notice on stderr names the files and settings applied.
 
 Pass `--project-policy trust` only when the policy files are owned by the pipeline, not by the change being checked, and `--project-policy ignore` to skip `fail_on` too. Older releases may trust repository-owned policy; the `--project-policy` boundary is available from v0.28.0. See the [upgrade notes](../CHANGELOG.md#0280---2026-09-10) before changing an existing integration.
 
@@ -89,4 +99,4 @@ Caller-supplied exclusions, overrides and custom rules also affect coverage. Rev
 
 ### Report files in the target
 
-*Unreleased:* a run that applies project policy (a local `scan`, or any command given `--project-policy trust`, `audit` included) does not read the report or baseline that the same invocation writes (`-o`, `--write-baseline`), and a notice on stderr names the skipped file; other report files in the target are scanned as usual. This follows the trust boundary: a local run already lets the project's own `.aguaraignore` exclude files, so a project that ships a file under the name you write to is no more trusted than it already was. A run that does not apply project policy (`--ci`, `audit` without `--project-policy trust`, the GitHub Action, `--project-policy ignore`, or `scan` in a detected CI environment) treats a file already at that path as part of the checkout under review and scans it. Write reports outside the target in those runs; [CI and automation](ci.md#github-action) shows how for the GitHub Action.
+*Coming in the next release.* A run that applies project policy (a local `scan`, or any command given `--project-policy trust`, `audit` included) does not read the report or baseline that the same invocation writes (`-o`, `--write-baseline`), and a notice on stderr names the skipped file; other report files in the target are scanned as usual. This follows the trust boundary: a local run already lets the project's own `.aguaraignore` exclude files, so a project that ships a file under the name you write to is no more trusted than it already was. A run that does not apply project policy (`--ci`, `audit` without `--project-policy trust`, the GitHub Action, `--project-policy ignore`, or `scan` in a detected CI environment) treats a file already at that path as part of the checkout under review and scans it. Write reports outside the target in those runs; [CI and automation](ci.md#github-action) shows how for the GitHub Action.

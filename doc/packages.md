@@ -2,7 +2,7 @@
 
 This guide covers `aguara check` and the package half of `aguara audit`: which dependency files are read, how versions are matched against malicious-package advisories, what is reported when a file cannot be checked, and how the threat intelligence is kept current. Read it when you need to know exactly what a package check covered. Back to the [README](../README.md); related guides: [Getting started](getting-started.md), [Reports and integrations](output.md) and [Limitations](limitations.md).
 
-This guide describes the `main` branch, which is ahead of the latest release, v0.29.0. Passages marked *unreleased* are not in v0.29.0, and the changelog lists more changes under [Unreleased](../CHANGELOG.md#unreleased); `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ```bash
 aguara check .                    # dependencies only
@@ -27,13 +27,13 @@ Lockfiles let Aguara check resolved dependencies without installing them. Covera
 | Java | `pom.xml`, Gradle lockfiles |
 | .NET | `packages.lock.json`, supported project files |
 
-Python dependency files are *unreleased*: v0.29.0 reads installed environments only (see [Python dependency files](#python-dependency-files)).
+*Coming in the next release.* `check` and `audit` read the Python dependency files in the PyPI row; v0.29.0 reads installed Python environments only (see [Python dependency files](#python-dependency-files)).
 
 ### What is read for a directory
 
-*Unreleased:* for a directory, `check` and `audit` read the same evidence: the dependency files under it and the packages installed in its virtual environment (the directory itself, `.venv`, `venv`, or `VIRTUAL_ENV` when that points inside the directory). With no path argument, both also read the active `VIRTUAL_ENV` wherever it is (v0.29.0 `check` already did); an explicit path never reads an unrelated environment. An environment inside the directory is read only when it has a `pyvenv.cfg` file; conda environments and a `.venv` without `pyvenv.cfg` are not read.
+*Coming in the next release.* For a directory, `check` and `audit` read the same evidence: the dependency files under it and the packages installed in its virtual environment (the directory itself, `.venv`, `venv`, or `VIRTUAL_ENV` when that points inside the directory). With no path argument, both also read the active `VIRTUAL_ENV` wherever it is (v0.29.0 `check` already did); an explicit path never reads an unrelated environment. An environment inside the directory is read only when it has a `pyvenv.cfg` file; conda environments and a `.venv` without `pyvenv.cfg` are not read.
 
-*Unreleased:* below the checked directory, `.venv`, `site-packages`, `dist-packages` and `__pypackages__` directories are not searched for dependency files, for any ecosystem; every other directory is, including a virtual environment with another name. A project's virtual environment contributes installed package versions only. `.pth` inspection, persistence artifacts, credential files and caches remain part of the installed-environment check: `aguara check <site-packages>`, `--ecosystem python`, or `aguara check` with no path when the directory has no non-Python dependency files.
+*Coming in the next release.* Below the checked directory, `.venv`, `site-packages`, `dist-packages` and `__pypackages__` directories are not searched for dependency files, for any ecosystem; every other directory is, including a virtual environment with another name. A project's virtual environment contributes installed package versions only. `.pth` inspection, persistence artifacts, credential files and caches remain part of the installed-environment check: `aguara check <site-packages>`, `--ecosystem python`, or `aguara check` with no path when the directory has no non-Python dependency files.
 
 ### npm aliases and Bun
 
@@ -41,7 +41,9 @@ Unambiguous `npm:` aliases resolve to the real package in package-lock, pnpm, Ya
 
 ## Files that are not evaluated
 
-This section and its subsections are *unreleased*: v0.29.0 does not list these files, has no `coverage` block, and does not match pins in them.
+*Coming in the next release.*
+
+v0.29.0 does not list these files, has no `coverage` block, and does not match pins in them.
 
 Dependency files outside the table above are not parsed, for example `npm-shrinkwrap.json`, `deno.lock`, `gems.locked`, `packages.config` and `paket.lock`, and pip requirements files under names that are not discovered (see [Which pip files are discovered](#which-pip-files-are-discovered)). `check` and `audit` list the ones they find under `coverage.unsupported_evidence`, together with lockfiles of ecosystems Aguara has no package intelligence for (`pubspec.lock`, `Podfile.lock`, `Package.resolved`, `mix.lock`), which the reports describe as such. When any are found, `audit` triage returns `review` and its action plan does not allow installing dependencies, even if other lockfiles were checked. Each entry's `reason` says why it was not evaluated: `format_not_parsed`, `no_package_intelligence`, `requirements_name_not_read` or `manifest_without_lockfile`.
 
@@ -90,7 +92,7 @@ Ranges and everything else in those files are not checked.
 
 Matching supports exact versions and advisories affecting every version of a package. Bounded version ranges are supported for npm semver, not arbitrary ranges in every ecosystem. This is malicious-package detection, not complete CVE coverage.
 
-Versions are compared the way each ecosystem's tooling compares them, so the spelling in a lockfile and in an advisory need not be identical:
+*Coming in the next release.* Versions are compared the way each ecosystem's tooling compares them, so the spelling in a lockfile and in an advisory need not be identical:
 
 - **Go.** Module versions match with or without the leading `v` that `go.sum` and `go.mod` write (OSV Go records omit it) and with or without `+incompatible`; pseudo-versions, pre-releases and every other component must be equal. A `go.sum` version that has only a `/go.mod` hash, and that the `go.mod` beside it does not require, was read during version selection and never downloaded or built: it is matched only against advisories covering every version of the module. A version `go.mod` requires is matched in full even when `go.sum` lacks it. `replace` directives do not change what is matched; a finding for a replaced module says what the build uses instead. Nor do `exclude` directives: a compromised version that `go.mod` both requires and excludes is still reported, and the finding says that the go command ignores that requirement.
 - **Packagist.** Versions are compared after Composer's normalization (`v1.2.3` equals `1.2.3` and `1.2.3.0`).
@@ -100,7 +102,9 @@ Versions are compared the way each ecosystem's tooling compares them, so the spe
 
 ## Python dependency files
 
-Python dependency files are read in development builds after v0.29.0 (*unreleased*); v0.29.0 reads installed environments only. Aguara does not run uv, Poetry, Pipenv, PDM or pip to read them.
+*Coming in the next release.*
+
+v0.29.0 reads installed Python environments only. Aguara does not run uv, Poetry, Pipenv, PDM or pip to read Python dependency files.
 
 Only packages resolved from a package index are matched: Git, local path, direct URL, editable and workspace entries have no PyPI identity and are skipped. The exception is a direct URL to a wheel or source distribution on `files.pythonhosted.org`, PyPI's file host, in a requirements file, `uv.lock` or `poetry.lock`: its file name names the release (read with the PyPA file name conventions), and it is matched when the name agrees with the declared one. In a requirements file the reference may be bare, or follow `name @` with or without spaces (`name@url`, `name[extra]@url`).
 
@@ -130,9 +134,11 @@ Only files named `requirements*.txt` and `constraints*.txt` are discovered. pip 
 
 ## Input limits
 
-Lockfiles and the other dependency files read for versions (the files in the [table above](#files-read), including `go.mod`, `pom.xml`, .NET project files and requirements files) must be regular files no larger than 50 MiB. A symbolic link in their place, including a dangling one, or a special file such as a named pipe, returns an error rather than being followed or silently skipped. Manifests read only to decide whether they need a lockfile (*unreleased*) are listed as not evaluated instead (see [How manifests are read](#how-manifests-are-read)).
+Lockfiles and the other dependency files read for versions (the files in the [table above](#files-read), including `go.mod`, `pom.xml` and .NET project files) must be regular files no larger than 50 MiB. A symbolic link in their place, including a dangling one, or a special file such as a named pipe, returns an error rather than being followed or silently skipped.
 
-A dependency file is also an error (*unreleased*) when it yields more than 100,000 package entries, when a JSON or YAML lockfile has more than 2,000,000 structural values (counted before decoding) or one object, array, mapping or sequence with more than 100,000 members (a package-lock.json with more than 100,000 install paths is rejected even when they hold fewer unique packages), when a TOML expression has more than 200,000, or when an XML file has more than 2,000,000 tokens or nests elements more than 256 levels deep. The same limits apply to the dependency manifests read without a lockfile (`package.json` and `composer.json` as JSON, `pyproject.toml`, `Cargo.toml` and `Pipfile` as TOML, `Directory.Packages.props` as XML), and a conda `environment.yml` is limited to 200,000 YAML values. A manifest over a limit makes the check incomplete instead of an error (see [Incomplete results](output.md#incomplete-results)), while a `Directory.Packages.props` over one is an error like the project files. Real lockfiles are far below these limits.
+*Coming in the next release.* Manifests read only to decide whether they need a lockfile are listed as not evaluated instead (see [How manifests are read](#how-manifests-are-read)).
+
+*Coming in the next release.* A dependency file is also an error when it yields more than 100,000 package entries, when a JSON or YAML lockfile has more than 2,000,000 structural values (counted before decoding) or one object, array, mapping or sequence with more than 100,000 members (a package-lock.json with more than 100,000 install paths is rejected even when they hold fewer unique packages), when a TOML expression has more than 200,000, or when an XML file has more than 2,000,000 tokens or nests elements more than 256 levels deep. The same limits apply to the dependency manifests read without a lockfile (`package.json` and `composer.json` as JSON, `pyproject.toml`, `Cargo.toml` and `Pipfile` as TOML, `Directory.Packages.props` as XML), and a conda `environment.yml` is limited to 200,000 YAML values. A manifest over a limit makes the check incomplete instead of an error (see [Incomplete results](output.md#incomplete-results)), while a `Directory.Packages.props` over one is an error like the project files. Real lockfiles are far below these limits.
 
 Legacy `package-lock.json` dependency trees have a 128-level nesting limit and a 50 MiB cumulative subtree-decoding budget, in addition to the file-size limit. Exceeding either returns an error, not a partial successful package check.
 
@@ -162,4 +168,4 @@ The explicit `--insecure-intel` escape hatch skips signature verification only w
 
 ### Network use
 
-Release notices are separate from analysis: `aguara version` can check for a newer release; `scan` does not. Set `AGUARA_NO_UPDATE_CHECK=1` to disable release notices. For network-isolated use, set that variable and avoid `update` and `--fresh`; no online lookup is needed to analyze the content.
+Release notices are separate from analysis: `aguara version` can check for a newer release; `scan` does not. That check is the only request Aguara makes without being asked for a refresh: a call to the GitHub Releases API with a one-second timeout, made only by `aguara version` and skipped with `--no-update-check`, in a detected CI environment and in development builds. Set `AGUARA_NO_UPDATE_CHECK=1` to disable release notices. For network-isolated use, set that variable and avoid `update` and `--fresh`; no online lookup is needed to analyze the content.

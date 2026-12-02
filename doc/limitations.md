@@ -12,10 +12,10 @@ This page lists what an Aguara result does and does not tell you. Read it before
 ## Where each guide states its limits
 
 - Package checks find known malicious releases, not CVEs, and match exact versions, every-version advisories and npm ranges only; the snapshot is not a complete inventory of malicious packages. See [How versions are matched](packages.md#how-versions-are-matched) and [Threat intelligence](packages.md#threat-intelligence).
-- Dependency files Aguara does not parse, and manifests without a lockfile, are listed as not evaluated rather than checked. See [Files that are not evaluated](packages.md#files-that-are-not-evaluated).
+- Dependency files Aguara does not parse are not checked. See [Files that are not evaluated](packages.md#files-that-are-not-evaluated).
 - Behavior checks are bounded code analysis and heuristics, not whole-program dataflow, and a missing npm or pnpm setting does not prove the effective configuration is secure. See [How content is analyzed](scanning.md#how-content-is-analyzed).
-- Entries that are not regular files, such as symbolic links and named pipes, are listed but not read. See [Entries a scan does not read](scanning.md#entries-a-scan-does-not-read).
+- Symbolic links are not followed, so the content they point to is not scanned. See [Entries a scan does not read](scanning.md#entries-a-scan-does-not-read).
 - A project's own policy files can exclude files and suppress findings in a local scan. See [Project policy and the trust boundary](scanning.md#project-policy-and-the-trust-boundary).
-- An incomplete run exits 2 and its report says what was not evaluated. See [Incomplete results](output.md#incomplete-results).
+- A run that could not evaluate everything exits 2; it is never a pass. See [Incomplete results](output.md#incomplete-results).
 - The Go library analyzes content; interception, authorization, session policy and enforcement remain the caller's responsibility. See [Go library](output.md#go-library).
 - A verified release identifies the publisher and artifact; it does not guarantee detection of every threat. See [Verifying a release](install.md#verifying-a-release).
