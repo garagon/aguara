@@ -9,7 +9,8 @@
 # the tag push left it missing. Start it from that tag, not from main:
 #   gh workflow run docker.yml --ref vX.Y.Z -f tag=vX.Y.Z
 # Run from the tag, the signing identity is this file at refs/tags/vX.Y.Z,
-# the identity README.md and verify-release.sh require. It runs this file
+# the identity that doc/install.md (Verifying a release) and
+# verify-release.sh require. It runs this file
 # as it was at the tag, so it cannot repair a docker.yml that is broken at
 # the tag; that still needs a new patch tag.
 name: Docker

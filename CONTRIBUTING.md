@@ -273,9 +273,11 @@ A missing image does not always need a new tag:
   gh workflow run docker.yml --ref vX.Y.Z -f tag=vX.Y.Z
   ```
 
-  The run refuses to start from any ref other than that tag, refuses any tag that is not the newest `vX.Y.Z` release (its image tags include `latest` and `X.Y`, which would move back to an older release), and refuses when `ghcr.io/garagon/aguara:X.Y.Z` already exists unless you add `-f overwrite=true`. Overwriting points the tags at a newly built digest with a new signature; the old digest and its signature stay in the registry, so anyone who pinned the old digest keeps a verifiable image. Started from the tag, the image is signed as `docker.yml@refs/tags/vX.Y.Z`, the identity the README and `verify-release.sh` check, so verification is unchanged. This path exists only in tags cut after it was added.
+  The run refuses to start from any ref other than that tag, refuses any tag that is not the newest `vX.Y.Z` release (its image tags include `latest` and `X.Y`, which would move back to an older release), and refuses when `ghcr.io/garagon/aguara:X.Y.Z` already exists unless you add `-f overwrite=true`. Overwriting points the tags at a newly built digest with a new signature; the old digest and its signature stay in the registry, so anyone who pinned the old digest keeps a verifiable image. Started from the tag, the image is signed as `docker.yml@refs/tags/vX.Y.Z`, the identity that [Verifying a release](doc/install.md#verifying-a-release) and `verify-release.sh` check, so verification is unchanged and the guide needs no note for a re-published image. This path exists only in tags cut after it was added.
 
 Neither path can repair a `docker.yml` that is broken at the tag, since both run the workflow file as it is at the tag. Fix it on main and cut a patch tag.
+
+The signing identity is the path of the workflow file that signs, at the tag. Renaming `docker.yml`, or moving signing into a reusable workflow, changes it, so the identities in `doc/install.md#verifying-a-release` and `verify-release.sh` would have to change in the same release.
 
 ## Reporting Issues
 
