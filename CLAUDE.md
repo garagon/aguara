@@ -163,7 +163,7 @@ Go's `regexp` does NOT support lookaheads (`(?!...)`) or lookbehinds. Use `exclu
 
 ## Release Process
 
-1. Create branch `release/vX.Y.Z` from main. Commit the version pins (`cmd/aguara/commands/init.go` scaffold, `action.yml` `DEFAULT_REF`, `Makefile` `INSTALL_SH_TEST_VERSION`, README install snippets and version references) and the `CHANGELOG.md` entry for the release.
+1. Create branch `release/vX.Y.Z` from main. Commit the version pins (`cmd/aguara/commands/init.go` scaffold, `action.yml` `DEFAULT_REF`, `Makefile` `INSTALL_SH_TEST_VERSION`, README install snippets and version references, and the pinned examples in `doc/install.md` and `doc/ci.md`) and the `CHANGELOG.md` entry for the release. Also update the prose the pin check cannot see: refresh the README Quick Start output from the new binary; once a release ships the determinism fix and coverage reporting, restore "the same input gives the same findings" (README bold line and first "Why You Can Rely on It" bullet) and "Aguara says what it could not evaluate" (last bullet); update each guide's latest-release header and "In vX.Y.Z" notes and remove the *Coming in the next release.* notes for what ships; set the pre-commit `rev:` in `doc/ci.md` to the new tag.
 2. Run `VERSION=vX.Y.Z .github/scripts/check-version-pins.sh` until it exits 0.
 3. Push the branch, open the release PR, and merge it once CI passes.
 4. Create an annotated tag on the merge commit and push it: `git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit> && git push origin vX.Y.Z`.

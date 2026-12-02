@@ -50,7 +50,7 @@ read the upgrade notes before updating a pipeline.
   `Podfile.lock`, pip requirements files under names discovery does not read,
   such as `dev-requirements.txt`, when no read file includes them, manifests
   without a lockfile, conda environment files, and requirements files with
-  lines the parser skipped; the README's package coverage section names the
+  lines the parser skipped; the package guide (`doc/packages.md`) names the
   rest. Only the exact pins of these files are checked (`exact_pins_checked`),
   except a requirements file with `skipped_lines`, which was read and checked
   in full except for those lines. `check` and `audit` terminal reports print a

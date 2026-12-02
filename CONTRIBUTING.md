@@ -1,6 +1,8 @@
 # Contributing to Aguara
 
-Thanks for your interest in contributing to Aguara! This guide covers the development workflow.
+Thanks for your interest in contributing to Aguara! This guide covers the development workflow. User documentation is in the [README](README.md) and the guides in [doc/](doc/).
+
+Current development focuses on the scanner and its integrations. The previous Aguara Watch observatory is not a supported product surface.
 
 ## Development Setup
 
@@ -23,8 +25,8 @@ Go 1.27 and golangci-lint v2.15.0; use those versions to reproduce its checks.
 
 | Target | Description |
 |--------|-------------|
-| `make build` | Production binary |
-| `make test` | Tests with race detector |
+| `make build` | Production binary, written to `./aguara` |
+| `make test` | Tests with race detector, including the rule self-tests and saved fuzz inputs |
 | `make lint` | golangci-lint |
 | `make fmt` | gofmt |
 | `make vet` | go vet |
@@ -80,7 +82,7 @@ internal/
 .pre-commit-hooks.yaml Hooks for the pre-commit framework (aguara, aguara-system)
 ```
 
-Ignore patterns follow the rules in the README's ignore pattern section. A change to the matcher must keep `internal/scanner/ignore_compat_test.go` passing: patterns from the repository's `.aguara.yml`, the `aguara init` scaffolds and the README examples must keep matching the files they matched before.
+Ignore patterns follow the rules in the [ignore patterns](doc/configuration.md#ignore-patterns) section of the configuration guide. A change to the matcher must keep `internal/scanner/ignore_compat_test.go` passing: patterns from the repository's `.aguara.yml`, the `aguara init` scaffolds and the documented examples must keep matching the files they matched before.
 
 ## Adding Rules
 
@@ -166,7 +168,7 @@ go test -race -count=1 -v ./internal/engine/pattern/...
 
 Aguara is a scanner whose own source intentionally contains attack patterns: rule YAML `examples.true_positive` blocks (used by the rule self-test suite), attack payloads used as fixtures in Go tests, parser fixtures under `internal/*/testdata/`, and documentation that cites example attacks when explaining detections. Without exclusions, `aguara scan .` on a checkout is dominated by that by-design content, mostly the rule YAMLs and, after `make build`, the `aguara` binary, which embeds every rule.
 
-The repo ships a `.aguara.yml` at the root that excludes the rule definitions, an optional root `testdata/` directory and gitignored local working directories, `CHANGELOG.md`, `RULES.md`, `README.md` and compiled binaries. Do not copy this file into consumer projects; it is specific to scanner development.
+The repo ships a `.aguara.yml` at the root that excludes the rule definitions, an optional root `testdata/` directory and gitignored local working directories, `CHANGELOG.md`, `RULES.md`, `README.md`, the guides under `doc/` and compiled binaries. Do not copy this file into consumer projects; it is specific to scanner development.
 
 After `make build`, a self-scan of a clean checkout still reports findings:
 
@@ -183,7 +185,7 @@ These are expected. They come from:
 - Committed parser fixtures under `internal/packagecheck/testdata/`.
 - A few lines in contributor docs, `action.yml` and `.github/workflows/` that quote a rule example, mention a privilege capability, show an install command or request an OIDC token for signing.
 
-Investigate findings in files outside those groups, and findings that a change adds without introducing matching content. Saving a JSON report (`--format json -o <file>`) before and after a change makes new findings easy to spot.
+Scanning the checkout is not a substitute for running the tests, and findings in these fixtures are not evidence that the scanner itself is compromised. Investigate findings in files outside those groups, and findings that a change adds without introducing matching content. Saving a JSON report (`--format json -o <file>`) before and after a change makes new findings easy to spot.
 
 To scan the excluded paths deliberately (e.g. when validating that rule YAMLs still self-test after a pattern change), point the scanner at the specific path. The config is read only from the scan root, so the repo-root exclusions do not apply to that target:
 
@@ -215,7 +217,14 @@ CI currently does not gate on self-scan output; rule coverage is asserted by the
 
 ## Release Process
 
-**Before** tagging, run the pin-check script against the new version. Several files hardcode the current release tag (the scaffolded `aguara init` workflow, the action's `DEFAULT_REF`, the install.sh acceptance target, and the README install snippets). Bumping ONLY the git tag while leaving any of these on the old version ships a release whose first-touch UX still points at the prior version; PR #92 was that exact regression.
+**Before** tagging, run the pin-check script against the new version. Several files hardcode the current release tag (the scaffolded `aguara init` workflow, the action's `DEFAULT_REF`, the install.sh acceptance target, the README's install script, container and `go install` pins, and the install, container, Action and verification examples in `doc/`). Bumping ONLY the git tag while leaving any of these on the old version ships a release whose first-touch UX still points at the prior version; PR #92 was that exact regression.
+
+The script cannot check prose. In the same release branch, also update the documentation the release changes:
+
+- Refresh the README Quick Start output from the new release binary.
+- When the release ships the determinism fix and the coverage reporting listed under `[Unreleased]`, restore the README wording they make true: "the same input gives the same findings" in the bold line under the introduction and in the first "Why You Can Rely on It" bullet, and "Aguara says what it could not evaluate" in the last one.
+- In `doc/`, update each guide's header that names the latest release and the "In vX.Y.Z" notes, and remove the *Coming in the next release.* notes for what the release ships.
+- Replace the `rev:` placeholder in the pre-commit example in `doc/ci.md` with the new tag.
 
 ```bash
 VERSION=vX.Y.Z .github/scripts/check-version-pins.sh
@@ -246,6 +255,8 @@ The script downloads the release artifacts and the Docker image, then validates:
 If any check fails, the release is incomplete. Fix the cause, retag (`vX.Y.Z+1`), and rerun the script before announcing.
 
 ## Reporting Issues
+
+For a bug or false positive, include the engine version, the command, the expected result, and a minimal non-sensitive example. Do not include credentials or private project content in public reports. Discuss substantial changes before implementation. Detection changes should include positive cases and realistic benign cases, not just additional signatures.
 
 - **Bugs:** Use the [bug report template](https://github.com/garagon/aguara/issues/new?template=bug_report.yml)
 - **Features:** Use the [feature request template](https://github.com/garagon/aguara/issues/new?template=feature_request.yml)

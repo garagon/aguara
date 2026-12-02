@@ -19,6 +19,7 @@ var compatFixture = []string{
 	"internal/rules/builtin/a.yaml", "internal/rules/builtin/sub/b.yaml", "internal/rules/compiler.go",
 	"testdata/malicious/x.md", "sandbox/s.md", "scripts/run.sh", ".github/scripts/check.sh",
 	"DOCS/a.md", "CHANGELOG.md", "docs/CHANGELOG.md", "README.md", "sub/README.md", "RULES.md",
+	"doc/ci.md", "doc/sub/x.md",
 	"vendor/lib/x.go", "src/vendor/y.go", "tools/vendor",
 	".venv/lib/site.py", "__pycache__/m.pyc", "pkg/__pycache__/n.pyc",
 	"dist/app.js", "web/dist/b.js", "distribution.md",
@@ -35,8 +36,9 @@ var compatFixture = []string{
 }
 
 // The patterns of the repository's own .aguara.yml, of the files `aguara
-// init` scaffolded before and after this change, of the README examples
-// and of the action test fixture.
+// init` scaffolded before and after this change, of the examples in
+// doc/configuration.md (earlier in the README) and of the action test
+// fixture.
 var compatPatterns = []struct {
 	source  string
 	pattern string
@@ -49,6 +51,7 @@ var compatPatterns = []struct {
 	{"repo .aguara.yml", "CHANGELOG.md"},
 	{"repo .aguara.yml", "RULES.md"},
 	{"repo .aguara.yml", "README.md"},
+	{"repo .aguara.yml", "doc/**"},
 	{"repo .aguara.yml", "aguara"},
 	{"repo .aguara.yml", "*.test"},
 	{"old init .aguara.yml", "*.log"},
@@ -71,14 +74,14 @@ var compatPatterns = []struct {
 	{"old init .aguaraignore", "temp/"},
 	{"old init .aguaraignore", "coverage/"},
 	{"old init .aguaraignore", "*.cover"},
-	{"README", "dist/"},
-	{"README", "/build/"},
-	{"README", "/build"},
-	{"README", "**/fixtures/"},
-	{"README", "generated/**"},
-	{"README", "docs/*.md"},
-	{"README", "*.min.js"},
-	{"README", "docs/internal"},
+	{"doc/configuration.md", "dist/"},
+	{"doc/configuration.md", "/build/"},
+	{"doc/configuration.md", "/build"},
+	{"doc/configuration.md", "**/fixtures/"},
+	{"doc/configuration.md", "generated/**"},
+	{"doc/configuration.md", "docs/*.md"},
+	{"doc/configuration.md", "*.min.js"},
+	{"doc/configuration.md", "docs/internal"},
 	{"action fixture .aguaraignore", "payload.md"},
 }
 
