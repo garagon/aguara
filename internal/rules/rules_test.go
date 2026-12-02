@@ -334,6 +334,50 @@ func TestRuleSelfTest(t *testing.T) {
 	}
 }
 
+// A rule that extends an older rule's coverage leaves the lines the older
+// rule reports to it, so an existing finding, its fingerprint and any
+// baseline entry do not change. It does so by excluding exactly the older
+// rule's patterns; this test keeps the copies equal.
+func TestExtensionRulesExcludeTheirBaseRulePatterns(t *testing.T) {
+	rawRules, err := rules.LoadFromFS(builtin.FS())
+	require.NoError(t, err)
+	compiled, errs := rules.CompileAll(rawRules)
+	require.Empty(t, errs)
+	byID := make(map[string]*rules.CompiledRule, len(compiled))
+	for _, rule := range compiled {
+		byID[rule.ID] = rule
+	}
+	for extension, base := range map[string]string{
+		"EXFIL_017": "EXFIL_002",
+		"EXFIL_018": "EXFIL_014",
+	} {
+		ext, older := byID[extension], byID[base]
+		require.NotNil(t, ext, extension)
+		require.NotNil(t, older, base)
+		// The copied excludes stand for "the base rule reports this line".
+		// That holds only while the base rule runs on the same files,
+		// reports any single pattern hit on its own line, and suppresses
+		// nothing; otherwise the extension would go silent on lines the
+		// base rule no longer reports.
+		require.Equal(t, ext.Targets, older.Targets, "%s targets differ from %s", base, extension)
+		require.Equal(t, ext.ExcludeTargets, older.ExcludeTargets, "%s exclude targets differ from %s", base, extension)
+		require.Equal(t, rules.MatchAny, older.MatchMode, "%s must stay match_mode: any for %s to mirror it", base, extension)
+		require.Zero(t, older.WithinLines, "%s gained within_lines; %s cannot mirror it", base, extension)
+		require.Empty(t, older.ExcludePatterns, "%s gained excludes; %s must mirror them too", base, extension)
+		require.Len(t, ext.ExcludePatterns, len(older.Patterns), "%s must exclude every %s pattern", extension, base)
+		for i, p := range older.Patterns {
+			ex := ext.ExcludePatterns[i]
+			require.Equal(t, rules.ExcludeScopeLine, ex.Scope, "%s exclude %d", extension, i)
+			require.Equal(t, p.Type, ex.Type, "%s exclude %d", extension, i)
+			if p.Type == rules.PatternRegex {
+				require.Equal(t, p.Regex.String(), ex.Regex.String(), "%s exclude %d differs from %s pattern %d", extension, i, base, i)
+			} else {
+				require.Equal(t, p.Value, ex.Value, "%s exclude %d differs from %s pattern %d", extension, i, base, i)
+			}
+		}
+	}
+}
+
 func TestApplyOverridesDisabled(t *testing.T) {
 	compiled := makeTestRules("R1", "R2", "R3")
 	overrides := map[string]rules.RuleOverride{

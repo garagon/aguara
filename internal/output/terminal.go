@@ -492,8 +492,8 @@ func (f *TerminalFormatter) printFooter(w io.Writer, result *scanner.ScanResult)
 	}
 }
 
-// RulesLabel describes the rules a scan ran: "259 detections (191 pattern
-// rules)" when the catalog size is known, else "191 pattern rules". A
+// RulesLabel describes the rules a scan ran: "N detections (M pattern
+// rules)" when the catalog size is known, else "M pattern rules". A
 // detection is any catalog rule, pattern or analyzer-emitted; pattern rules
 // are the compiled YAML rules that rules_loaded counts.
 func RulesLabel(detections, patternRules int) string {

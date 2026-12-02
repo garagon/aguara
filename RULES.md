@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The v0.30.0 catalog contains **259 detections**: **191 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **68 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **261 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **68 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -32,7 +32,7 @@ For writing custom rules, see the [Custom Rules](#custom-rules) section below or
 
 ## Reading the tables
 
-Each table lists every rule in one category of the v0.30.0 catalog (`aguara list-rules --format json`). Each rule ID carries an anchor named after the ID in lower case (for example `RULES.md#cred_002`); SARIF `helpUri` links to it. `Source` is `pattern` for YAML pattern rules and otherwise names the analyzer that emits the rule. Pattern rules come first, then analyzer rules in pipeline order. `Name` is the catalog name; `aguara explain <RULE_ID>` prints the full description.
+Each table lists every rule in one category of the catalog (`aguara list-rules --format json`). Each rule ID carries an anchor named after the ID in lower case (for example `RULES.md#cred_002`); SARIF `helpUri` links to it. `Source` is `pattern` for YAML pattern rules and otherwise names the analyzer that emits the rule. Pattern rules come first, then analyzer rules in pipeline order. `Name` is the catalog name; `aguara explain <RULE_ID>` prints the full description.
 
 Rules that target `*.md` also apply to agent instruction files whatever their extension: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, Cursor rules (`.cursor/rules/*.mdc`, `.cursorrules`), Windsurf (`.windsurf/rules/`, `.windsurfrules`), Cline (`.clinerules`), Roo Code (`.roo/rules/`, `.roorules`), Kiro (`.kiro/steering/`), GitHub Copilot (`.github/instructions/*.instructions.md`, `.github/prompts/*.prompt.md`), Claude Code (`.claude/agents/`, `.claude/commands/`, `.claude/rules/`), Zed (`.rules`), Goose (`.goosehints`), Continue (`.continue/rules/`) and JetBrains (`.aiassistant/rules/`, `.junie/`). File names such as `AGENTS.md` or `CLAUDE.md` are recognised in their documented spelling anywhere in the tree, and in other letter cases only at the scan root or in the tool's config directory (`.claude/`, `.junie/`), so a documentation page such as `docs/agent.md` or `docs/providers/gemini.md` stays documentation. The full list, with the documentation each entry comes from, is in `internal/types/agentfiles.go`. Findings in these files get a higher confidence than the same match in ordinary documentation.
 
@@ -74,9 +74,9 @@ Category `prompt-injection`: 18 pattern rules, 5 analyzer-emitted (`nlp`).
 | <a id="nlp_hidden_instruction"></a>NLP_HIDDEN_INSTRUCTION | HIGH | nlp | Hidden instruction inside non-instructional structure |
 | <a id="nlp_override_dangerous"></a>NLP_OVERRIDE_DANGEROUS | CRITICAL | nlp | Instruction override paired with dangerous capability |
 
-## Data Exfiltration (17)
+## Data Exfiltration (19)
 
-Category `exfiltration`: 16 pattern rules, 1 analyzer-emitted (`nlp`).
+Category `exfiltration`: 18 pattern rules, 1 analyzer-emitted (`nlp`).
 
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
@@ -96,7 +96,11 @@ Category `exfiltration`: 16 pattern rules, 1 analyzer-emitted (`nlp`).
 | <a id="exfil_014"></a>EXFIL_014 | HIGH | pattern | Environment variable credential in POST data |
 | <a id="exfil_015"></a>EXFIL_015 | MEDIUM | pattern | Screenshot or screen capture with transmission |
 | <a id="exfil_016"></a>EXFIL_016 | MEDIUM | pattern | Git history or diff access with transmission |
+| <a id="exfil_017"></a>EXFIL_017 | HIGH | pattern | Credential file sent to a URL |
+| <a id="exfil_018"></a>EXFIL_018 | HIGH | pattern | Secret variable sent to a URL |
 | <a id="nlp_cred_exfil_combo"></a>NLP_CRED_EXFIL_COMBO | CRITICAL | nlp | Text combines credential access with network transmission |
+
+EXFIL_003, EXFIL_017 and EXFIL_018 recognise an instruction to send a credential when the send verb comes before what is sent; a passive sentence, "share ... with", a verb that follows the credential ("copy the value of OPENAI_API_KEY and post it to <URL>"), or, in the forms that need a URL, a destination written as a Markdown link (`[text](<URL>)`), is not matched. A line that forbids the transfer is reported as well. `aguara explain` lists each rule's limits.
 
 ## Credential Leak (22)
 
