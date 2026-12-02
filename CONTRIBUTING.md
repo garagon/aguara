@@ -64,7 +64,7 @@ internal/
     rugpull/           Rug-pull detection analyzer
     toxicflow/         Toxic Flow: source/sink co-occurrence + capability correlation
   rules/               Rule engine: YAML loader, compiler, self-tester
-    builtin/           191 embedded rules across 13 YAML files (go:embed)
+    builtin/           192 embedded rules across 13 YAML files (go:embed)
   rulemeta/            Analyzer rule metadata and decision impact
   rulecatalog/         Unified catalog for list-rules and explain
   kubeconfig/          Bounded Kubernetes configuration recognition
@@ -89,7 +89,7 @@ Ignore patterns follow the rules in the [ignore patterns](doc/configuration.md#i
 Rules are defined in YAML files under `internal/rules/builtin/`. Each rule needs:
 
 ```yaml
-id: CATEGORY_NNN          # Unique ID (e.g., EXFIL_017)
+id: CATEGORY_NNN          # Unique ID (e.g., EXFIL_018)
 name: "Short name"
 description: "What this rule detects and why it matters"
 severity: HIGH             # CRITICAL, HIGH, MEDIUM, LOW, INFO
