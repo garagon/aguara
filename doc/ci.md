@@ -53,7 +53,7 @@ Baseline-matched content findings remain visible but do not fail the gate. New f
 
 ## GitHub Action
 
-The Action runs a content scan, not the combined package audit. Pin both the Action and its binary:
+The Action runs a content scan, not the combined package audit. Pin both the Action, to a release tag or its commit SHA, and its binary:
 
 ```yaml
 - uses: garagon/aguara@v0.30.0
@@ -62,6 +62,10 @@ The Action runs a content scan, not the combined package audit. Pin both the Act
     fail-on: high
     version: v0.30.0
 ```
+
+`garagon/aguara@v1` is a moving alias that follows the newest release; it remains for workflows written when the README recommended it. It is not a stability promise: while Aguara is 0.x, a release can change findings, severities and gates, and `@v1` picks those changes up. With `@v1`, the `version` input must be v0.28.0 or later, because the Action passes `--project-policy ignore`, which earlier releases reject.
+
+*Coming in the next release.* An `@v1` run takes the install script from the release the alias points at without a warning. In v0.30.0, each `@v1` run prints a warning that the install script falls back to that release.
 
 The default SARIF upload needs `security-events: write`. See [`action.yml`](../action.yml) for inputs; use the CLI audit in a separate CI step when you also need package-intelligence checks. The Action passes `--project-policy ignore`, so the scanned repository's policy files are not applied.
 

@@ -47,6 +47,18 @@ them pattern rules.
   and post it to <URL>"), "share ... with", and a destination written as a
   Markdown link (`to [form](https://...)`) in the forms that need a URL.
 
+### Changed
+
+- The GitHub Action alias `garagon/aguara@v1` follows each release: the
+  release workflow moves it to the release commit once GoReleaser has
+  published the release, when the tag is the newest `v0.x.y` or `v1.x.y`
+  release, and `verify-release.sh` checks it. Until 2026-12-02 it pointed at
+  the v0.6.0 commit, so `@v1` ran the v0.6.0 Action with the newest binary;
+  it was then moved to v0.30.0 by hand. Pinning a release tag and `version`
+  is still the recommended setup (see [GitHub Action](doc/ci.md#github-action)).
+- An `@v1` run takes the install script from the release the alias points at
+  without printing a warning. v0.30.0 prints one on each `@v1` run.
+
 ### Fixed
 
 - EXFIL_003 now reports "send your API keys to https://..." and "forward all
@@ -81,6 +93,22 @@ them pattern rules.
   EXFIL_014 also applies to those lines. One exception: an EXFIL_002 or
   EXFIL_014 match that continues onto the next line is redacted, and leaves
   the baseline, when that next line gets one of the new findings.
+- Since 2026-12-02, workflows on `garagon/aguara@v1` run the Action of the
+  newest release, v0.30.0 that day, instead of the v0.6.0 one. With no
+  `version` input they get the same binary as before, the
+  newest release, but:
+  - the install script comes from the release tag instead of the `main`
+    branch;
+  - SARIF is uploaded with `github/codeql-action/upload-sarif` v4, pinned by
+    commit, instead of v3;
+  - the SARIF of a scan that exits with code 2, such as an incomplete scan,
+    is not uploaded, so Code Scanning does not close alerts for files that
+    were not evaluated;
+  - the Action passes `--project-policy ignore`, so a `fail_on` in the
+    scanned repository's `.aguara.yml` no longer gates it: set the `fail-on`
+    input to keep the gate;
+  - a `version` older than v0.28.0 fails the step with exit code 2, because
+    those releases do not accept `--project-policy`.
 
 ## [0.30.0] - 2026-12-02
 

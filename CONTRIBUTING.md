@@ -248,7 +248,7 @@ git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit>
 git push origin vX.Y.Z
 ```
 
-GoReleaser and the Docker workflow run automatically. **Do not announce the release until the acceptance script passes**:
+GoReleaser and the Docker workflow run automatically. Once GoReleaser has published the release, the release workflow moves the Action alias `v1` to the release commit when the tag is the newest `v0.x.y` or `v1.x.y` release, and `verify-release.sh` checks that it did. **Do not announce the release until the acceptance script passes**:
 
 ```bash
 VERSION=vX.Y.Z .github/scripts/verify-release.sh
@@ -262,6 +262,7 @@ The script downloads the release artifacts and the Docker image, then validates:
 4. The Docker image's Cosign signature against the docker workflow's OIDC identity.
 5. The Docker image pulls natively for the host architecture (catches missing `linux/arm64` manifests).
 6. The Docker image carries an SPDX SBOM and SLSA provenance attestation.
+7. The `v1` tag on GitHub points at the release commit, when the release is the newest `v0.x.y` or `v1.x.y` (skipped for an older release). If only this check fails, move `v1` with the commands the script prints; the release does not need a new tag.
 
 If any check fails, the release is incomplete. Fix the cause, retag (`vX.Y.Z+1`), and rerun the script before announcing.
 
