@@ -47,7 +47,7 @@ To keep large files out of the run:
 
 `--max-file-size` (accepted by `scan` only) and the `max_file_size` key do not skip a larger file: the scan becomes incomplete and exits 2, naming the file. That shows which file is too large; it is not a way around it.
 
-An interrupted or canceled scan stops and exits 2, like any incomplete scan (see [Incomplete results](output.md#incomplete-results)). The checks stop between their regular expression passes over a file, and a pass that has started runs to its end, so on a file of several MiB a scan can take several hundred milliseconds to stop.
+An interrupted or canceled scan stops and exits 2, like any incomplete scan (see [Incomplete results](output.md#incomplete-results)). The checks stop between their passes over a file, and a pass that has started runs to its end. On a file of several MiB most passes end within a second, but the prompt-injection analysis parses a Markdown file in one pass: on an 8 MiB skill, a cancel during that parse took up to about 30 seconds to stop the scan.
 
 ## Scanning several paths
 

@@ -506,9 +506,12 @@ read the upgrade notes before updating a pipeline.
 - The MCP capability check applies its 2 MiB budget to each snippet of a
   Markdown or text file, so a long document with small configuration examples
   is analyzed instead of failing.
-- Canceled and interrupted scans stop within tens of milliseconds on large
-  inputs; with v0.29.0, a scan of an 8 MiB skill could take several seconds to
-  stop after Ctrl-C. The JavaScript and TypeScript risk checks, which v0.29.0
+- Canceled and interrupted scans stop between the passes each check makes over
+  a file, and a pass that has started runs to its end. On an 8 MiB skill, a
+  cancel during the pattern checks stopped the scan in under a second (v0.29.0:
+  up to 1.6 seconds), but a cancel while the prompt-injection analysis parsed
+  the file waited for that parse to finish, up to about 30 seconds, as it does
+  with v0.29.0. The JavaScript and TypeScript risk checks, which v0.29.0
   ran to the end of each script, now stop between their regex passes; on a
   script of several MiB one pass can take several hundred milliseconds. A
   deadline that lands inside one regular expression over a large input still
