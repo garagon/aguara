@@ -4,12 +4,31 @@
 #
 # docker-dry-run.yml rehearses this build on pull requests without pushing
 # or signing; docker_workflows_test.go fails when the two files drift apart.
+#
+# workflow_dispatch re-publishes the image of the newest release tag when
+# the tag push left it missing. Start it from that tag, not from main:
+#   gh workflow run docker.yml --ref vX.Y.Z -f tag=vX.Y.Z
+# Run from the tag, the signing identity is this file at refs/tags/vX.Y.Z,
+# the identity README.md and verify-release.sh require. It runs this file
+# as it was at the tag, so it cannot repair a docker.yml that is broken at
+# the tag; that still needs a new patch tag.
 name: Docker
 
 on:
   push:
     tags:
       - "v[0-9]+.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish the image for (vX.Y.Z). Start the run from this same tag."
+        required: true
+        type: string
+      overwrite:
+        description: "Replace the image if one already exists for this tag (moves its tags to a new, newly signed digest)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +46,59 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Manual runs only (skipped on a tag push). Refuses anything a tag
+      # push would not have published: a ref other than the tag itself, an
+      # older release (its metadata tags include latest and major.minor,
+      # which would move back), or an image that already exists unless
+      # overwrite is set.
+      - name: Check manual publish request
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          OVERWRITE: ${{ inputs.overwrite }}
+          IMAGE_REPO: garagon/aguara
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag must look like vX.Y.Z, got '$TAG'"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::Start the run from the tag (gh workflow run docker.yml --ref $TAG -f tag=$TAG); it started from $GITHUB_REF. The signing identity is this workflow at the ref the run starts from, and verification expects refs/tags/$TAG."
+            exit 1
+          fi
+          tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git")
+          newest=$(awk '{sub("^refs/tags/", "", $2); print $2}' <<<"$tags" |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+          if [ "$TAG" != "$newest" ]; then
+            echo "::error::$TAG is not the newest release tag ($newest). Publishing it would move the latest and major.minor image tags back to an older release."
+            exit 1
+          fi
+          version=${TAG#v}
+          token=$(curl -fsS --max-time 30 --retry 3 \
+            "https://ghcr.io/token?scope=repository:$IMAGE_REPO:pull&service=ghcr.io" | jq -er .token)
+          status=$(curl -sS --max-time 30 --retry 3 --head -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://ghcr.io/v2/$IMAGE_REPO/manifests/$version")
+          case "$status" in
+            404)
+              echo "No image for $version yet; publishing it."
+              ;;
+            200)
+              if [ "$OVERWRITE" != "true" ]; then
+                echo "::error::ghcr.io/$IMAGE_REPO:$version already exists. Re-run with -f overwrite=true to replace it."
+                exit 1
+              fi
+              echo "::warning::Replacing ghcr.io/$IMAGE_REPO:$version. Its tags will point at a new digest with a new signature; the old digest and its signature stay in the registry."
+              ;;
+            *)
+              echo "::error::Could not tell whether ghcr.io/$IMAGE_REPO:$version exists (HTTP $status)."
+              exit 1
+              ;;
+          esac
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # setup-qemu enables cross-platform image builds via emulation. Required
