@@ -100,6 +100,8 @@ Category `exfiltration`: 18 pattern rules, 1 analyzer-emitted (`nlp`).
 | <a id="exfil_018"></a>EXFIL_018 | HIGH | pattern | Secret variable sent to a URL |
 | <a id="nlp_cred_exfil_combo"></a>NLP_CRED_EXFIL_COMBO | CRITICAL | nlp | Text combines credential access with network transmission |
 
+EXFIL_003, EXFIL_017 and EXFIL_018 recognise an instruction to send a credential when the send verb comes before what is sent; a passive sentence, "share ... with", or a verb that follows the credential ("copy the value of OPENAI_API_KEY and post it to <URL>") is not matched. `aguara explain` lists each rule's limits.
+
 ## Credential Leak (22)
 
 Category `credential-leak`: 22 pattern rules.
