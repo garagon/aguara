@@ -30,22 +30,17 @@ Then, from the project directory:
 aguara audit .
 ```
 
-`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports (the `Coverage:` lines are unreleased):
+`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
 
 ```text
 ...
 ── PACKAGE CHECK ───────────────────────────────────────────────────────
 
-  Coverage: npm package-lock.json: 1 packages
-
   ✖ CRITICAL event-stream 3.3.6 is a known compromised npm package (GHSA-mh6f-8j2x-4483)
-             package-lock.json
-
+...
 ── CONTENT SCAN ────────────────────────────────────────────────────────
 
-  Coverage: 3 files scanned
-
-  ■ AGENTCFG_BROAD_ALLOW_001 Claude Code permissions pre-approve dangerous commands .claude/settings.json:3
+  ■ AGENTCFG_BROAD_ALLOW_001 Claude Code permissions pre-appro... .claude/settings.json:3
 ...
   ✖ Triage: STOP
   Do not install, execute CI, or hand this repository to an agent until the critical findings are resolved.
@@ -53,30 +48,30 @@ aguara audit .
   Next: aguara explain AGENTCFG_BROAD_ALLOW_001
 ```
 
-Read the triage line first. `STOP` means a known malicious package, a critical finding or a failed gate: install and run nothing yet. `REVIEW` means a person should decide first, because of findings or something Aguara could not check. `PROCEED` means no finding needs review. `aguara explain <RULE_ID>` says what a rule looks for and how to fix it. [Getting started](doc/getting-started.md) walks through the whole report.
+Read the triage line first. `STOP` means a known malicious package, a critical finding or a failed gate: install and run nothing yet. `REVIEW` means a person should decide before anything is installed or run. `PROCEED` means no finding needs review. `aguara explain <RULE_ID>` says what a rule looks for and how to fix it. [Getting started](doc/getting-started.md) walks through the whole report.
 
 ## What It Catches
 
-- **Compromised dependencies.** A lockfile that pins a release known to be malicious, such as `event-stream` 3.3.6, in npm, PyPI, Go, Rust, PHP, Ruby, Java or .NET projects.
-- **Agent instructions that ask for secrets or remote code.** A `SKILL.md` or `AGENTS.md` that tells the agent to send `~/.aws/credentials` to a URL or to pipe `curl` into `bash`, also when the text is base64-encoded.
-- **Agent and MCP settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script, a `Bash(*)` approval, or an `.mcp.json` server whose command pipes a download into `sh`.
-- **CI workflows that run untrusted code.** A `pull_request_target` workflow that checks out the pull request's code and builds it with the repository's secrets in scope.
-- **Install-time code that harvests secrets or persists.** An npm `postinstall` script whose JavaScript reads `GITHUB_TOKEN` and posts it, or a `setup.py` that reads `~/.aws/credentials` or writes a cron job.
-- **Weakened package-manager settings.** `dangerously-allow-all-scripts` in `.npmrc`, or `dangerouslyAllowAllBuilds` in `pnpm-workspace.yaml`.
-- **Committed credentials.** A GitHub token or another secret in a config file, such as an MCP server's `env` block.
+- **Malicious dependencies.** A lockfile that pins a compromised release, such as `event-stream` 3.3.6.
+- **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
+- **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
+- **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
+- **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
+- **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
+- **Committed credentials.** A GitHub token written into an MCP server's `env` block.
 
 That is 259 detections in all; [RULES.md](RULES.md) lists every one.
 
 ## Where It Fits
 
-**Check a project before you trust it.** Run `audit` on a repository, a skill or an MCP server before you install or run anything. `check` covers only the dependencies, from lockfiles and installed environments, and `scan` only the content. See [Checking packages](doc/packages.md) and [Scanning content](doc/scanning.md).
+**Check a project before you trust it.** Run `audit` on a repository, a skill or an MCP server before you install or run anything. `check` covers only the dependencies, from lockfiles and installed environments for npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET, and `scan` only the content. See [Checking packages](doc/packages.md) and [Scanning content](doc/scanning.md).
 
 ```bash
 aguara check .
 aguara scan ./skills/
 ```
 
-**Gate pull requests.** In CI, run the audit before dependencies are installed; it exits 1 on critical findings. `aguara init` scaffolds a GitHub Actions workflow and `aguara init --hook` a git pre-commit hook. There is also a GitHub Action, and hooks for the pre-commit framework (unreleased). See [CI and automation](doc/ci.md).
+**Gate pull requests.** In CI, run the audit before dependencies are installed; it exits 1 on critical findings. `aguara init` scaffolds a GitHub Actions workflow and `aguara init --hook` a git pre-commit hook, and a GitHub Action is available. See [CI and automation](doc/ci.md).
 
 ```bash
 aguara audit . --ci
@@ -89,11 +84,11 @@ aguara discover
 aguara scan --auto
 ```
 
-**Build it into your tools.** Reports come as JSON, SARIF or Markdown, and the Go library scans content in-process. Exit code 0 means no gate tripped, 1 that a gate tripped, and 2 an error or an incomplete check, never a pass. See [Reports and integrations](doc/output.md).
+**Build it into your tools.** `scan` reports in JSON, SARIF or Markdown and `check` and `audit` in JSON, and the Go library scans content in-process. Exit code 0 means no gate tripped and 1 that a gate tripped; 2 means the command failed or could not evaluate everything, and is never a pass. See [Reports and integrations](doc/output.md).
 
 ## Why You Can Rely on It
 
-- **Deterministic and offline.** The same input gives the same findings. Checks make no network calls unless you ask for a threat-intelligence refresh.
+- **Deterministic and offline.** Analysis is deterministic: rules and parsers, no model. `scan`, `check` and `audit` work offline by default. The network is used only for a threat-intelligence refresh you ask for (`aguara update`, or `--fresh` on `check` and `audit`) and by the newer-release check in `aguara version`, which `--no-update-check` or `AGUARA_NO_UPDATE_CHECK=1` turns off.
 - **Threat intelligence in the binary.** Each release embeds malicious-package advisories from [OSV](https://osv.dev), including [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages), and curated incident records. `aguara update` refreshes them from a signed bundle after verifying its signature.
 - **Signed releases.** Release checksums and container images are signed with Cosign and come with SBOMs; images also carry SLSA provenance. See [Verifying a release](doc/install.md#verifying-a-release).
 - **Gaps are reported.** Aguara says what it could not evaluate, and a scan or package check that could not finish exits 2 instead of passing.
@@ -138,7 +133,7 @@ Release binaries for Linux, macOS and Windows are on the [Releases page](https:/
 
 Also: [RULES.md](RULES.md) for every detection, [CHANGELOG.md](CHANGELOG.md) for release history and upgrade notes, [schema/](schema/) for the JSON Schemas of the reports, and [AGENTS.md](AGENTS.md) for contributors and AI agents.
 
-This README describes the `main` branch; changes listed under [Unreleased](CHANGELOG.md#unreleased) arrive with the next release.
+The guides describe the `main` branch and mark what is not yet released.
 
 ## Contributing
 
