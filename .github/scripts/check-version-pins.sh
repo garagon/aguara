@@ -20,6 +20,9 @@
 #                                  (install.sh acceptance test target)
 #   README.md                      curl-pipe install snippets:
 #                                  VERSION=vX.Y.Z sh
+#                                  and the pins below other than
+#                                  VERSION= (install.sh URL, image
+#                                  tag, go install, Action)
 #   doc/*.md                       install snippets, release
 #                                  verification and examples:
 #                                  VERSION=vX.Y.Z
@@ -151,21 +154,34 @@ fi
 #    a line that holds two pins (one current, one stale) still reports
 #    the stale one. Prose that mentions a release ("in v0.29.0") does
 #    not match any of these shapes.
-doc_pin_re='VERSION=v[0-9]+\.[0-9]+\.[0-9]+|garagon/aguara/v[0-9]+\.[0-9]+\.[0-9]+/|ghcr\.io/garagon/aguara:[0-9]+\.[0-9]+\.[0-9]+|aguara@v[0-9]+\.[0-9]+\.[0-9]+|version: v[0-9]+\.[0-9]+\.[0-9]+'
+#
+#    README.md goes through the same loop for every shape except
+#    VERSION=, which check 5 above already covers, so a stale install
+#    snippet is reported once.
+pin_shapes='garagon/aguara/v[0-9]+\.[0-9]+\.[0-9]+/|ghcr\.io/garagon/aguara:[0-9]+\.[0-9]+\.[0-9]+|aguara@v[0-9]+\.[0-9]+\.[0-9]+|version: v[0-9]+\.[0-9]+\.[0-9]+'
+doc_pin_re="VERSION=v[0-9]+\.[0-9]+\.[0-9]+|$pin_shapes"
 bare_version=${VERSION#v}
-for doc in doc/*.md; do
-  [ -f "$doc" ] || continue
-  doc_pins=$(grep -noE "$doc_pin_re" "$doc" || true)
-  [ -z "$doc_pins" ] && continue
+
+# check_pins FILE REGEX reports every pin in FILE that matches REGEX and
+# does not name $VERSION.
+check_pins() {
+  file_pins=$(grep -noE "$2" "$1" || true)
+  [ -z "$file_pins" ] && return 0
   while IFS= read -r pin; do
     [ -z "$pin" ] && continue
     pinned=$(printf '%s\n' "$pin" | sed -E 's/.*[^0-9.]([0-9]+\.[0-9]+\.[0-9]+)[^0-9]*$/\1/')
     if [ "$pinned" != "$bare_version" ]; then
-      report "$doc:$pin (must pin to $VERSION)"
+      report "$1:$pin (must pin to $VERSION)"
     fi
   done <<EOF
-$doc_pins
+$file_pins
 EOF
+}
+
+check_pins README.md "$pin_shapes"
+for doc in doc/*.md; do
+  [ -f "$doc" ] || continue
+  check_pins "$doc" "$doc_pin_re"
 done
 
 # Sanity: the install guide keeps the canonical install snippet, as
