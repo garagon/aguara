@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/garagon/aguara/actions/workflows/ci.yml"><img src="https://github.com/garagon/aguara/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://codecov.io/gh/garagon/aguara"><img src="https://codecov.io/gh/garagon/aguara/branch/main/graph/badge.svg" alt="Coverage"></a>
   <a href="https://github.com/garagon/aguara/releases"><img src="https://img.shields.io/github/v/release/garagon/aguara" alt="GitHub Release"></a>
   <a href="https://pkg.go.dev/github.com/garagon/aguara"><img src="https://pkg.go.dev/badge/github.com/garagon/aguara.svg" alt="Go Reference"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/garagon/aguara" alt="License"></a>
@@ -13,7 +14,7 @@ A project brings more than source code onto your machine. Its dependencies can r
 
 Aguara reads those files before you trust them and points to what needs a decision: a dependency pinned to a release known to be malicious, an instruction that sends secrets to a URL, a setting that runs a command when the repository opens. Each finding names the package, or the file and line. Run it before you install a project's dependencies, before an agent works in a repository or loads a skill, and on every pull request. You do not need an AI agent to use it.
 
-**Runs locally and offline, and the same input gives the same findings. No LLM, no telemetry, nothing uploaded, and none of the inspected code is executed.**
+**Runs locally and offline. No LLM, no telemetry, nothing uploaded, and none of the inspected code is executed.**
 
 ## Quick Start
 
@@ -30,7 +31,7 @@ Then, from the project directory:
 aguara audit .
 ```
 
-`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
+`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. No configuration or account is needed; a repository of a few hundred files takes a few seconds. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
 
 ```text
 ...
@@ -48,34 +49,30 @@ aguara audit .
   Next: aguara explain AGENTCFG_BROAD_ALLOW_001
 ```
 
-Read the triage line first. `STOP` means a known malicious package, a critical finding or a failed gate: install and run nothing yet. `REVIEW` means a person should decide before anything is installed or run. `PROCEED` means no finding needs review. `aguara explain <RULE_ID>` says what a rule looks for and how to fix it. [Getting started](doc/getting-started.md) walks through the whole report.
+Read the triage line first. `STOP` means a known malicious package, a critical finding or a failed gate: install and run nothing yet. `REVIEW` means a person should decide before anything is installed or run. `PROCEED` means no finding needs review. For a known malicious package, look up the advisory named in the finding and remove or replace the package before anything installs it. `aguara explain <RULE_ID>` says what a rule looks for and how to fix it. [Getting started](doc/getting-started.md) walks through the whole report.
 
 ## What It Catches
 
 - **Malicious dependencies.** A lockfile that pins a compromised release, such as `event-stream` 3.3.6.
 - **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
+- **Hidden instructions.** A skill with an HTML comment telling the agent to ignore previous instructions.
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
-- **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
 - **Committed credentials.** A GitHub token written into an MCP server's `env` block.
 
-That is 259 detections in all; [RULES.md](RULES.md) lists every one.
+These are examples; [RULES.md](RULES.md) lists all 259 detections.
 
 ## Where It Fits
 
-**Check a project before you trust it.** Run `audit` on a repository, a skill or an MCP server before you install or run anything. `check` covers only the dependencies, from lockfiles and installed environments for npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET, and `scan` only the content. See [Checking packages](doc/packages.md) and [Scanning content](doc/scanning.md).
+**Check a project before you trust it.** Run `audit` on a repository, a skill directory or an MCP server before you install or run anything. `check` looks only at dependencies: lockfiles and installed packages for npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET. `scan` looks only at content. A local `scan` applies the scanned project's own `.aguaraignore`, `.aguara.yml` and inline suppressions; `--project-policy ignore` turns them off, and `audit` and `--ci` ignore them by default. See [Checking packages](doc/packages.md) and [Scanning content](doc/scanning.md).
 
 ```bash
 aguara check .
-aguara scan ./skills/
+aguara scan ./skills/ --project-policy ignore
 ```
 
-**Gate pull requests.** In CI, run the audit before dependencies are installed; it exits 1 on critical findings. `aguara init` scaffolds a GitHub Actions workflow and `aguara init --hook` a git pre-commit hook, and a GitHub Action is available. See [CI and automation](doc/ci.md).
-
-```bash
-aguara audit . --ci
-```
+**Gate pull requests.** In CI, run `aguara audit . --ci` before dependencies are installed; it exits 1 on critical findings. The GitHub Action runs the content scan only, so run the audit as its own step for the package check. `aguara init` scaffolds a GitHub Actions workflow and `aguara init --hook` a git pre-commit hook. Exit code 0 means no gate tripped and 1 that a gate tripped; 2 means the command failed or a scan or package check could not finish, and is never a pass. See [CI and automation](doc/ci.md).
 
 **Review the MCP servers on your machine.** `discover` lists the servers configured in 17 MCP clients, including Claude Desktop, Claude Code, Cursor and VS Code, and `scan --auto` scans them. See [MCP discovery](doc/mcp.md).
 
@@ -84,14 +81,14 @@ aguara discover
 aguara scan --auto
 ```
 
-**Build it into your tools.** `scan` reports in JSON, SARIF or Markdown and `check` and `audit` in JSON, and the Go library scans content in-process. Exit code 0 means no gate tripped and 1 that a gate tripped; 2 means the command failed or could not evaluate everything, and is never a pass. See [Reports and integrations](doc/output.md).
+**Build it into your tools.** `scan` writes JSON, SARIF or Markdown; `check` and `audit` write JSON. The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 
 ## Why You Can Rely on It
 
-- **Deterministic and offline.** Analysis is deterministic: rules and parsers, no model. `scan`, `check` and `audit` work offline by default. The network is used only for a threat-intelligence refresh you ask for (`aguara update`, or `--fresh` on `check` and `audit`) and by the newer-release check in `aguara version`, which `--no-update-check` or `AGUARA_NO_UPDATE_CHECK=1` turns off.
+- **Rules, not a model.** Findings come from rules and parsers. `scan`, `check` and `audit` run offline; only `aguara update`, `--fresh` and the release check in `aguara version` use the network, and `--no-update-check` or `AGUARA_NO_UPDATE_CHECK=1` turns that check off.
 - **Threat intelligence in the binary.** Each release embeds malicious-package advisories from [OSV](https://osv.dev), including [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages), and curated incident records. `aguara update` refreshes them from a signed bundle after verifying its signature.
 - **Signed releases.** Release checksums and container images are signed with Cosign and come with SBOMs; images also carry SLSA provenance. See [Verifying a release](doc/install.md#verifying-a-release).
-- **Gaps are reported.** Aguara says what it could not evaluate, and a scan or package check that could not finish exits 2 instead of passing.
+- **Failures are not passes.** A scan or package check that cannot finish names what failed and exits 2.
 
 ## Limitations
 
@@ -132,8 +129,6 @@ Release binaries for Linux, macOS and Windows are on the [Releases page](https:/
 | [Limitations](doc/limitations.md) | What a result does not tell you |
 
 Also: [RULES.md](RULES.md) for every detection, [CHANGELOG.md](CHANGELOG.md) for release history and upgrade notes, [schema/](schema/) for the JSON Schemas of the reports, and [AGENTS.md](AGENTS.md) for contributors and AI agents.
-
-The guides describe the `main` branch and mark what is not yet released.
 
 ## Contributing
 
