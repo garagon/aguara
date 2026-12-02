@@ -230,7 +230,17 @@ The script cannot check prose. In the same release branch, also update the docum
 VERSION=vX.Y.Z .github/scripts/check-version-pins.sh
 ```
 
-The script exits non-zero with a per-location `DRIFT:` report listing every file that still references the prior version. Fix each one on the release branch (`release/vX.Y.Z`, together with the CHANGELOG entry), re-run until it exits 0, and merge the release PR. Then create an annotated tag on the merge commit and push it:
+The script exits non-zero with a per-location `DRIFT:` report listing every file that still references the prior version. Fix each one on the release branch (`release/vX.Y.Z`, together with the CHANGELOG entry), re-run until it exits 0, and merge the release PR.
+
+The image workflow (`.github/workflows/docker.yml`) only runs on a release tag, so rehearse it on the merge commit before tagging and wait for the run to pass:
+
+```bash
+gh workflow run docker-dry-run.yml --ref main
+```
+
+The dry run also runs on pull requests that change `Dockerfile`, `.dockerignore`, `docker.yml`, the dry run itself or `.github/scripts/check-image-layout.sh`. It uses the same pinned setup-qemu, setup-buildx, metadata and build-push actions, tag rules, platforms, build arguments, SBOM and provenance settings as the release job, with a simulated `v0.0.1` tag, and writes the image to a local OCI layout instead of pushing it. It then checks that the image index lists linux/amd64 and linux/arm64 at the digest the release would sign, that each platform has an SPDX SBOM and mode=max SLSA provenance recording the version and commit, and that `aguara version` reports them and the container runs as UID 10001 on both platforms (arm64 under QEMU). Its token is read-only and it never logs in, pushes or signs, so logging in to ghcr.io, the push and the Cosign signature are still first exercised on the tag. `docker_workflows_test.go` fails when the two workflows' action pins, tag rules, platforms, build arguments, SBOM or provenance settings differ, so update Docker actions in both files together.
+
+Then create an annotated tag on the merge commit and push it:
 
 ```bash
 git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit>
@@ -253,6 +263,21 @@ The script downloads the release artifacts and the Docker image, then validates:
 6. The Docker image carries an SPDX SBOM and SLSA provenance attestation.
 
 If any check fails, the release is incomplete. Fix the cause, retag (`vX.Y.Z+1`), and rerun the script before announcing.
+
+A missing image does not always need a new tag:
+
+- If the image job failed, use "Re-run failed jobs" on that run. It runs the same `docker.yml`, from the tag.
+- If the tag push produced no image (the run never started, or the image was deleted later), publish it from the tag itself:
+
+  ```bash
+  gh workflow run docker.yml --ref vX.Y.Z -f tag=vX.Y.Z
+  ```
+
+  The run refuses to start from any ref other than that tag, refuses any tag that is not the newest `vX.Y.Z` release (its image tags include `latest` and `X.Y`, which would move back to an older release), and refuses when `ghcr.io/garagon/aguara:X.Y.Z` already exists unless you add `-f overwrite=true`. Overwriting points the tags at a newly built digest with a new signature; the old digest and its signature stay in the registry, so anyone who pinned the old digest keeps a verifiable image. Started from the tag, the image is signed as `docker.yml@refs/tags/vX.Y.Z`, the identity that [Verifying a release](doc/install.md#verifying-a-release) and `verify-release.sh` check, so verification is unchanged and the guide needs no note for a re-published image. This path exists only in tags cut after it was added.
+
+Neither path can repair a `docker.yml` that is broken at the tag, since both run the workflow file as it is at the tag. Fix it on main and cut a patch tag.
+
+The signing identity is the path of the workflow file that signs, at the tag. Renaming `docker.yml`, or moving signing into a reusable workflow, changes it, so the identities in `doc/install.md#verifying-a-release` and `verify-release.sh` would have to change in the same release.
 
 ## Reporting Issues
 
