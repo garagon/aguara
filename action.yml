@@ -92,10 +92,17 @@ runs:
         #   2. `github.action_ref` (what the consumer pinned `@` to)
         #   3. a baked-in default tag
         # Anything that isn't a semver tag (vX.Y.Z) or a 40-char SHA is
-        # rejected so we never fetch install.sh from a mutable branch
+        # rejected so we never fetch install.sh from a mutable ref
         # like `main`, `v1`, or `@branch-name`.
         DEFAULT_REF="v0.30.0"
         INSTALL_REF="${INSTALL_SCRIPT_REF:-${ACTION_REF:-$DEFAULT_REF}}"
+        # `@v1` is the alias the release workflow moves to each new release,
+        # so this file is that release's and DEFAULT_REF names it: use it
+        # without the warning below.
+        if [[ -z "$INSTALL_SCRIPT_REF" && "$ACTION_REF" == "v1" ]]; then
+          echo "garagon/aguara@v1 points at the $DEFAULT_REF release; using its install.sh"
+          INSTALL_REF="$DEFAULT_REF"
+        fi
         if [[ ! "$INSTALL_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && \
            [[ ! "$INSTALL_REF" =~ ^[0-9a-f]{40}$ ]]; then
           echo "::warning::install-script ref '$INSTALL_REF' is not a semver tag or 40-char SHA; falling back to $DEFAULT_REF"
