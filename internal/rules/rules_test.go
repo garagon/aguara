@@ -354,6 +354,15 @@ func TestExtensionRulesExcludeTheirBaseRulePatterns(t *testing.T) {
 		ext, older := byID[extension], byID[base]
 		require.NotNil(t, ext, extension)
 		require.NotNil(t, older, base)
+		// The copied excludes stand for "the base rule reports this line".
+		// That holds only while the base rule runs on the same files,
+		// reports any single pattern hit on its own line, and suppresses
+		// nothing; otherwise the extension would go silent on lines the
+		// base rule no longer reports.
+		require.Equal(t, ext.Targets, older.Targets, "%s targets differ from %s", base, extension)
+		require.Equal(t, ext.ExcludeTargets, older.ExcludeTargets, "%s exclude targets differ from %s", base, extension)
+		require.Equal(t, rules.MatchAny, older.MatchMode, "%s must stay match_mode: any for %s to mirror it", base, extension)
+		require.Zero(t, older.WithinLines, "%s gained within_lines; %s cannot mirror it", base, extension)
 		require.Empty(t, older.ExcludePatterns, "%s gained excludes; %s must mirror them too", base, extension)
 		require.Len(t, ext.ExcludePatterns, len(older.Patterns), "%s must exclude every %s pattern", extension, base)
 		for i, p := range older.Patterns {
