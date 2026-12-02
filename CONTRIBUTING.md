@@ -217,12 +217,13 @@ CI currently does not gate on self-scan output; rule coverage is asserted by the
 
 ## Release Process
 
+Each release ships current threat intelligence. On the release branch (`release/vX.Y.Z`), refresh the embedded snapshot from the latest `intel-latest` bundle as its own commit, with `go run ./tools/update-intel --from-verified-bundle <dir>` as [tools/update-intel/README.md](tools/update-intel/README.md) describes. The tool verifies the bundle's signature and digests before using it; if verification fails, keep the current snapshot. Record the input asset IDs and hashes in that README, state the new record and all-version counts in the CHANGELOG entry, and run the `internal/intel`, `internal/incident` and `internal/packagecheck` tests.
+
 **Before** tagging, run the pin-check script against the new version. Several files hardcode the current release tag (the scaffolded `aguara init` workflow, the action's `DEFAULT_REF`, the install.sh acceptance target, the README's install script, container and `go install` pins, and the install, container, Action and verification examples in `doc/`). Bumping ONLY the git tag while leaving any of these on the old version ships a release whose first-touch UX still points at the prior version; PR #92 was that exact regression.
 
 The script cannot check prose. In the same release branch, also update the documentation the release changes:
 
 - Refresh the README Quick Start output from the new release binary.
-- When the release ships the determinism fix and the coverage reporting listed under `[Unreleased]`, restore the README wording they make true: "the same input gives the same findings" in the bold line under the introduction and in the first "Why You Can Rely on It" bullet, and "Aguara says what it could not evaluate" in the last one.
 - In `doc/`, update each guide's header that names the latest release and the "In vX.Y.Z" notes, and remove the *Coming in the next release.* notes for what the release ships.
 - Replace the `rev:` placeholder in the pre-commit example in `doc/ci.md` with the new tag.
 

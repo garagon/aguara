@@ -1,5 +1,5 @@
 name: 'Aguara Security Scanner'
-description: 'Scan agent instructions, tool configurations, CI workflows and dependency manifests for security risks.'
+description: 'Scan agent skills and instructions, MCP and agent settings, CI workflows and dependency manifests for security risks.'
 author: 'garagon'
 
 branding:
@@ -24,7 +24,7 @@ inputs:
     required: false
     default: 'sarif'
   sarif-category:
-    description: 'SARIF analysis category (runs[0].automationDetails.id). Set a different value for each Aguara upload in the same workflow, for example one per package directory, so code scanning keeps their alerts apart. Leave empty to keep the existing analysis. Needs an Aguara version later than v0.29.0.'
+    description: 'SARIF analysis category (runs[0].automationDetails.id). Set a different value for each Aguara upload in the same workflow, for example one per package directory, so code scanning keeps their alerts apart. Leave empty to keep the existing analysis. Needs Aguara v0.30.0 or later.'
     required: false
     default: ''
   output:
@@ -94,7 +94,7 @@ runs:
         # Anything that isn't a semver tag (vX.Y.Z) or a 40-char SHA is
         # rejected so we never fetch install.sh from a mutable branch
         # like `main`, `v1`, or `@branch-name`.
-        DEFAULT_REF="v0.29.0"
+        DEFAULT_REF="v0.30.0"
         INSTALL_REF="${INSTALL_SCRIPT_REF:-${ACTION_REF:-$DEFAULT_REF}}"
         if [[ ! "$INSTALL_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && \
            [[ ! "$INSTALL_REF" =~ ^[0-9a-f]{40}$ ]]; then

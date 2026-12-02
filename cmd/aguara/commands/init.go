@@ -464,11 +464,11 @@ jobs:
           persist-credentials: false
 
       - name: Install Aguara and upload content findings
-        uses: garagon/aguara@v0.29.0
+        uses: garagon/aguara@v0.30.0
         with:
           path: .
           # Pin the Aguara binary as well as the action.
-          version: v0.29.0
+          version: v0.30.0
           # Outside the checkout, so the audit below does not scan it.
           output: ${{ runner.temp }}/aguara-results.sarif
           # Fork pull requests cannot write to code scanning. Set the

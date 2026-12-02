@@ -1,8 +1,8 @@
 # Aguara: Reference for Contributors and AI Agents
 
-Aguara is an open-source security engine for AI agent and supply-chain trust.
-It inspects skills, agent configuration, code, automation and dependencies before
-they are trusted or executed. Scans are static and deterministic: they do not
+Aguara is an open-source, local and offline scanner for dependencies, agent
+skills and instructions, MCP and agent settings, and CI workflows. It inspects
+them before they are trusted or executed. Scans are static and deterministic: they do not
 execute inspected packages, call an LLM, or send telemetry.
 
 This file describes the source checkout, not necessarily the published release.
