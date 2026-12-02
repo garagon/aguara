@@ -23,8 +23,11 @@ virtual environments, and the JavaScript risk checks also analyze TypeScript.
 Pattern rules match more precisely: exclusions apply to the matched line,
 co-occurrence rules need their evidence close together, agent instruction files
 such as Cursor rules are scanned as Markdown, and fenced commands in skills
-keep their full severity. A skill that makes a local helper mandatory is now
-reported when the helper's own scan finds high-risk behavior.
+keep their full severity. Encoded content, such as base64 or escaped text, is
+matched with the rules of the file it is found in, and the JavaScript risk
+checks no longer lose the code after a regex literal that follows a closing
+brace. A skill that makes a local helper mandatory is now reported when the
+helper's own scan finds high-risk behavior.
 
 `scan` accepts several paths, or content piped on standard input, in one run;
 ignore patterns such as `dist/` now take effect; and the repository ships hooks
@@ -251,16 +254,18 @@ read the upgrade notes before updating a pipeline.
 - TypeScript sources (`.ts`, `.mts`, `.cts`) are analyzed by the JavaScript
   risk checks with the same rules and severities as JavaScript. Type
   annotations, generics, `as` casts, decorators, `import type`,
-  `import x = require()`, postfix non-null assertions and call type arguments
-  such as `fetch<T>()` are handled. JavaScript files are read exactly as
-  before, and `.jsx` and `.tsx` files are not analyzed by these checks. Known
-  limits: a postfix non-null assertion is not recognised after a property named
-  like a keyword (for example `cfg.default!`), after a variable named `of`, or
-  after a string or template literal, so the code that follows can be read
-  differently from how the compiler reads it; and a type assertion on the path
-  or options of a recursive delete call (`'/x' as string`,
-  `{ recursive: true } as RmOptions`, `<RmOptions>{ ... }`) hides it from
-  JS_WIPER_TRIPWIRE_001.
+  `import x = require()`, call type arguments such as `fetch<T>()` and postfix
+  non-null assertions are handled, including an assertion after a property
+  named like a keyword (`cfg.default!`), after a variable named `of` and after
+  a string or template literal. `.jsx` and `.tsx` files are not analyzed by
+  these checks. Known limits: a type assertion on the path or options of a
+  recursive delete call (`'/x' as string`, `{ recursive: true } as RmOptions`,
+  `<RmOptions>{ ... }`) hides it from JS_WIPER_TRIPWIRE_001; and type
+  parameters before a `{` that span lines or have defaults, a dotted interface
+  after `implements` (`implements ns.B {}`) and a function declaration whose
+  return type is a function type returning `void` or a generic type
+  (`function f(): () => void {}`) can make the code after them read differently
+  from how the compiler reads it.
 - Agent instruction files are recognised by name, extension and directory, and
   Markdown rules, including prompt injection, apply to them whatever their
   extension. This covers rule and instruction files of Cursor
@@ -501,10 +506,11 @@ read the upgrade notes before updating a pipeline.
   is analyzed instead of failing.
 - Canceled and interrupted scans stop within tens of milliseconds on large
   inputs; with v0.29.0, a scan of an 8 MiB skill could take several seconds to
-  stop after Ctrl-C. A deadline that lands inside one regular expression over a
-  large input still waits for it. A canceled scan's error is an incomplete-scan
-  error that names the cancellation, and it still matches the context's error
-  with `errors.Is`.
+  stop after Ctrl-C. This includes the JavaScript and TypeScript risk checks,
+  which v0.29.0 ran to the end of each script. A deadline that lands inside one
+  regular expression over a large input still waits for it. A canceled scan's
+  error is an incomplete-scan error that names the cancellation, and it still
+  matches the context's error with `errors.Is`.
 - `check` reports an installed `package.json` that is a named pipe, device or
   unreadable file, and a `node_modules` directory it cannot list, as a WARNING
   finding; v0.29.0 left such a package out, or waited forever on a named pipe.
@@ -856,10 +862,64 @@ read the upgrade notes before updating a pipeline.
 - The prompt-injection analyzer reads a leading YAML frontmatter block, as in
   `SKILL.md` and Cursor `.mdc` rules, as metadata instead of a Markdown
   heading.
-- JavaScript analysis matches parentheses in linear time, so deeply nested
-  input no longer makes scan time grow quadratically. Results are unchanged;
-  ordinary JavaScript files take a few percent longer to analyze because some
-  patterns gained TypeScript alternatives.
+- Encoded content is matched like the file's own text. Decoded base64, hex,
+  URL-encoded, Unicode-escaped, hex-escaped, HTML-entity, base32 and octal text
+  goes through the rules that apply to the file it was found in, so base64 or
+  hex of an instruction override in a `SKILL.md` or an agent instruction file
+  raises PROMPT_INJECTION_001, and a `\u`-escaped tool description in an MCP
+  manifest raises the MCP rules; v0.29.0 matched decoded text only against the
+  rules that apply to every file type. The decoded text is matched in place of
+  the encoded text, with the rest of its line and the lines around it, so a
+  rule anchored on a JSON or YAML key sees the key in front of an encoded
+  value, exclude scopes and `within_lines` windows apply as they do to the
+  file's own text, and a `match_mode: all` rule can find one pattern in the
+  file and another in the decoded text (without a window, it is then reported
+  once per file). Decoded matches follow the rule's match mode and exclude
+  patterns, where v0.29.0 reported a match of any single pattern under the
+  rule's name (for example EXFIL_009 on decoded text that mentions base64
+  encoding but sends nothing), and they carry the rule's remediation, which
+  v0.29.0 left empty.
+- Encoded values no longer use up the decoder's budget. With v0.29.0, ten
+  encoded values anywhere in a file, including `integrity: sha512-...` lines,
+  stopped a later payload from being decoded, because decoded binary data
+  counted as printable text. Decoded data must now read as UTF-8 text, each
+  encoding decodes up to 256 values per file, and data that decodes to binary
+  does not count. The decoded text rescanned per file, measured after Unicode
+  normalization, is at most twice the file's size.
+- More encoded text is decoded: base64 wrapped over several lines of one width,
+  as in MIME and PEM bodies or indented YAML blocks, is joined first; base64
+  without padding, as in editor install links, and base64 or hex with one
+  character too many decode their longest valid prefix; decoded text is
+  searched for one more encoding, such as base64 inside URL encoding, reported
+  as `(decoded url-encoded+base64)`; and escapes of fullwidth or mathematical
+  letters are matched as the letters they look like. An inline source map
+  (`sourceMappingURL=data:...;base64,`) in a script, stylesheet or `.map` file
+  that decodes to JSON with a `"mappings"` key is no longer matched, because it
+  holds the file's own sources, and neither are escape sequences that spell no
+  ASCII letter or digit, such as a sanitizer's list of zero-width characters.
+- The JavaScript risk checks no longer lose the code after a regex literal that
+  follows a closing brace (`if (x) {} /re/`), `export default`, `else` or a
+  for-of `of`. The slash was read as a division, so a backtick in the regex
+  opened a template literal that hid the code up to the next backtick from
+  JS_DAEMON_001, JS_CI_SECRET_HARVEST_001, JS_SUDOERS_TAMPER_001,
+  JS_HOST_TRUST_TAMPER_001, JS_WIPER_TRIPWIRE_001, JS_BUN_SECOND_STAGE_001,
+  JS_GITHUB_C2_001 and JS_DNS_TXT_EXFIL_001. The checks now track what each
+  brace opened: a block or a declaration body is followed by a statement, and
+  an object literal or a function or class expression by an operator. A
+  division after `x++`, after a property named like a keyword (`stats.new / n`)
+  or after a name that follows a `.` ending the previous line, and a regex
+  literal after `with (...)` or `for await (...)`, are read correctly; a
+  leading `#!` line is read as a comment; and a regex literal or quoted string
+  that runs into a line break, which valid code never has, is read again so
+  that it cannot hide the lines after it. JavaScript files are also read the
+  way v0.29.0 read them, and whatever that reading finds is reported too, at
+  the same or a higher severity, so these checks never report less than v0.29.0
+  did. Known limits, which v0.29.0 shares: a regex literal right after a
+  division operator (`2 / /re/`), a division at the start of a line followed by
+  another slash on that line, a `case` label that is not a name, number or
+  string (`case a.b: {}`), nested labels (`outer: inner: {}`) and a for-of
+  header split across lines before `of`. Parentheses are matched in linear
+  time, so deeply nested input no longer makes scan time grow quadratically.
 - Repeated scans of the same input return the same findings in the same order.
   Findings are fully ordered, and NLP string sampling, NLP classifier ties and
   cross-file toxic-flow pairs no longer depend on map or scheduling order.
@@ -952,6 +1012,19 @@ read the upgrade notes before updating a pipeline.
   because fingerprints do not include severity. Files such as
   `.cursor/rules/*.mdc`, `.cursorrules` and `.rules` are now scanned with the
   Markdown rules and can add findings.
+- Encoded content is now matched with the rules for its file type and can raise
+  new findings, for example a CRITICAL PROMPT_INJECTION_001 for base64 of an
+  instruction override in a `SKILL.md`, so `audit --ci` and `--fail-on` gates
+  can start failing. Payloads that v0.29.0 did not decode (after ten other
+  encoded values, wrapped over lines, unpadded, nested in a second encoding, or
+  written as escapes of fullwidth letters) can add findings, and a
+  `match_mode: all` rule can fire with one pattern in the file's own text and
+  another in decoded text. On a line with decoded content the finding kept can
+  be another rule than with v0.29.0, for example EXTDL_013 instead of
+  SUPPLY_003 for an encoded `curl ... | bash`: the replaced rule is listed in
+  the kept finding's `also_matched`, and the kept finding has a new baseline
+  and SARIF fingerprint, so a baselined finding can reappear once. Decoded
+  findings whose rule and matched text did not change keep their fingerprints.
 - Skills whose mandatory helper has a qualifying finding of its own get a new
   HIGH AGENT_FORCED_HELPER_RISK_001 on `SKILL.md`. Existing
   AGENT_FORCED_HELPER_RISK_001 findings get new baseline and SARIF fingerprints
@@ -966,7 +1039,12 @@ read the upgrade notes before updating a pipeline.
   become HIGH. The 18 rules that use `within_lines` no longer fire on evidence
   spread across a file. When one of these rules, or another `match_mode: all`
   rule with excludes, now chooses a different hit, its baseline and SARIF
-  fingerprint changes and a baselined finding can reappear once.
+  fingerprint changes and a baselined finding can reappear once. Decoder
+  findings drop where v0.29.0 reported a single pattern of a `match_mode: all`
+  rule, where an exclude pattern now applies, for inline source maps and for
+  escape sequences without an ASCII letter or digit (see Fixed), and for a
+  second encoded value that completes the same rule without a window, which is
+  reported once per file.
 - Existing `rule_overrides` and `WithRuleOverrides` entries that v0.29.0
   ignored without a warning start to apply: entries for analyzer-emitted rules,
   and entries whose key differs from the rule ID only in letter case (such as
@@ -1033,6 +1111,9 @@ read the upgrade notes before updating a pipeline.
   fires when a file reads a CI token such as `GITHUB_TOKEN` or `NPM_TOKEN` from
   `process.env` and calls a network client, which can include legitimate API
   clients; JS_DAEMON_001 fires on detached child processes with ignored stdio.
+  JavaScript files can report new findings too: code after a regex literal that
+  follows a closing brace, and after the other shapes listed under Fixed, is no
+  longer hidden from these rules.
 - SUPPLY_007 now reports `chmod g+s` and octal `2xxx` modes on directories, for
   example a shared group directory, as HIGH. Baseline or disable the rule where
   this is intended.
