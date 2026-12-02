@@ -21,8 +21,8 @@ Aguara reads those files without running anything and tells you what needs a dec
 Install the latest release (the script verifies the checksum and installs to `~/.local/bin`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.29.0/install.sh \
-  | VERSION=v0.29.0 sh
+curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh \
+  | VERSION=v0.30.0 sh
 ```
 
 Then, from the project directory:
@@ -101,16 +101,16 @@ aguara scan --auto
 
 ```bash
 # Install script: verifies the archive checksum, installs to ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.29.0/install.sh | VERSION=v0.29.0 sh
+curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh | VERSION=v0.30.0 sh
 
 # Homebrew
 brew install garagon/tap/aguara
 
 # Docker: read-only project mount, non-root container
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.29.0 audit /repo
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.30.0 audit /repo
 
 # Go 1.26.0 or later: builds from source, not a signed release artifact
-go install github.com/garagon/aguara/cmd/aguara@v0.29.0
+go install github.com/garagon/aguara/cmd/aguara@v0.30.0
 ```
 
 Release binaries for Linux, macOS and Windows are on the [Releases page](https://github.com/garagon/aguara/releases). For GitHub Actions, use the [Aguara Action](doc/ci.md#github-action). [Installing and verifying](doc/install.md) covers signature checks and development builds.

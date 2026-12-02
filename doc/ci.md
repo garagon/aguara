@@ -56,11 +56,11 @@ Baseline-matched content findings remain visible but do not fail the gate. New f
 The Action runs a content scan, not the combined package audit. Pin both the Action and its binary:
 
 ```yaml
-- uses: garagon/aguara@v0.29.0
+- uses: garagon/aguara@v0.30.0
   with:
     path: .
     fail-on: high
-    version: v0.29.0
+    version: v0.30.0
 ```
 
 The default SARIF upload needs `security-events: write`. See [`action.yml`](../action.yml) for inputs; use the CLI audit in a separate CI step when you also need package-intelligence checks. The Action passes `--project-policy ignore`, so the scanned repository's policy files are not applied.

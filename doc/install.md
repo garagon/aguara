@@ -7,8 +7,8 @@ This guide covers every way to install Aguara, how to build and test a developme
 The install script downloads the release archive for your platform and verifies its checksum:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.29.0/install.sh \
-  | VERSION=v0.29.0 sh
+curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh \
+  | VERSION=v0.30.0 sh
 ```
 
 The default location is `~/.local/bin`; add it to your `PATH` if needed. The install script checks archive integrity but does not perform the signature verification described [below](#verifying-a-release).
@@ -20,10 +20,10 @@ The following alternatives install the published release:
 brew install garagon/tap/aguara
 
 # Docker: read-only project mount, non-root container
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.29.0 audit /repo
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.30.0 audit /repo
 
 # Go: pinned release; requires Go 1.26.0 or later
-go install github.com/garagon/aguara/cmd/aguara@v0.29.0
+go install github.com/garagon/aguara/cmd/aguara@v0.30.0
 ```
 
 Release binaries are available for Linux, macOS, and Windows on the [Releases page](https://github.com/garagon/aguara/releases). The container supports Linux amd64 and arm64. Go installs do not inject release version metadata; use release artifacts when that metadata or signature verification is required.
@@ -50,7 +50,7 @@ Use Cosign v2.6.5 or newer on the 2.x line, or v3.1.3 or newer on 3.x. Older ver
 Verify the signing identity as well as the checksum:
 
 ```bash
-VERSION=v0.29.0
+VERSION=v0.30.0
 ARCHIVE=aguara_${VERSION#v}_linux_amd64.tar.gz
 
 curl -fsSLO https://github.com/garagon/aguara/releases/download/${VERSION}/${ARCHIVE}
