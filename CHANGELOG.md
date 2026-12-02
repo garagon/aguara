@@ -5,6 +5,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-02
+
 Aguara now says what it did not evaluate instead of reporting a clean result
 for it. `scan`, `check` and `audit` state what they covered, a scan of zero
 files says that nothing was scanned, `audit` asks for review when a dependency
