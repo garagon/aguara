@@ -506,11 +506,12 @@ read the upgrade notes before updating a pipeline.
   is analyzed instead of failing.
 - Canceled and interrupted scans stop within tens of milliseconds on large
   inputs; with v0.29.0, a scan of an 8 MiB skill could take several seconds to
-  stop after Ctrl-C. This includes the JavaScript and TypeScript risk checks,
-  which v0.29.0 ran to the end of each script. A deadline that lands inside one
-  regular expression over a large input still waits for it. A canceled scan's
-  error is an incomplete-scan error that names the cancellation, and it still
-  matches the context's error with `errors.Is`.
+  stop after Ctrl-C. The JavaScript and TypeScript risk checks, which v0.29.0
+  ran to the end of each script, now stop between their regex passes; on a
+  script of several MiB one pass can take several hundred milliseconds. A
+  deadline that lands inside one regular expression over a large input still
+  waits for it. A canceled scan's error is an incomplete-scan error that names
+  the cancellation, and it still matches the context's error with `errors.Is`.
 - `check` reports an installed `package.json` that is a named pipe, device or
   unreadable file, and a `node_modules` directory it cannot list, as a WARNING
   finding; v0.29.0 left such a package out, or waited forever on a named pipe.
@@ -882,44 +883,47 @@ read the upgrade notes before updating a pipeline.
 - Encoded values no longer use up the decoder's budget. With v0.29.0, ten
   encoded values anywhere in a file, including `integrity: sha512-...` lines,
   stopped a later payload from being decoded, because decoded binary data
-  counted as printable text. Decoded data must now read as UTF-8 text, each
-  encoding decodes up to 256 values per file, and data that decodes to binary
-  does not count. The decoded text rescanned per file, measured after Unicode
-  normalization, is at most twice the file's size.
+  counted as printable text. Decoded data must now read as UTF-8 text, with at
+  least four in five characters being text, and all of them for a value as long
+  as a common digest; each encoding decodes up to 256 values per file, and data
+  that decodes to binary does not count. The decoded text rescanned per file,
+  measured after Unicode normalization, is at most twice the file's size.
 - More encoded text is decoded: base64 wrapped over several lines of one width,
   as in MIME and PEM bodies or indented YAML blocks, is joined first; base64
   without padding, as in editor install links, and base64 or hex with one
   character too many decode their longest valid prefix; decoded text is
   searched for one more encoding, such as base64 inside URL encoding, reported
-  as `(decoded url-encoded+base64)`; and escapes of fullwidth or mathematical
-  letters are matched as the letters they look like. An inline source map
-  (`sourceMappingURL=data:...;base64,`) in a script, stylesheet or `.map` file
-  that decodes to JSON with a `"mappings"` key is no longer matched, because it
-  holds the file's own sources, and neither are escape sequences that spell no
-  ASCII letter or digit, such as a sanitizer's list of zero-width characters.
+  as `(decoded url-encoded+base64)`; and fullwidth letters written as escapes,
+  and mathematical letters written as HTML character references or `\x` or
+  octal byte escapes, are matched as the letters they look like. An inline
+  source map (`sourceMappingURL=data:...;base64,`) in a script, stylesheet or
+  `.map` file that decodes to JSON with a `"mappings"` key is no longer
+  matched, because it holds the file's own sources, and neither are escape
+  sequences that spell no ASCII letter or digit.
 - The JavaScript risk checks no longer lose the code after a regex literal that
   follows a closing brace (`if (x) {} /re/`), `export default`, `else` or a
   for-of `of`. The slash was read as a division, so a backtick in the regex
   opened a template literal that hid the code up to the next backtick from
-  JS_DAEMON_001, JS_CI_SECRET_HARVEST_001, JS_SUDOERS_TAMPER_001,
+  JS_OBF_001, JS_DAEMON_001, JS_CI_SECRET_HARVEST_001, JS_SUDOERS_TAMPER_001,
   JS_HOST_TRUST_TAMPER_001, JS_WIPER_TRIPWIRE_001, JS_BUN_SECOND_STAGE_001,
-  JS_GITHUB_C2_001 and JS_DNS_TXT_EXFIL_001. The checks now track what each
-  brace opened: a block or a declaration body is followed by a statement, and
-  an object literal or a function or class expression by an operator. A
-  division after `x++`, after a property named like a keyword (`stats.new / n`)
-  or after a name that follows a `.` ending the previous line, and a regex
-  literal after `with (...)` or `for await (...)`, are read correctly; a
-  leading `#!` line is read as a comment; and a regex literal or quoted string
-  that runs into a line break, which valid code never has, is read again so
-  that it cannot hide the lines after it. JavaScript files are also read the
-  way v0.29.0 read them, and whatever that reading finds is reported too, at
-  the same or a higher severity, so these checks never report less than v0.29.0
-  did. Known limits, which v0.29.0 shares: a regex literal right after a
-  division operator (`2 / /re/`), a division at the start of a line followed by
-  another slash on that line, a `case` label that is not a name, number or
-  string (`case a.b: {}`), nested labels (`outer: inner: {}`) and a for-of
-  header split across lines before `of`. Parentheses are matched in linear
-  time, so deeply nested input no longer makes scan time grow quadratically.
+  JS_GITHUB_C2_001 and JS_DNS_TXT_EXFIL_001, and hid the secret read or network
+  call that raises JS_DAEMON_001 and AGENT_PERSISTENCE_001 to CRITICAL. The
+  checks now track what each brace opened: a block or a declaration body is
+  followed by a statement, and an object literal or a function or class
+  expression by an operator. A division after `x++` or after a property named
+  like a keyword (`stats.new / n`), and a regex literal after `with (...)` or
+  `for await (...)`, are read correctly; a leading `#!` line is read as a
+  comment; and a regex literal or quoted string that runs into a line break,
+  which valid code never has, is read again so that it cannot hide the lines
+  after it. JavaScript files are also read the way v0.29.0 read them, and
+  whatever that reading finds is reported too, at the same or a higher
+  severity, so these checks never report less than v0.29.0 did. Known limits,
+  which v0.29.0 shares: a regex literal right after a division operator
+  (`2 / /re/`), a division at the start of a line followed by another slash on
+  that line, a `case` label that is not a name, number or string
+  (`case a.b: {}`), nested labels (`outer: inner: {}`) and a for-of header
+  split across lines before `of`. Parentheses are matched in linear time, so
+  deeply nested input no longer makes scan time grow quadratically.
 - Repeated scans of the same input return the same findings in the same order.
   Findings are fully ordered, and NLP string sampling, NLP classifier ties and
   cross-file toxic-flow pairs no longer depend on map or scheduling order.
@@ -1041,8 +1045,12 @@ read the upgrade notes before updating a pipeline.
   rule with excludes, now chooses a different hit, its baseline and SARIF
   fingerprint changes and a baselined finding can reappear once. Decoder
   findings drop where v0.29.0 reported a single pattern of a `match_mode: all`
-  rule, where an exclude pattern now applies, for inline source maps and for
-  escape sequences without an ASCII letter or digit (see Fixed), and for a
+  rule, where an exclude pattern now applies, where the decoded data is not
+  UTF-8 text or more than a fifth of its characters are not text (v0.29.0
+  accepted data with less than 30 percent non-printable bytes, so a payload
+  padded with binary bytes was still matched), for inline source maps, for
+  escape sequences without an ASCII letter or digit (for example UNI_001 on
+  escaped accented text holding a right-to-left override; see Fixed), and for a
   second encoded value that completes the same rule without a window, which is
   reported once per file.
 - Existing `rule_overrides` and `WithRuleOverrides` entries that v0.29.0
@@ -1111,7 +1119,9 @@ read the upgrade notes before updating a pipeline.
   fires when a file reads a CI token such as `GITHUB_TOKEN` or `NPM_TOKEN` from
   `process.env` and calls a network client, which can include legitimate API
   clients; JS_DAEMON_001 fires on detached child processes with ignored stdio.
-  JavaScript files can report new findings too: code after a regex literal that
+  JavaScript files can report new findings too, and JS_DAEMON_001 or
+  AGENT_PERSISTENCE_001 findings can rise from HIGH to CRITICAL, so
+  `--fail-on critical` can start failing: code after a regex literal that
   follows a closing brace, and after the other shapes listed under Fixed, is no
   longer hidden from these rules.
 - SUPPLY_007 now reports `chmod g+s` and octal `2xxx` modes on directories, for
