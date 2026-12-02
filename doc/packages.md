@@ -2,7 +2,7 @@
 
 This guide covers `aguara check` and the package half of `aguara audit`: which dependency files are read, how versions are matched against malicious-package advisories, what is reported when a file cannot be checked, and how the threat intelligence is kept current. Read it when you need to know exactly what a package check covered. Back to the [README](../README.md); related guides: [Getting started](getting-started.md), [Reports and integrations](output.md) and [Limitations](limitations.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.29.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
 
 ```bash
 aguara check .                    # dependencies only
@@ -27,13 +27,13 @@ Lockfiles let Aguara check resolved dependencies without installing them. Covera
 | Java | `pom.xml`, Gradle lockfiles |
 | .NET | `packages.lock.json`, supported project files |
 
-*Coming in the next release.* `check` and `audit` read the Python dependency files in the PyPI row; v0.29.0 reads installed Python environments only (see [Python dependency files](#python-dependency-files)).
+[Python dependency files](#python-dependency-files) describes how the Python files in the PyPI row are read.
 
 ### What is read for a directory
 
-*Coming in the next release.* For a directory, `check` and `audit` read the same evidence: the dependency files under it and the packages installed in its virtual environment (the directory itself, `.venv`, `venv`, or `VIRTUAL_ENV` when that points inside the directory). With no path argument, both also read the active `VIRTUAL_ENV` wherever it is (v0.29.0 `check` already did); an explicit path never reads an unrelated environment. An environment inside the directory is read only when it has a `pyvenv.cfg` file; conda environments and a `.venv` without `pyvenv.cfg` are not read.
+For a directory, `check` and `audit` read the same evidence: the dependency files under it and the packages installed in its virtual environment (the directory itself, `.venv`, `venv`, or `VIRTUAL_ENV` when that points inside the directory). With no path argument, both also read the active `VIRTUAL_ENV` wherever it is; an explicit path never reads an unrelated environment. An environment inside the directory is read only when it has a `pyvenv.cfg` file; conda environments and a `.venv` without `pyvenv.cfg` are not read.
 
-*Coming in the next release.* Below the checked directory, `.venv`, `site-packages`, `dist-packages` and `__pypackages__` directories are not searched for dependency files, for any ecosystem; every other directory is, including a virtual environment with another name. A project's virtual environment contributes installed package versions only. `.pth` inspection, persistence artifacts, credential files and caches remain part of the installed-environment check: `aguara check <site-packages>`, `--ecosystem python`, or `aguara check` with no path when the directory has no non-Python dependency files.
+Below the checked directory, `.venv`, `site-packages`, `dist-packages` and `__pypackages__` directories are not searched for dependency files, for any ecosystem; every other directory is, including a virtual environment with another name. A project's virtual environment contributes installed package versions only. `.pth` inspection, persistence artifacts, credential files and caches remain part of the installed-environment check: `aguara check <site-packages>`, `--ecosystem python`, or `aguara check` with no path when the directory has no non-Python dependency files.
 
 ### npm aliases and Bun
 
@@ -41,15 +41,11 @@ Unambiguous `npm:` aliases resolve to the real package in package-lock, pnpm, Ya
 
 ## Files that are not evaluated
 
-*Coming in the next release.*
-
-v0.29.0 does not list these files, has no `coverage` block, and does not match pins in them.
-
 Dependency files outside the table above are not parsed, for example `npm-shrinkwrap.json`, `deno.lock`, `gems.locked`, `packages.config` and `paket.lock`, and pip requirements files under names that are not discovered (see [Which pip files are discovered](#which-pip-files-are-discovered)). `check` and `audit` list the ones they find under `coverage.unsupported_evidence`, together with lockfiles of ecosystems Aguara has no package intelligence for (`pubspec.lock`, `Podfile.lock`, `Package.resolved`, `mix.lock`), which the reports describe as such. When any are found, `audit` triage returns `review` and its action plan does not allow installing dependencies, even if other lockfiles were checked. Each entry's `reason` says why it was not evaluated: `format_not_parsed`, `no_package_intelligence`, `requirements_name_not_read` or `manifest_without_lockfile`.
 
 ### Manifests without a lockfile
 
-*Coming in the next release.* Manifests record what to install, not the versions an install resolves: `package.json`, `pyproject.toml`, `setup.py`, `setup.cfg`, `Pipfile`, pip-tools inputs (`*requirements*.in`, `requirements/*.in`), `Cargo.toml`, `Gemfile` or `gems.rb`, and `composer.json`. (`go.mod`, `pom.xml` and .NET project files are read for versions; see the table above.)
+Manifests record what to install, not the versions an install resolves: `package.json`, `pyproject.toml`, `setup.py`, `setup.cfg`, `Pipfile`, pip-tools inputs (`*requirements*.in`, `requirements/*.in`), `Cargo.toml`, `Gemfile` or `gems.rb`, and `composer.json`. (`go.mod`, `pom.xml` and .NET project files are read for versions; see the table above.)
 
 A manifest that declares at least one dependency resolved from a registry is listed with reason `manifest_without_lockfile` unless a lockfile of its ecosystem that `check` reads or lists sits in its directory or a parent directory inside the checked directory. A lockfile at a workspace root therefore covers its members (npm, Yarn, Bun and pnpm workspaces, Cargo and uv workspaces), and one at the project root covers nested fixtures and path dependencies. When a workspace root has no lockfile, only the root is listed, with `nested_manifests` counting the manifests below it.
 
@@ -57,7 +53,7 @@ A manifest that declares at least one dependency resolved from a registry is lis
 
 ### When a Python lockfile or requirements file covers a manifest
 
-*Coming in the next release.* For Python, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock` and `pylock.toml` cover a manifest the way any lockfile does. A discovered `requirements*.txt` covers it only when it stands for the manifest: it has no editable or local-path entry (`-e`, `.`, `./x`, a local archive, `file:`), and it pins with `==` or `===`, itself or through `-r` includes (a `-c` pin counts only for a name the file or its `-r` includes require), every dependency a plain install of the manifest pulls (project dependencies, Poetry main dependencies, Pipfile `[packages]`, `install_requires`, `requirements.in` entries). Extras and dependency groups need not be pinned, because pip installs them only on request and a compiled requirements file usually pins the default set; a manifest that declares only groups needs its groups pinned.
+For Python, `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock` and `pylock.toml` cover a manifest the way any lockfile does. A discovered `requirements*.txt` covers it only when it stands for the manifest: it has no editable or local-path entry (`-e`, `.`, `./x`, a local archive, `file:`), and it pins with `==` or `===`, itself or through `-r` includes (a `-c` pin counts only for a name the file or its `-r` includes require), every dependency a plain install of the manifest pulls (project dependencies, Poetry main dependencies, Pipfile `[packages]`, `install_requires`, `requirements.in` entries). Extras and dependency groups need not be pinned, because pip installs them only on request and a compiled requirements file usually pins the default set; a manifest that declares only groups needs its groups pinned.
 
 When some dependency names cannot be read (a computed `setup.py` list or `setup(**config)`, a dynamic `pyproject.toml` list, a setuptools `file:` directive, a `requirements.in` include that is not read, such as a URL; its `-r` includes inside the checked directory are read for names, its `-c` includes add none), the names that can be read must still be pinned, and the file covers the rest only if the manifest names it as their source and it has at least one exact pin and no entry without one: `[tool.setuptools.dynamic] dependencies = {file = [...]}` or `install_requires = file: ...` lists it, `setup.py` names it (as in `open("requirements.txt")`), or it is the `.txt` that pip-compile writes for a `requirements.in`. A pinned file the manifest does not name says nothing about what the manifest installs.
 
@@ -65,7 +61,7 @@ A requirements file whose editable or local-path entry installs the manifest's p
 
 ### How manifests are read
 
-*Coming in the next release.* Manifests are read only as far as needed. JSON and TOML are parsed with exact keys and size limits, `setup.cfg` as an INI file, and `setup.py` and `Gemfile` are checked as text, never run:
+Manifests are read only as far as needed. JSON and TOML are parsed with exact keys and size limits, `setup.cfg` as an INI file, and `setup.py` and `Gemfile` are checked as text, never run:
 
 - A `setup.py` counts when its code passes `install_requires` or `extras_require`, or calls `setup()` with unpacked keyword arguments such as `**config`. Literal lists of strings given to those keywords, directly or through a name bound only to such lists, are read like any other manifest's.
 - A `Gemfile` counts when it has a `gem`, `gemspec` or `eval_gemfile` line, including a `gem` call with a computed name.
@@ -77,7 +73,7 @@ A conda environment file (`environment.yml` or `environment.yaml` whose `depende
 
 ### Exact pins in files that are not evaluated
 
-*Coming in the next release.* In files listed this way, entries that pin one exact release are still matched against exact-version and every-version advisories, and `exact_pins_checked` counts them; a match is a CRITICAL finding with the file and, where the format has one, the line. Exact pins are:
+In files listed this way, entries that pin one exact release are still matched against exact-version and every-version advisories, and `exact_pins_checked` counts them; a match is a CRITICAL finding with the file and, where the format has one, the line. Exact pins are:
 
 - npm versions as npm reads them in loose mode, such as `"1.3.0"`, `"=1.3.0"`, `"03.3.6"` or `npm:pkg@1.3.0`;
 - `==` and `===` in PEP 508 strings, Pipfile and Poetry entries (Poetry also reads a bare `"1.2.3"` as exact);
@@ -94,7 +90,7 @@ Matching supports exact versions and advisories affecting every version of a pac
 
 Lockfiles of npm, crates.io, RubyGems and Maven record the registry's own version string, and versions are compared literally. A `composer.lock` version written `v1.2.3` matches an advisory for `1.2.3`.
 
-*Coming in the next release.* The other spellings are compared the way each ecosystem's tooling compares them. v0.29.0 compares them literally, so it matches `go.sum` and `go.mod` versions only against advisories covering every version of a module (Go files write a leading `v` that OSV Go records omit):
+Other spellings are compared the way each ecosystem's tooling compares them:
 
 - **Go.** Module versions match with or without the leading `v` that `go.sum` and `go.mod` write (OSV Go records omit it) and with or without `+incompatible`; pseudo-versions, pre-releases and every other component must be equal. A `go.sum` version that has only a `/go.mod` hash, and that the `go.mod` beside it does not require, was read during version selection and never downloaded or built: it is matched only against advisories covering every version of the module. A version `go.mod` requires is matched in full even when `go.sum` lacks it. `replace` directives do not change what is matched; a finding for a replaced module says what the build uses instead. Nor do `exclude` directives: a compromised version that `go.mod` both requires and excludes is still reported, and the finding says that the go command ignores that requirement.
 - **NuGet.**
@@ -109,9 +105,7 @@ Lockfiles of npm, crates.io, RubyGems and Maven record the registry's own versio
 
 ## Python dependency files
 
-*Coming in the next release.*
-
-v0.29.0 reads installed Python environments only. Aguara does not run uv, Poetry, Pipenv, PDM or pip to read Python dependency files.
+Aguara does not run uv, Poetry, Pipenv, PDM or pip to read Python dependency files.
 
 Only packages resolved from a package index are matched: Git, local path, direct URL, editable and workspace entries have no PyPI identity and are skipped. The exception is a direct URL to a wheel or source distribution on `files.pythonhosted.org`, PyPI's file host, in a requirements file, `uv.lock` or `poetry.lock`: its file name names the release (read with the PyPA file name conventions), and it is matched when the name agrees with the declared one. In a requirements file the reference may be bare, or follow `name @` with or without spaces (`name@url`, `name[extra]@url`).
 
@@ -119,11 +113,11 @@ Names are compared after PEP 503 normalization and versions with PEP 440 equalit
 
 ### Private indexes and mirrors
 
-*Coming in the next release.* Packages from any index are matched by their PyPI name, including private indexes and mirrors: a lockfile cannot show whether a mirror proxies PyPI. An internal package that shares its name with a malicious PyPI package is therefore reported. Read that finding as a dependency-confusion exposure: check which index actually serves the package and pin that index for it.
+Packages from any index are matched by their PyPI name, including private indexes and mirrors: a lockfile cannot show whether a mirror proxies PyPI. An internal package that shares its name with a malicious PyPI package is therefore reported. Read that finding as a dependency-confusion exposure: check which index actually serves the package and pin that index for it.
 
 ### Requirements and constraints files
 
-*Coming in the next release.* In requirements and constraints files only `==` and `===` pins identify a version. Other requirements can match only advisories that cover every version; Aguara does not guess a version for them.
+In requirements and constraints files only `==` and `===` pins identify a version. Other requirements can match only advisories that cover every version; Aguara does not guess a version for them.
 
 **Unpinned entries.**
 
@@ -158,7 +152,7 @@ Names are compared after PEP 503 normalization and versions with PEP 440 equalit
 
 ### Which pip files are discovered
 
-*Coming in the next release.* Only files named `requirements*.txt` and `constraints*.txt` are discovered. pip files under the other common names, `*requirements*.txt` (such as `dev-requirements.txt` or `test_requirements.txt`), `reqs*.txt`, `*-reqs*.txt`, `*_reqs*.txt`, `*.pip` and `requirements/*.txt`, are read only when a discovered file includes them with `-r` or `-c`. Otherwise, when such a file parses as pip requirements and names at least one requirement (pinned or a range) or include, `check` and `audit` list it under `coverage.unsupported_evidence` with reason `requirements_name_not_read`, so the audit asks for review instead of treating it as checked, and its exact pins are matched. A file with a line outside the pip grammar is listed only when it also pins an exact version, so a text file such as prose is not listed, and other names (for example `prereqs.txt`) are not considered. A symbolic link or special file under one of these names is not read, so it is not listed either.
+Only files named `requirements*.txt` and `constraints*.txt` are discovered. pip files under the other common names, `*requirements*.txt` (such as `dev-requirements.txt` or `test_requirements.txt`), `reqs*.txt`, `*-reqs*.txt`, `*_reqs*.txt`, `*.pip` and `requirements/*.txt`, are read only when a discovered file includes them with `-r` or `-c`. Otherwise, when such a file parses as pip requirements and names at least one requirement (pinned or a range) or include, `check` and `audit` list it under `coverage.unsupported_evidence` with reason `requirements_name_not_read`, so the audit asks for review instead of treating it as checked, and its exact pins are matched. A file with a line outside the pip grammar is listed only when it also pins an exact version, so a text file such as prose is not listed, and other names (for example `prereqs.txt`) are not considered. A symbolic link or special file under one of these names is not read, so it is not listed either.
 
 ## Input limits
 
@@ -168,7 +162,7 @@ Legacy `package-lock.json` dependency trees have a 128-level nesting limit and a
 
 This read boundary does not confine parent directories or guarantee that file contents remain unchanged during a check. Installed-package scanning is a separate path.
 
-*Coming in the next release.* Manifests read only to decide whether they need a lockfile are listed as not evaluated instead (see [How manifests are read](#how-manifests-are-read)). A dependency file is also an error when it goes over one of these budgets:
+Manifests read only to decide whether they need a lockfile are listed as not evaluated instead (see [How manifests are read](#how-manifests-are-read)). A dependency file is also an error when it goes over one of these budgets:
 
 | Budget | Limit |
 |---|---|
