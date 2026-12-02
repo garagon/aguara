@@ -64,9 +64,10 @@ jobs:
       #
       # A failure here, such as GitHub refusing the push because this token
       # may not change files under .github/workflows, does not fail the
-      # published release: the step is marked failed with a warning that
-      # gives the manual commands, and verify-release.sh reports an alias
-      # that did not move.
+      # published release: the job continues and stays green (GitHub
+      # reports the step as successful), the run shows the warning with the
+      # manual commands, and verify-release.sh reports an alias that did
+      # not move.
       - name: Update v1 action tag
         if: success()
         continue-on-error: true

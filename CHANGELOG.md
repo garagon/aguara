@@ -93,8 +93,9 @@ them pattern rules.
   EXFIL_014 also applies to those lines. One exception: an EXFIL_002 or
   EXFIL_014 match that continues onto the next line is redacted, and leaves
   the baseline, when that next line gets one of the new findings.
-- Workflows on `garagon/aguara@v1` now run the v0.30.0 Action instead of the
-  v0.6.0 one. With no `version` input they get the same binary as before, the
+- Since 2026-12-02, workflows on `garagon/aguara@v1` run the Action of the
+  newest release, v0.30.0 that day, instead of the v0.6.0 one. With no
+  `version` input they get the same binary as before, the
   newest release, but:
   - the install script comes from the release tag instead of the `main`
     branch;
