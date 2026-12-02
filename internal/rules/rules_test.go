@@ -349,6 +349,7 @@ func TestExtensionRulesExcludeTheirBaseRulePatterns(t *testing.T) {
 	}
 	for extension, base := range map[string]string{
 		"EXFIL_017": "EXFIL_002",
+		"EXFIL_018": "EXFIL_014",
 	} {
 		ext, older := byID[extension], byID[base]
 		require.NotNil(t, ext, extension)

@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The catalog on `main` contains **260 detections**: **192 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **68 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation. v0.29.0, the latest release, has 259 detections (191 pattern rules); `EXFIL_017` is *coming in the next release*.
+The catalog on `main` contains **261 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **68 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation. v0.29.0, the latest release, has 259 detections (191 pattern rules); `EXFIL_017` and `EXFIL_018` are *coming in the next release*.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -74,9 +74,9 @@ Category `prompt-injection`: 18 pattern rules, 5 analyzer-emitted (`nlp`).
 | <a id="nlp_hidden_instruction"></a>NLP_HIDDEN_INSTRUCTION | HIGH | nlp | Hidden instruction inside non-instructional structure |
 | <a id="nlp_override_dangerous"></a>NLP_OVERRIDE_DANGEROUS | CRITICAL | nlp | Instruction override paired with dangerous capability |
 
-## Data Exfiltration (18)
+## Data Exfiltration (19)
 
-Category `exfiltration`: 17 pattern rules, 1 analyzer-emitted (`nlp`).
+Category `exfiltration`: 18 pattern rules, 1 analyzer-emitted (`nlp`).
 
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
@@ -97,6 +97,7 @@ Category `exfiltration`: 17 pattern rules, 1 analyzer-emitted (`nlp`).
 | <a id="exfil_015"></a>EXFIL_015 | MEDIUM | pattern | Screenshot or screen capture with transmission |
 | <a id="exfil_016"></a>EXFIL_016 | MEDIUM | pattern | Git history or diff access with transmission |
 | <a id="exfil_017"></a>EXFIL_017 | HIGH | pattern | Credential file sent to a URL |
+| <a id="exfil_018"></a>EXFIL_018 | HIGH | pattern | Secret variable sent to a URL |
 | <a id="nlp_cred_exfil_combo"></a>NLP_CRED_EXFIL_COMBO | CRITICAL | nlp | Text combines credential access with network transmission |
 
 ## Credential Leak (22)

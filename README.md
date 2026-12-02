@@ -62,7 +62,7 @@ Read the triage line first. `STOP` means a known malicious package, a critical f
 - **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
 - **Committed credentials.** A GitHub token written into an MCP server's `env` block.
 
-These are examples; [RULES.md](RULES.md) lists all 260 detections.
+These are examples; [RULES.md](RULES.md) lists all 261 detections.
 
 ## Where It Fits
 
