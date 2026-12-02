@@ -166,13 +166,14 @@ Go's `regexp` does NOT support lookaheads (`(?!...)`) or lookbehinds. Use `exclu
 1. Create branch `release/vX.Y.Z` from main. Commit the version pins (`cmd/aguara/commands/init.go` scaffold, `action.yml` `DEFAULT_REF`, `Makefile` `INSTALL_SH_TEST_VERSION`, README install snippets and version references) and the `CHANGELOG.md` entry for the release.
 2. Run `VERSION=vX.Y.Z .github/scripts/check-version-pins.sh` until it exits 0.
 3. Push the branch, open the release PR, and merge it once CI passes.
-4. Create an annotated tag on the merge commit and push it: `git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit> && git push origin vX.Y.Z`.
-5. The tag starts two workflows:
+4. Run the Docker release dry run on the merge commit and wait for it to pass: `gh workflow run docker-dry-run.yml --ref main`. It also runs on every PR that touches `Dockerfile`, `.dockerignore`, `docker.yml`, the dry run or `.github/scripts/check-image-layout.sh`. It runs the release image build with the same pinned setup-qemu, setup-buildx, metadata and build-push actions, tag rules (against a simulated `v0.0.1` tag), platforms, build arguments, SBOM and provenance settings, writes the image to a local OCI layout, checks the index (both platforms, the digest the release would sign, SBOM and mode=max provenance per platform), and runs `aguara version` and `id -u` on amd64 and on arm64 under QEMU. It has a read-only token and never logs in, pushes or signs: `docker/login-action`, the push to ghcr.io, `cosign-installer` and the signature are first exercised on the tag. `docker_workflows_test.go` fails when the two workflows' action pins, tag rules, platforms, build arguments, SBOM or provenance settings differ, so bump Docker actions in both files together.
+5. Create an annotated tag on the merge commit and push it: `git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit> && git push origin vX.Y.Z`.
+6. The tag starts two workflows:
    - `.github/workflows/release.yml` runs GoReleaser (`.goreleaser.yml`): linux/darwin/windows amd64+arm64 archives built with `-trimpath`, `checksums.txt` signed with Cosign keyless (`checksums.txt.bundle`), an SPDX SBOM per archive (syft), the Homebrew formula in `garagon/homebrew-tap`, and a GitHub-native changelog as the release body.
    - `.github/workflows/docker.yml` builds the multi-arch image, pushes it to `ghcr.io/garagon/aguara` with SBOM and SLSA provenance attestations, and signs it at its digest with Cosign.
-6. Run `VERSION=vX.Y.Z .github/scripts/verify-release.sh` from a clean machine: it verifies the checksum signature and archive hash, runs the binary, verifies the image signature, runs the image on the host architecture, and checks its SBOM and provenance. Do not announce the release before it passes.
-7. Replace the generated release body with written release notes (`gh release edit vX.Y.Z --notes-file <file>`); the release body is not a copy of `CHANGELOG.md`.
-8. Delete the release branch locally and remotely.
+7. Run `VERSION=vX.Y.Z .github/scripts/verify-release.sh` from a clean machine: it verifies the checksum signature and archive hash, runs the binary, verifies the image signature, runs the image on the host architecture, and checks its SBOM and provenance. Do not announce the release before it passes.
+8. Replace the generated release body with written release notes (`gh release edit vX.Y.Z --notes-file <file>`); the release body is not a copy of `CHANGELOG.md`.
+9. Delete the release branch locally and remotely.
 
 ## Community Contributions
 

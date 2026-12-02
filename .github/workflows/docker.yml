@@ -1,3 +1,9 @@
+# Publishes the release image: builds linux/amd64 and linux/arm64, pushes
+# them to ghcr.io with SBOM and SLSA provenance attestations, and signs the
+# index digest with Cosign keyless. A release tag push starts it.
+#
+# docker-dry-run.yml rehearses this build on pull requests without pushing
+# or signing; docker_workflows_test.go fails when the two files drift apart.
 name: Docker
 
 on:

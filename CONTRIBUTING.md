@@ -221,7 +221,17 @@ CI currently does not gate on self-scan output; rule coverage is asserted by the
 VERSION=vX.Y.Z .github/scripts/check-version-pins.sh
 ```
 
-The script exits non-zero with a per-location `DRIFT:` report listing every file that still references the prior version. Fix each one on the release branch (`release/vX.Y.Z`, together with the CHANGELOG entry), re-run until it exits 0, and merge the release PR. Then create an annotated tag on the merge commit and push it:
+The script exits non-zero with a per-location `DRIFT:` report listing every file that still references the prior version. Fix each one on the release branch (`release/vX.Y.Z`, together with the CHANGELOG entry), re-run until it exits 0, and merge the release PR.
+
+The image workflow (`.github/workflows/docker.yml`) only runs on a release tag, so rehearse it on the merge commit before tagging and wait for the run to pass:
+
+```bash
+gh workflow run docker-dry-run.yml --ref main
+```
+
+The dry run also runs on pull requests that change `Dockerfile`, `.dockerignore`, `docker.yml`, the dry run itself or `.github/scripts/check-image-layout.sh`. It uses the same pinned setup-qemu, setup-buildx, metadata and build-push actions, tag rules, platforms, build arguments, SBOM and provenance settings as the release job, with a simulated `v0.0.1` tag, and writes the image to a local OCI layout instead of pushing it. It then checks that the image index lists linux/amd64 and linux/arm64 at the digest the release would sign, that each platform has an SPDX SBOM and mode=max SLSA provenance recording the version and commit, and that `aguara version` reports them and the container runs as UID 10001 on both platforms (arm64 under QEMU). Its token is read-only and it never logs in, pushes or signs, so logging in to ghcr.io, the push and the Cosign signature are still first exercised on the tag. `docker_workflows_test.go` fails when the two workflows' action pins, tag rules, platforms, build arguments, SBOM or provenance settings differ, so update Docker actions in both files together.
+
+Then create an annotated tag on the merge commit and push it:
 
 ```bash
 git tag -a vX.Y.Z -m "Aguara vX.Y.Z" <merge-commit>

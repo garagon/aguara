@@ -1,0 +1,157 @@
+# Rehearses the release image job in docker.yml before a tag exists.
+#
+# Runs the same pinned setup-qemu, setup-buildx, metadata and build-push
+# actions with the same tag rules, platforms, build arguments, SBOM and
+# provenance settings, but writes the multi-platform image, with its
+# attestations, to a local OCI layout instead of pushing it. The token is
+# read-only and nothing is logged in to, pushed or signed, so pull requests
+# from forks can run it. docker_workflows_test.go fails when this file and
+# docker.yml drift apart.
+#
+# First exercised on a release tag, not here: docker/login-action, the push
+# to ghcr.io, cosign-installer and the keyless signature of the digest.
+name: Docker release dry run
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
+      - ".github/workflows/docker-dry-run.yml"
+      - ".github/scripts/check-image-layout.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/garagon/aguara
+      # The release tag the metadata step is told it is building. Never pushed.
+      RELEASE_SIM_TAG: v0.0.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # metadata-action with `context: git` reads the ref and commit from the
+      # local checkout. Detach HEAD at a local release-shaped tag and drop the
+      # other refs that point at it, so the tag is the only ref it can see and
+      # the semver rules run as they do on a tag push. The commit stays
+      # github.sha.
+      - name: Simulate a release tag checkout
+        run: |
+          set -euo pipefail
+          git checkout --quiet --detach
+          git for-each-ref --format='%(refname)' --points-at HEAD refs/heads refs/remotes |
+            while read -r ref; do git update-ref -d "$ref"; done
+          git tag "$RELEASE_SIM_TAG"
+          decoration=$(git show -s --pretty=%D HEAD)
+          test "${decoration#grafted, }" = "HEAD, tag: $RELEASE_SIM_TAG"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          context: git
+          images: ghcr.io/garagon/aguara
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # The release build and signing steps consume version, tags and labels.
+      # The tags output lists latest twice (the explicit raw rule plus the
+      # semver rules' automatic latest), so compare distinct tags.
+      - name: Check metadata outputs
+        shell: bash
+        env:
+          META_VERSION: ${{ steps.meta.outputs.version }}
+          META_TAGS: ${{ steps.meta.outputs.tags }}
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        run: |
+          set -euo pipefail
+          version=${RELEASE_SIM_TAG#v}
+          test "$META_VERSION" = "$version"
+          expected=$(printf '%s\n' "$IMAGE:$version" "$IMAGE:${version%.*}" "$IMAGE:latest" | sort -u)
+          actual=$(printf '%s\n' "$META_TAGS" | sed '/^$/d' | sort -u)
+          if [ "$actual" != "$expected" ]; then
+            printf 'tags:\n%s\nwant:\n%s\n' "$actual" "$expected"
+            exit 1
+          fi
+          for label in \
+            "org.opencontainers.image.version=$version" \
+            "org.opencontainers.image.revision=$GITHUB_SHA" \
+            "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"; do
+            grep -Fxq "$label" <<<"$META_LABELS" || { echo "missing label: $label"; exit 1; }
+          done
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          push: false
+          # An OCI layout keeps the multi-platform index and its SBOM and
+          # provenance attestation manifests, which neither the docker
+          # exporter nor a build without output does.
+          outputs: type=oci,dest=${{ runner.temp }}/image-oci,tar=false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+
+      - name: Check image index and attestations
+        env:
+          LAYOUT: ${{ runner.temp }}/image-oci
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIFF_IDS_DIR: ${{ runner.temp }}/diff-ids
+        run: |
+          set -euo pipefail
+          mkdir -p "$DIFF_IDS_DIR"
+          COMMIT="$GITHUB_SHA" .github/scripts/check-image-layout.sh
+
+      # Load each platform from the same builder (every layer is a cache hit),
+      # check it has the layers recorded in the layout, then run it. arm64
+      # runs under QEMU.
+      - name: Run the image on each platform
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIFF_IDS_DIR: ${{ runner.temp }}/diff-ids
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            arch=${platform#linux/}
+            docker buildx build --quiet --load --platform "$platform" \
+              --provenance=false --sbom=false \
+              --build-arg "VERSION=$VERSION" --build-arg "COMMIT=$GITHUB_SHA" \
+              --tag "aguara-dry-run:$arch" .
+            loaded=$(docker image inspect --format '{{json .RootFS.Layers}}' "aguara-dry-run:$arch" | jq -c .)
+            test "$loaded" = "$(jq -c . "$DIFF_IDS_DIR/$arch.json")"
+
+            run=(docker run --rm --platform "$platform" --network none --read-only
+              --cap-drop ALL --security-opt no-new-privileges)
+            out=$("${run[@]}" "aguara-dry-run:$arch" --no-update-check version)
+            test "$out" = "aguara $VERSION (commit: $GITHUB_SHA)"
+            test "$("${run[@]}" --entrypoint id "aguara-dry-run:$arch" -u)" = 10001
+            echo "$platform: $out, uid 10001"
+          done
