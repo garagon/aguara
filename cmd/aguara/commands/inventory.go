@@ -28,6 +28,8 @@ server targets and policies across two copies of a project. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
+With --docker-profile, inspect an exported Docker MCP profile or compare two
+exports of the same profile. Neither mode consults installed clients.
 No recursive search, server startup, network access or project settings execution.
 A partial inventory writes its report and exits 2. For settings comparisons,
 it lists skipped files separately and shows changes only in files it could
@@ -38,7 +40,8 @@ compare in full.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
-	cmd.Flags().String("compare-to", "", "Earlier settings directory, or earlier capture with --capture")
+	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
+	cmd.Flags().String("compare-to", "", "Earlier settings directory, tool capture or Docker MCP profile export")
 	cmd.Flags().Bool("user-snapshots", false, "Compare two explicit copies of user settings instead of project settings")
 	rootCmd.AddCommand(cmd)
 }
@@ -54,31 +57,43 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	var report *discover.InventoryReport
 	var err error
 	user, _ := cmd.Flags().GetBool("user-snapshots")
+	docker := cmd.Flags().Changed("docker-profile")
+	if docker && (user || cmd.Flags().Changed("capture") || dir != "") {
+		return errors.New("--docker-profile requires a file and cannot be combined with a directory, --capture or --user-snapshots")
+	}
 	if user && (cmd.Flags().Changed("capture") || !cmd.Flags().Changed("compare-to") || dir == "") {
 		return errors.New("--user-snapshots requires two explicit directories and cannot be combined with --capture")
 	}
-	if cmd.Flags().Changed("capture") {
-		current, _ := cmd.Flags().GetString("capture")
+	if cmd.Flags().Changed("capture") || docker {
+		mode, kind := "capture", "capture"
+		if docker {
+			mode, kind = "docker-profile", "Docker MCP profile"
+		}
+		current, _ := cmd.Flags().GetString(mode)
 		if dir != "" || current == "" {
-			return errors.New("--capture requires a file and cannot be combined with a project directory")
+			return fmt.Errorf("--%s requires a file and cannot be combined with a project directory", mode)
 		}
 		var previous string
 		if cmd.Flags().Changed("compare-to") {
 			previous, _ = cmd.Flags().GetString("compare-to")
 			if previous == "" {
-				return errors.New("--compare-to requires an earlier capture file")
+				return fmt.Errorf("--compare-to requires an earlier %s file", kind)
 			}
 		}
 		if flagOutput != "" {
 			if out, statErr := os.Stat(flagOutput); statErr == nil {
 				for _, path := range []string{current, previous} {
 					if in, e := os.Stat(path); e == nil && os.SameFile(out, in) {
-						return errors.New("output must not overwrite an input capture")
+						return fmt.Errorf("output must not overwrite an input %s", kind)
 					}
 				}
 			}
 		}
-		report, err = discover.InventoryCapture(cmd.Context(), current, previous)
+		if docker {
+			report, err = discover.InventoryDockerProfile(cmd.Context(), current, previous)
+		} else {
+			report, err = discover.InventoryCapture(cmd.Context(), current, previous)
+		}
 	} else if cmd.Flags().Changed("compare-to") {
 		previous, _ := cmd.Flags().GetString("compare-to")
 		if dir == "" || previous == "" {
@@ -117,7 +132,7 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		if flagFormat == "json" {
 			return output.EncodeJSONReport(w, reportHeader(nil), report)
 		}
-		if cmd.Flags().Changed("compare-to") && dir != "" {
+		if cmd.Flags().Changed("compare-to") && (dir != "" || docker) {
 			_, err := io.WriteString(w, approvalText(report))
 			return err
 		}
@@ -149,7 +164,8 @@ func checkInventoryOutput(output string, user bool, dirs ...string) error {
 			return err
 		}
 		for _, file := range files {
-			if !strings.EqualFold(filepath.Base(output), filepath.Base(file)) {
+			profile := filepath.Base(file) == "*.md" && strings.EqualFold(filepath.Ext(output), ".md")
+			if !profile && !strings.EqualFold(filepath.Base(output), filepath.Base(file)) {
 				continue
 			}
 			folder, statErr := root.Stat(filepath.Dir(file))
@@ -204,7 +220,7 @@ func approvalText(r *discover.InventoryReport) string {
 		fmt.Fprintf(&b, "No supported %s settings found in either directory.\n", r.Scope)
 		return b.String()
 	}
-	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.ServerIdentityChanges)+len(d.Policies) == 0 {
+	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.ServerIdentityChanges)+len(d.Policies)+len(d.Selections) == 0 {
 		if r.Partial {
 			b.WriteString("The compared settings are unchanged. Skipped files remain unverified.\n")
 		} else {
@@ -216,16 +232,16 @@ func approvalText(r *discover.InventoryReport) string {
 	}
 	for _, c := range d.Changes {
 		target := c.Selector
-		if c.Location != "" {
-			target = c.Location + "  " + target
-		}
 		if c.Server != "" {
 			target = c.Server + " / server default"
 			if c.Tool != "" {
 				target = c.Server + " / " + c.Tool
 			}
 		}
-		fmt.Fprintf(&b, "  %s  %s  %s: %s -> %s\n", inventoryClient(c.Client), c.File, target, c.Before, c.After)
+		if c.Location != "" {
+			target = c.Location + "  " + target
+		}
+		fmt.Fprintf(&b, "  %s  %s  %s: %s -> %s\n", inventoryClient(c.Client), c.File, target, approvalLabel(c.Before), approvalLabel(c.After))
 	}
 	serverLabel := func(location, server string) string {
 		if location != "" {
@@ -264,6 +280,12 @@ func approvalText(r *discover.InventoryReport) string {
 			fmt.Fprintf(&b, "  %s  %s  %s / %s: %s -> %s\n", client, f.File, f.Server, f.Filter, filterText(f.Before), filterText(f.After))
 		}
 	}
+	if len(d.Selections) > 0 {
+		b.WriteString("Server and tool selections (not approvals):\n")
+		for _, c := range d.Selections {
+			fmt.Fprintf(&b, "  %s  %s  %s: %s -> %s\n", inventoryClient(c.Client), c.File, c.Setting, filterText(c.Before), filterText(c.After))
+		}
+	}
 	if len(d.Policies) > 0 {
 		b.WriteString("Policy settings:\n")
 		for _, p := range d.Policies {
@@ -290,6 +312,22 @@ func approvalText(r *discover.InventoryReport) string {
 
 func inventoryClient(client string) string {
 	switch client {
+	case "gitlab-duo":
+		return "GitLab Duo"
+	case "qwen-code":
+		return "Qwen Code"
+	case "kimi-code":
+		return "Kimi Code"
+	case "goose":
+		return "Goose"
+	case "claude-subagent":
+		return "Claude Code subagent"
+	case "copilot-profile":
+		return "Copilot profile"
+	case "codex-plugin":
+		return "Codex plugin"
+	case "docker-mcp":
+		return "Docker MCP Toolkit"
 	case "codex":
 		return "Codex"
 	case "claude-code":
@@ -335,6 +373,87 @@ func filterText(names []string) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
+func approvalLabel(value string) string {
+	switch value {
+	case "approve_all":
+		return "all current and future tools"
+	case "selected":
+		return "named tools only"
+	case "trust_if_workspace_trusted":
+		return "skip confirmation in a trusted workspace"
+	default:
+		return value
+	}
+}
+
+func writeProfileSettings(b *strings.Builder, s discover.InventorySource) {
+	if s.PluginMCPFile != "" {
+		fmt.Fprintf(b, "  MCP configuration: %s\n", s.PluginMCPFile)
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.Selections)) {
+		label := key
+		switch key {
+		case "mcpServers":
+			label = "Referenced servers"
+		case "apps":
+			label = "Registered connections"
+		case "tools", "disallowedTools":
+			label = key + " (scoped selectors only)"
+		}
+		fmt.Fprintf(b, "  %s: %s\n", label, filterText(s.Selections[key]))
+	}
+	flag := func(key string, value *bool) {
+		if value != nil {
+			fmt.Fprintf(b, "    %s: %t\n", key, *value)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Inherited)) {
+		o := s.Inherited[name]
+		fmt.Fprintf(b, "  Inherited server settings: %s\n", name)
+		flag("enabled", o.Enabled)
+		flag("deferred", o.Deferred)
+		writeToolSettings(b, discover.Declaration{Allow: o.Allow, Deny: o.Deny}, false)
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.Plugins)) {
+		p := s.Plugins[key]
+		fmt.Fprintf(b, "  Plugin settings: %s\n", key)
+		flag("enabled", p.Enabled)
+		for _, name := range slices.Sorted(maps.Keys(p.Overrides)) {
+			o := p.Overrides[name]
+			fmt.Fprintf(b, "  Server override: %s / %s\n", key, name)
+			flag("enabled", o.Enabled)
+			writeToolSettings(b, discover.Declaration{Allow: o.Allow, Deny: o.Deny, DefaultApprovalMode: o.DefaultApprovalMode, ToolApprovalModes: o.ToolApprovalModes}, false)
+		}
+	}
+}
+
+func writeToolSettings(b *strings.Builder, entry discover.Declaration, shared bool) {
+	if entry.DefaultApprovalMode != "" {
+		fmt.Fprintf(b, "    default approval: %s\n", approvalLabel(entry.DefaultApprovalMode))
+	}
+	for _, name := range slices.Sorted(maps.Keys(entry.ToolApprovalModes)) {
+		fmt.Fprintf(b, "    approval (%s): %s\n", name, entry.ToolApprovalModes[name])
+	}
+	for _, filter := range []struct {
+		label string
+		names []string
+	}{
+		{"allow", entry.Allow}, {"deny", entry.Deny}, {"auto-approve", entry.AutoApprove},
+	} {
+		if filter.names != nil {
+			value := strings.Join(filter.names, ", ")
+			if len(filter.names) == 0 {
+				value = "[]"
+			}
+			label := filter.label
+			if label == "allow" && shared {
+				label = "allow (Copilot CLI)"
+			}
+			fmt.Fprintf(b, "    %s: %s\n", label, value)
+		}
+	}
+}
+
 func inventoryText(r *discover.InventoryReport) string {
 	if r.Advertised != nil {
 		return advertisedText(r.Advertised)
@@ -359,6 +478,7 @@ func inventoryText(r *discover.InventoryReport) string {
 	}
 	for _, s := range r.Sources {
 		fmt.Fprintf(&b, "\n%s  %s  [%s]\n", s.Client, s.File, s.Scope)
+		writeProfileSettings(&b, s)
 		if s.Client == "coderabbit" {
 			fmt.Fprintln(&b, "  Repository policy only. Cloud connections are unknown.")
 			if s.Usage != "" {
@@ -394,30 +514,16 @@ func inventoryText(r *discover.InventoryReport) string {
 		}
 		for _, entry := range s.Servers {
 			fmt.Fprintf(&b, "  %s  %s  state: %s\n", entry.Name, entry.Transport, entry.State)
-			if entry.DefaultApprovalMode != "" {
-				fmt.Fprintf(&b, "    default approval: %s\n", entry.DefaultApprovalMode)
+			if entry.Deferred != nil {
+				fmt.Fprintf(&b, "    deferred: %t\n", *entry.Deferred)
 			}
-			for _, name := range slices.Sorted(maps.Keys(entry.ToolApprovalModes)) {
-				fmt.Fprintf(&b, "    approval (%s): %s\n", name, entry.ToolApprovalModes[name])
+			if entry.DockerGateway != "" {
+				fmt.Fprintf(&b, "    Docker MCP gateway: %s\n", entry.DockerGateway)
 			}
-			for _, filter := range []struct {
-				label string
-				names []string
-			}{
-				{"allow", entry.Allow}, {"deny", entry.Deny}, {"auto-approve", entry.AutoApprove},
-			} {
-				if filter.names != nil {
-					value := strings.Join(filter.names, ", ")
-					if len(filter.names) == 0 {
-						value = "[]"
-					}
-					label := filter.label
-					if label == "allow" && s.Client == "shared-mcp" {
-						label = "allow (Copilot CLI)"
-					}
-					fmt.Fprintf(&b, "    %s: %s\n", label, value)
-				}
+			if entry.DockerSource != "" {
+				fmt.Fprintf(&b, "    Docker source: %s\n", entry.DockerSource)
 			}
+			writeToolSettings(&b, entry, s.Client == "shared-mcp")
 		}
 		for _, code := range s.Issues {
 			fmt.Fprintf(&b, "  Warning: %s\n", strings.ReplaceAll(code, "_", " "))

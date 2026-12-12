@@ -88,7 +88,7 @@ func resetFlags() {
 			_ = f.Value.Set(f.DefValue)
 			f.Changed = false
 		}
-		for _, name := range []string{"severity", "format", "fail-on", "rules", "baseline", "stdin-filename", "root", "capture", "compare-to"} {
+		for _, name := range []string{"severity", "format", "fail-on", "rules", "baseline", "stdin-filename", "root", "capture", "compare-to", "docker-profile"} {
 			if f := c.Flags().Lookup(name); f != nil {
 				f.Changed = false
 			}

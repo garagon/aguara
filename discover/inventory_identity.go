@@ -15,6 +15,7 @@ import (
 // be identified, not that the other side introduced a new component.
 type serverIdentity struct {
 	command, entrypoint, origin, path [32]byte
+	profile, image, source            [32]byte
 }
 
 func identityChanges(from, to string, a, b serverIdentity) []string {
@@ -24,7 +25,7 @@ func identityChanges(from, to string, a, b serverIdentity) []string {
 	var changed []string
 	// "remote" records a URL without a specific transport. An explicit
 	// spelling of HTTP is not evidence of switching from SSE.
-	if from != "remote" && to != "remote" && (from == "sse") != (to == "sse") {
+	if from != "remote" && to != "remote" && ((from == "sse") != (to == "sse") || (from == "ws") != (to == "ws")) {
 		changed = append(changed, "transport")
 	}
 	diff := func(x, y [32]byte) bool {
@@ -40,6 +41,15 @@ func identityChanges(from, to string, a, b serverIdentity) []string {
 	}
 	if diff(a.path, b.path) {
 		changed = append(changed, "path")
+	}
+	if diff(a.profile, b.profile) {
+		changed = append(changed, "profile")
+	}
+	if diff(a.image, b.image) {
+		changed = append(changed, "image")
+	}
+	if diff(a.source, b.source) {
+		changed = append(changed, "source")
 	}
 	return changed
 }
@@ -160,7 +170,7 @@ func (id *serverIdentity) endpoint(u *url.URL) {
 			return
 		}
 		port = strconv.Itoa(int(n))
-		if u.Scheme == "http" && port == "80" || u.Scheme == "https" && port == "443" {
+		if (u.Scheme == "http" || u.Scheme == "ws") && port == "80" || (u.Scheme == "https" || u.Scheme == "wss") && port == "443" {
 			port = ""
 		}
 	}

@@ -19,6 +19,17 @@ type ApprovalDiff struct {
 	Servers               []ServerStateChange    `json:"servers"`
 	ServerIdentityChanges []ServerIdentityChange `json:"server_identity_changes,omitempty"`
 	Policies              []PolicyChange         `json:"policies,omitempty"`
+	Selections            []SelectionChange      `json:"selections,omitempty"`
+}
+
+// SelectionChange compares literal lists from a settings file. A pattern
+// is not expanded against servers or tools in a different scope.
+type SelectionChange struct {
+	Client  string   `json:"client"`
+	File    string   `json:"file"`
+	Setting string   `json:"setting"`
+	Before  []string `json:"before"`
+	After   []string `json:"after"`
 }
 
 // PartialApprovalDiff contains changes only for files that could be
@@ -109,13 +120,14 @@ func compareInventory(ctx context.Context, current, previous, scope string) (*In
 	if err != nil {
 		return nil, err
 	}
+	paths = append(paths, profileComparisons(old, now)...)
+	if scope == "project" {
+		paths = append(paths, sourceSpec{"codex-plugin", portableManifest})
+	}
 	now.BaselineIssues = old.issuesByFile()
 	currentIssues := now.issuesByFile()
 	var compared, skipped []string
-	d := &ApprovalDiff{
-		BaselineFiles: []string{}, Changes: []ApprovalChange{},
-		Filters: []ToolFilterChange{}, Servers: []ServerStateChange{},
-	}
+	d := newApprovalDiff()
 	for _, spec := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -177,6 +189,10 @@ func (r *InventoryReport) issuesByFile() map[string][]string {
 	return issues
 }
 
+func newApprovalDiff() *ApprovalDiff {
+	return &ApprovalDiff{BaselineFiles: []string{}, Changes: []ApprovalChange{}, Filters: []ToolFilterChange{}, Servers: []ServerStateChange{}}
+}
+
 func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 	// The selector budget can run out after producing some changes.
 	// Commit all changes together or none of them.
@@ -198,12 +214,14 @@ func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 	d.Servers = append(d.Servers, file.Servers...)
 	d.ServerIdentityChanges = append(d.ServerIdentityChanges, file.ServerIdentityChanges...)
 	d.Policies = append(d.Policies, file.Policies...)
+	d.Selections = append(d.Selections, file.Selections...)
 	return true
 }
 
 func (r *InventoryReport) sourceFor(spec sourceSpec) InventorySource {
 	for _, src := range r.Sources {
-		sameFile := src.File == spec.file || (spec.file == copilotPermissions && src.File == copilotLegacyPermissions)
+		sameFile := src.File == spec.file || (spec.file == copilotPermissions && src.File == copilotLegacyPermissions) ||
+			(spec.file == portableManifest && src.File == legacyManifest)
 		if src.Client == spec.client && sameFile && src.Scope == r.Scope {
 			return src
 		}
@@ -232,6 +250,22 @@ func approvalKeys[V any](old, now map[string]V) []string {
 }
 
 func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
+	for _, key := range approvalKeys(a.references, b.references) {
+		from, was := a.references[key]
+		to, is := b.references[key]
+		if was && is && from != to {
+			d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, key, "previous", "changed"})
+		}
+	}
+	if spec.client == "codex" || spec.client == "codex-plugin" {
+		d.comparePlugins(spec, a, b)
+	}
+	for _, key := range approvalKeys(a.Selections, b.Selections) {
+		if strings.HasPrefix(key, gatewayPrefix) {
+			continue // compared with the declaration that starts the gateway
+		}
+		d.selection(spec, b.scopedSetting(key), a.Selections[key], b.Selections[key])
+	}
 	add := func(setting, before, after string) {
 		d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, setting, orUnspecified(before), orUnspecified(after)})
 	}
@@ -285,6 +319,18 @@ func serversByName(entries []Declaration) map[string]Declaration {
 
 func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource) {
 	before, after := serversByName(old.Servers), serversByName(now.Servers)
+	if spec.client == "kimi-code" {
+		for _, name := range approvalKeys(old.Inherited, now.Inherited) {
+			from, to := old.kimiSettings(name, before[name]), now.kimiSettings(name, after[name])
+			d.compareFlag(spec, name, "enabled", from.Enabled, to.Enabled)
+			if from.Enabled != nil && !*from.Enabled && to.Enabled != nil && !*to.Enabled {
+				continue
+			}
+			d.compareFlag(spec, name, "deferred", from.Deferred, to.Deferred)
+			d.filter(spec, name, "enabledTools", from.Allow, to.Allow)
+			d.filter(spec, name, "disabledTools", from.Deny, to.Deny)
+		}
+	}
 	location := ""
 	if now.projectKey != [32]byte{} {
 		location = now.Scope
@@ -306,51 +352,83 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource)
 		}
 		if a.Name != "" && b.Name != "" {
 			changed := identityChanges(a.Transport, b.Transport, old.identities[name], now.identities[name])
+			if a.DockerSource != b.DockerSource {
+				changed = append(changed, "source")
+			}
 			if len(changed) > 0 {
 				d.ServerIdentityChanges = append(d.ServerIdentityChanges, ServerIdentityChange{
 					Client: spec.client, File: spec.file, Server: name, Location: location, Changed: changed})
 			}
 		}
 		filter := func(key string, from, to []string) {
-			if (from == nil) != (to == nil) || !slices.Equal(from, to) {
-				d.Filters = append(d.Filters, ToolFilterChange{spec.client, spec.file, name, key, from, to})
+			d.filter(spec, name, key, from, to)
+		}
+		if a.DockerGateway != "" || b.DockerGateway != "" {
+			key := gatewayKey(name)
+			if a.DockerGateway != b.DockerGateway {
+				d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, now.scopedSetting(key + "mode"), orUnspecified(a.DockerGateway), orUnspecified(b.DockerGateway)})
+			}
+			for _, field := range []string{key + "servers", key + "tools"} {
+				d.selection(spec, now.scopedSetting(field), old.Selections[field], now.Selections[field])
 			}
 		}
+		_, wasInherited := old.Inherited[name]
+		_, isInherited := now.Inherited[name]
+		if wasInherited || isInherited {
+			continue // already compared across both Kimi forms
+		}
 		switch spec.client {
+		case "gitlab-duo":
+			if a.DefaultApprovalMode == "" && b.DefaultApprovalMode == "" {
+				d.autoApprove(spec, name, a, b)
+			} else {
+				// Switching to all tools does not revoke named approvals.
+				d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name, Before: duoMode(a), After: duoMode(b)})
+			}
+		case "qwen-code":
+			filter("includeTools", a.Allow, b.Allow)
+			filter("excludeTools", a.Deny, b.Deny)
+			d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name, Before: a.DefaultApprovalMode, After: b.DefaultApprovalMode})
+		case "goose":
+			filter("available_tools", a.Allow, b.Allow)
 		case "codex":
 			filter("enabled_tools", a.Allow, b.Allow)
 			filter("disabled_tools", a.Deny, b.Deny)
 		case "kiro", "cline":
 			filter("disabledTools", a.Deny, b.Deny)
 			d.autoApprove(spec, name, a, b)
-		case "devin", "antigravity", "factory-droid":
+		case "devin", "antigravity", "factory-droid", "kimi-code":
+			d.compareFlag(spec, name, "deferred", a.Deferred, b.Deferred)
 			filter("enabledTools", a.Allow, b.Allow)
 			filter("disabledTools", a.Deny, b.Deny)
-		case "copilot-cli", "shared-mcp":
+		case "copilot-cli", "shared-mcp", "copilot-profile", "docker-mcp":
 			filter("tools", a.Allow, b.Allow)
 		}
-		if spec.client != "codex" {
+		if spec.client == "codex" {
+			d.codexApprovals(spec, name, "", a, b)
+		}
+	}
+}
+
+func (d *ApprovalDiff) codexApprovals(spec sourceSpec, name, location string, a, b Declaration) {
+	// When the allowlist is exhaustive, every tool may already have
+	// its own mode. Never report a default that applies to none of them.
+	reportDefault := a.DefaultApprovalMode != b.DefaultApprovalMode &&
+		(a.canUseDefault(b) || b.canUseDefault(a))
+	if reportDefault {
+		d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name, Location: location,
+			Before: a.DefaultApprovalMode, After: b.DefaultApprovalMode})
+	}
+	for _, tool := range approvalKeys(a.ToolApprovalModes, b.ToolApprovalModes) {
+		if a.excludesTool(tool) && b.excludesTool(tool) {
 			continue
 		}
-		// When the allowlist is exhaustive, every tool may already have
-		// its own mode. Never report a default that applies to none of them.
-		reportDefault := a.DefaultApprovalMode != b.DefaultApprovalMode &&
-			(a.canUseDefault(b) || b.canUseDefault(a))
-		if reportDefault {
-			d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name,
-				Before: a.DefaultApprovalMode, After: b.DefaultApprovalMode})
+		from, to := a.approvalFor(tool), b.approvalFor(tool)
+		if reportDefault && from == a.DefaultApprovalMode && to == b.DefaultApprovalMode {
+			continue // already covered by the server default
 		}
-		for _, tool := range approvalKeys(a.ToolApprovalModes, b.ToolApprovalModes) {
-			if a.excludesTool(tool) && b.excludesTool(tool) {
-				continue
-			}
-			from, to := a.approvalFor(tool), b.approvalFor(tool)
-			if reportDefault && from == a.DefaultApprovalMode && to == b.DefaultApprovalMode {
-				continue // already covered by the server default
-			}
-			d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name,
-				Tool: tool, Before: from, After: to})
-		}
+		d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name, Location: location,
+			Tool: tool, Before: from, After: to})
 	}
 }
 
@@ -428,8 +506,8 @@ type selectorIndex struct {
 func indexSelectors(client string, list map[string][]string) selectorIndex {
 	r := selectorIndex{client: client, actions: make(map[string]string)}
 	order := []string{"deny", "ask", "allow"}
-	if client == "devin" {
-		// Within one Devin file an equally specific allow outranks ask.
+	if client == "devin" || client == "goose" {
+		// Within one Devin or Goose file an equally specific allow outranks ask.
 		order = []string{"deny", "allow", "ask"}
 	}
 	for _, action := range order {
