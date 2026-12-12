@@ -1,0 +1,186 @@
+package discover
+
+import (
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Offline interpretation, not protocol negotiation. See
+// https://modelcontextprotocol.io/specification/2026-07-28/changelog
+const currentMCP = "2026-07-28"
+
+// PageCache reports the server's hint for a single tools/list page. Aguara
+// never caches these results or considers them fresh based on a hint.
+type PageCache struct {
+	CacheScope string  `json:"cache_scope"`
+	TTLMillis  float64 `json:"ttl_ms"`
+}
+
+// HeaderParameters counts declared parameter-to-header mappings. A
+// sensitive-looking parameter name is a review hint, not evidence of a leak.
+type HeaderParameters struct {
+	Count          int `json:"count"`
+	SensitiveNames int `json:"sensitive_names"`
+}
+
+func (c *capture) readProtocol(params object, first, discovery bool) bool {
+	meta, isObject := params["_meta"].(object)
+	if _, exists := params["_meta"]; exists && !isObject {
+		c.issue("invalid_request_meta")
+		return false
+	}
+	version, present := meta["io.modelcontextprotocol/protocolVersion"]
+	if !present {
+		// Older captures have no per-request version. Don't guess a version
+		// from an SDK, a response field, or the name of the client.
+		if discovery || c.ProtocolVersion != "" {
+			c.issue("protocol_mismatch")
+			return false
+		}
+		return true
+	}
+	if version != currentMCP {
+		c.issue("unsupported_protocol")
+		return false
+	}
+	if !first && c.ProtocolVersion == "" {
+		c.issue("protocol_mismatch")
+		return false
+	}
+	if _, ok := meta["io.modelcontextprotocol/clientCapabilities"].(object); !ok {
+		c.issue("invalid_request_meta")
+		return false
+	}
+	c.ProtocolVersion = currentMCP
+	return true
+}
+
+func (c *capture) complete(result object) bool {
+	kind, present := result["resultType"]
+	switch {
+	case kind == "input_required":
+		c.issue("input_required")
+	case kind == "complete", !present && c.ProtocolVersion == "":
+		return true
+	default:
+		c.issue("invalid_result_type")
+	}
+	return false
+}
+
+func cachePolicy(result object) (PageCache, bool) {
+	n, ok := result["ttlMs"].(json.Number)
+	scope, _ := result["cacheScope"].(string)
+	if !ok || (scope != "public" && scope != "private") {
+		return PageCache{}, false
+	}
+	ttl, err := n.Float64()
+	return PageCache{CacheScope: scope, TTLMillis: ttl}, err == nil && ttl >= 0
+}
+
+func (c *capture) readDiscovery(result object) bool {
+	if result["resultType"] == "input_required" {
+		c.issue("input_required")
+		return false
+	}
+	versions, _ := result["supportedVersions"].([]any)
+	caps, _ := result["capabilities"].(object)
+	_, cacheOK := cachePolicy(result)
+	if result["resultType"] != "complete" || !cacheOK || !slices.Contains(versions, any(currentMCP)) || caps == nil {
+		c.issue("invalid_discovery")
+		return false
+	}
+	// A fixed vocabulary prevents leaking server-provided extension names,
+	// instructions, implementation details or opaque identifiers.
+	for _, key := range []string{"completions", "logging", "prompts", "resources", "tools"} {
+		if _, ok := caps[key].(object); ok {
+			c.Capabilities = append(c.Capabilities, key)
+		}
+	}
+	if !slices.Contains(c.Capabilities, "tools") {
+		c.issue("capability_mismatch")
+	}
+	extensions, _ := caps["extensions"].(object)
+	for _, name := range []string{"skills", "tasks"} {
+		if _, ok := extensions["io.modelcontextprotocol/"+name].(object); ok {
+			c.Extensions = append(c.Extensions, name)
+		}
+	}
+	if slices.Contains(c.Extensions, "skills") && !slices.Contains(c.Capabilities, "resources") {
+		c.issue("capability_mismatch")
+	}
+	return true
+}
+
+var headerToken = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+// Only follow JSON Schema positions. A literal object in default, examples
+// or const is data, not a schema. HTTP mappings are valid only along a
+// properties-only path, never through composition, arrays or references.
+func headerMappings(schema object) (HeaderParameters, bool) {
+	seen := map[string]bool{}
+	var summary HeaderParameters
+	var walk func(object, string, bool, bool) bool
+	walk = func(node object, param string, reachable, root bool) bool {
+		if value, present := node["x-mcp-header"]; present {
+			label, _ := value.(string)
+			primitive := node["type"]
+			if root || !reachable || !headerToken.MatchString(label) ||
+				(primitive != "integer" && primitive != "string" && primitive != "boolean") {
+				return false
+			}
+			key := strings.ToLower(label)
+			if seen[key] {
+				return false
+			}
+			seen[key] = true
+			summary.Count++
+			if sensitiveHeaderParam(param) {
+				summary.SensitiveNames++
+			}
+		}
+		for key, value := range node {
+			switch key {
+			case "properties", "$defs", "patternProperties", "dependentSchemas", "definitions":
+				subschemas, _ := value.(object)
+				for name, sub := range subschemas {
+					child, _ := sub.(object)
+					if !walk(child, name, reachable && key == "properties", false) {
+						return false
+					}
+				}
+			case "allOf", "anyOf", "oneOf", "prefixItems":
+				list, _ := value.([]any)
+				for _, sub := range list {
+					child, _ := sub.(object)
+					if !walk(child, "", false, false) {
+						return false
+					}
+				}
+			case "not", "items", "contains", "if", "then", "else", "additionalProperties", "propertyNames", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
+				child, _ := value.(object)
+				if !walk(child, "", false, false) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	ok := walk(schema, "", true, true)
+	return summary, ok
+}
+
+// Prefer precision over the broad secret-redaction patterns: e.g. a
+// pagination token, keyboard layout or a sort key is not a credential.
+func sensitiveHeaderParam(name string) bool {
+	if len(name) > 128 {
+		return false
+	}
+	switch strings.ToLower(strings.Join(nameWords(name), "")) {
+	case "authorization", "password", "passwd", "accesstoken", "refreshtoken", "idtoken", "clientsecret", "apikey", "privatekey", "sessioncookie", "sessiontoken", "bearertoken", "authtoken":
+		return true
+	}
+	return false
+}
