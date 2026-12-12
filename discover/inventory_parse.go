@@ -1,0 +1,365 @@
+package discover
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/yaml.v3"
+)
+
+type object = map[string]any
+
+// parse returns additional local scopes for Claude Code, never the
+// project keys themselves. They can contain absolute paths or secrets.
+func (s *InventorySource) parse(data []byte) []InventorySource {
+	var root object
+	switch s.Client {
+	case "coderabbit":
+		s.parsePolicy(data)
+		return nil
+	case "codex", "grok":
+		if err := toml.Unmarshal(data, &root); err != nil {
+			s.issue("invalid_toml")
+			return nil
+		}
+		s.readMap(root, "mcp_servers")
+		return nil
+	default:
+		if strings.HasSuffix(s.File, ".jsonc") || s.Client == "copilot-cli" || s.Client == "shared-mcp" || s.Client == "vscode" {
+			data = inventoryJSONC(data)
+		}
+		if json.Unmarshal(data, &root) != nil || root == nil {
+			s.issue("invalid_json")
+			return nil
+		}
+	}
+
+	switch s.Client {
+	case "opencode":
+		mcp := s.section(root, "mcp")
+		// Older OpenCode configurations name servers directly under
+		// mcp, including the legal name "servers".
+		if candidate, exists := mcp["servers"]; exists {
+			nested, _ := candidate.(object)
+			_, cmd := nested["command"].([]any)
+			_, url := nested["url"].(string)
+			if !cmd && !url {
+				s.readMap(mcp, "servers")
+				return nil
+			}
+		}
+		s.readMap(root, "mcp")
+	case "vscode":
+		s.readMap(root, "servers")
+	case "claude-code":
+		if s.File != ".claude.json" {
+			s.claudePermissions(s.section(root, "permissions"))
+			return nil
+		}
+		s.readMap(root, "mcpServers")
+		projects := s.section(root, "projects")
+		var locals []InventorySource
+		for _, key := range sortedKeys(projects) {
+			p, ok := projects[key].(object)
+			if !ok {
+				s.issue("invalid_project")
+				continue
+			}
+			if _, has := p["mcpServers"]; !has {
+				continue
+			}
+			local := InventorySource{Client: s.Client, File: s.File, Scope: fmt.Sprintf("local-%d", len(locals)+1), Servers: []Declaration{}}
+			local.readMap(p, "mcpServers")
+			locals = append(locals, local)
+		}
+		return locals
+	default:
+		s.readMap(root, "mcpServers")
+	}
+	return nil
+}
+
+func (s *InventorySource) section(root object, key string) object {
+	v, present := root[key]
+	if !present {
+		return nil
+	}
+	out, ok := v.(object)
+	if !ok {
+		s.issue("invalid_section")
+	}
+	return out
+}
+
+// Server and tool identifiers are the only user-controlled strings in
+// the report. Do not echo paths, command lines, endpoint URLs or parser errors.
+var inventoryLabel = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+
+func safeLabel(name string) bool {
+	return inventoryLabel.MatchString(name) && !plainHit(name)
+}
+
+// Preserve the selectors, not a computed permission. No other permission
+// strings can enter the report, in particular no shell or file patterns.
+var claudeSelector = regexp.MustCompile(`^mcp__[a-zA-Z0-9_.*-]{1,256}$`)
+
+func (s *InventorySource) claudePermissions(permissions object) {
+	for _, action := range []string{"allow", "ask", "deny"} {
+		raw, exists := permissions[action]
+		if !exists {
+			continue
+		}
+		items, ok := raw.([]any)
+		if !ok {
+			s.issue("invalid_permissions")
+			continue
+		}
+		var selectors []string
+		for _, item := range items {
+			name, ok := item.(string)
+			if !ok {
+				s.issue("invalid_permissions")
+				continue
+			}
+			rest, mcp := strings.CutPrefix(name, "mcp__")
+			if !mcp {
+				continue
+			}
+			server, tool, hasTool := strings.Cut(rest, "__")
+			if !claudeSelector.MatchString(name) || plainHit(name) || plainHit(server) || plainHit(tool) ||
+				server == "" || (hasTool && tool == "") || (action == "allow" && strings.Contains(server, "*")) {
+				s.issue("unsupported_selector")
+				continue
+			}
+			selectors = append(selectors, name)
+		}
+		if len(selectors) > 0 {
+			if s.MCPPermissions == nil {
+				s.MCPPermissions = make(map[string][]string)
+			}
+			slices.Sort(selectors)
+			s.MCPPermissions[action] = slices.Compact(selectors)
+		}
+	}
+}
+
+func (s *InventorySource) readMap(root object, key string) {
+	entries := s.section(root, key)
+	for _, name := range sortedKeys(entries) {
+		fields, ok := entries[name].(object)
+		if !ok {
+			s.issue("invalid_server")
+			continue
+		}
+		transport, valid := transportOf(s.Client, fields)
+		if !valid {
+			s.issue("invalid_endpoint")
+			continue
+		}
+		if !safeLabel(name) {
+			s.issue("label_withheld")
+			name = "[withheld]"
+		}
+		entry := Declaration{Name: name, Transport: transport, State: "unspecified"}
+		switch s.Client {
+		case "codex", "grok":
+			entry.State = s.state(fields, "enabled")
+			if s.Client == "codex" {
+				entry.Allow = s.names(fields, "enabled_tools")
+				entry.Deny = s.names(fields, "disabled_tools")
+				entry.DefaultApprovalMode = s.approvalMode(fields, "default_tools_approval_mode")
+				tools := s.section(fields, "tools")
+				for _, name := range sortedKeys(tools) {
+					mode := s.approvalMode(s.section(tools, name), "approval_mode")
+					if mode == "" {
+						continue
+					}
+					if !safeLabel(name) {
+						s.issue("label_withheld")
+						continue
+					}
+					if entry.ToolApprovalModes == nil {
+						entry.ToolApprovalModes = make(map[string]string)
+					}
+					entry.ToolApprovalModes[name] = mode
+				}
+			}
+		case "kiro", "cline", "devin", "antigravity":
+			entry.State = s.state(fields, "disabled")
+			if s.Client != "cline" {
+				entry.Deny = s.names(fields, "disabledTools")
+			}
+			if s.Client == "antigravity" {
+				entry.Allow = s.names(fields, "enabledTools")
+			}
+			if s.Client == "kiro" || s.Client == "cline" {
+				entry.AutoApprove = s.names(fields, "autoApprove")
+			}
+		case "copilot-cli", "shared-mcp":
+			// tools in a shared .mcp.json describes Copilot CLI's filter.
+			// It does not constrain another client reading the same file.
+			entry.Allow = s.names(fields, "tools")
+		case "opencode":
+			if key == "servers" {
+				entry.State = s.state(fields, "disabled")
+			} else {
+				entry.State = s.state(fields, "enabled")
+			}
+		}
+		s.Servers = append(s.Servers, entry)
+	}
+}
+
+func (s *InventorySource) approvalMode(fields object, key string) string {
+	v, exists := fields[key]
+	if !exists {
+		return ""
+	}
+	mode, _ := v.(string)
+	switch mode {
+	case "auto", "prompt", "writes", "approve":
+		return mode
+	}
+	s.issue("invalid_approval_mode")
+	return ""
+}
+
+func transportOf(client string, f object) (string, bool) {
+	command, local := f["command"]
+	endpoint, remote := f["url"]
+	if client == "antigravity" {
+		if alias, ok := f["serverUrl"]; ok {
+			if remote {
+				return "", false
+			}
+			endpoint, remote = alias, true
+		}
+	}
+	if local == remote {
+		return "", false
+	}
+	typeKey := "type"
+	if client == "devin" {
+		typeKey = "transport"
+	}
+	raw, present := f[typeKey]
+	kind, valid := raw.(string)
+	if present && (!valid || kind == "") {
+		return "", false
+	}
+	if local {
+		if client == "opencode" {
+			args, ok := command.([]any)
+			if !ok || len(args) == 0 || kind != "local" {
+				return "", false
+			}
+			for _, arg := range args {
+				if _, ok := arg.(string); !ok {
+					return "", false
+				}
+			}
+			command = args[0]
+		}
+		cmd, ok := command.(string)
+		return "stdio", ok && strings.TrimSpace(cmd) != "" && (kind == "" || kind == "local" || kind == "stdio")
+	}
+	addr, ok := endpoint.(string)
+	if !ok || (client == "opencode" && kind != "remote") {
+		return "", false
+	}
+	parsed, err := url.Parse(addr)
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", false
+	}
+	switch kind {
+	case "streamableHttp":
+		return "streamable-http", client == "cline"
+	case "", "remote":
+		return "remote", true
+	case "http", "sse", "streamable-http":
+		return kind, true
+	}
+	return "", false
+}
+
+func (s *InventorySource) state(f object, key string) string {
+	value, has := f[key]
+	if !has {
+		return "unspecified"
+	}
+	b, ok := value.(bool)
+	if !ok {
+		s.issue("invalid_state")
+		return "unknown"
+	}
+	if b == (key == "enabled") {
+		return "enabled"
+	}
+	return "disabled"
+}
+
+func (s *InventorySource) names(f object, key string) []string {
+	v, present := f[key]
+	if !present {
+		return nil
+	}
+	names, ok := v.([]any)
+	if !ok {
+		s.issue("invalid_filter")
+		return nil
+	}
+	out := make([]string, 0, len(names))
+	for _, item := range names {
+		name, ok := item.(string)
+		if !ok || (name != "*" && !safeLabel(name)) {
+			s.issue("invalid_filter")
+			return nil
+		}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (s *InventorySource) parsePolicy(data []byte) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var file object
+	var extra yaml.Node
+	if decoder.Decode(&file) != nil || file == nil || decoder.Decode(&extra) != io.EOF {
+		s.issue("invalid_yaml")
+		return
+	}
+	mcp := s.section(s.section(file, "knowledge_base"), "mcp")
+	if raw, exists := mcp["usage"]; exists {
+		usage, _ := raw.(string)
+		switch usage {
+		case "enabled", "disabled", "auto":
+			s.Usage = usage
+		default:
+			s.issue("invalid_policy")
+		}
+	}
+	raw, exists := mcp["disabled_servers"]
+	if !exists {
+		return
+	}
+	names, ok := raw.([]any)
+	if !ok {
+		s.issue("invalid_policy")
+		return
+	}
+	for _, name := range names {
+		if v, ok := name.(string); !ok || strings.TrimSpace(v) == "" {
+			s.issue("invalid_policy")
+			return
+		}
+	}
+	s.DisabledServerCount = len(names)
+}

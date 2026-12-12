@@ -87,6 +87,8 @@ aguara discover
 aguara scan --auto
 ```
 
+*Coming in the next release.* **See which tools a project asks to use.** `aguara inventory .` lists MCP declarations and explicit tool filters by file. For example, see which tools Codex excludes or which ones Claude Code should ask about. Run `aguara inventory` without a path to review user settings separately. [Supported sources and limits](doc/inventory.md).
+
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 
 ## Why You Can Rely on It

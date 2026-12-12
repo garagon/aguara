@@ -1,0 +1,177 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/inventory-report.schema.json",
+  "title": "Aguara agent inventory report",
+  "description": "File declarations only. Sources identify configuration formats, not running agents. Filter lists do not establish permission, availability or use. Ignore unknown fields and values in this 1.x contract.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "scope",
+    "partial",
+    "sources"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Report contract version, major.minor. Additive changes bump the minor version; removals, renames and type changes bump the major version.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "tool": {
+      "$ref": "#/definitions/toolInfo"
+    },
+    "scope": {
+      "type": "string",
+      "description": "user or project"
+    },
+    "partial": {
+      "type": "boolean",
+      "description": "A supported source could not be fully interpreted. Review issues before relying on the inventory."
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/source"
+      }
+    }
+  },
+  "definitions": {
+    "toolInfo": {
+      "description": "The build that produced the report.",
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "aguara"
+          ]
+        },
+        "version": {
+          "description": "Release version such as v0.29.0, or dev for an unversioned build.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "Source commit, when known.",
+          "type": "string"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "client",
+        "file",
+        "scope",
+        "servers"
+      ],
+      "properties": {
+        "client": {
+          "type": "string",
+          "description": "Source format, not an installation. shared-mcp is a .mcp.json (Claude Code or Copilot CLI); cursor is the .cursor/mcp.json format also read by Grok."
+        },
+        "file": {
+          "type": "string",
+          "description": "Fixed path relative to the selected root."
+        },
+        "scope": {
+          "type": "string",
+          "description": "user, project or a response-local Claude project ordinal (local-N)."
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/server"
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcp_permissions": {
+          "type": "object",
+          "description": "Claude Code MCP selectors grouped by allow, ask and deny, not effective permissions.",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "usage": {
+          "type": "string",
+          "description": "Explicit CodeRabbit policy."
+        },
+        "disabled_server_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": [
+        "name",
+        "state",
+        "transport",
+        "allow",
+        "deny",
+        "auto_approve"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "Explicit enabled, disabled, unspecified or unknown; not runtime state."
+        },
+        "allow": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit filter only. For shared-mcp, this is the Copilot CLI tools field only. Null means absent or unreadable, not an empty list or grant."
+        },
+        "deny": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit names only. Null means absent or unreadable, not an empty list or grant."
+        },
+        "default_approval_mode": {
+          "type": "string",
+          "description": "Default MCP approval mode declared by Codex for this server."
+        },
+        "tool_approval_modes": {
+          "type": "object",
+          "description": "Codex tool names mapped to their explicit approval modes.",
+          "additionalProperties": { "type": "string" }
+        },
+        "auto_approve": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit names only. Null means absent or unreadable, not an empty list or grant."
+        }
+      }
+    }
+  }
+}
