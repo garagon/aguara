@@ -60,6 +60,11 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 	case "devin", "antigravity":
 		switch path.Base(s.File) {
 		case "config.json", "config.local.json", "settings.json":
+			// Devin migrates legacy mcpServers out of its main config
+			// on startup. Report the original file, not a merged view.
+			if s.Client == "devin" {
+				s.readMap(root, "mcpServers")
+			}
 			s.mcpSelectors(s.section(root, "permissions"), comparing)
 		default:
 			s.readMap(root, "mcpServers")

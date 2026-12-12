@@ -535,6 +535,77 @@ func TestInventoryPlatformOpenCode(t *testing.T) {
 	}
 }
 
+func TestInventoryPlatformDevinLegacyServers(t *testing.T) {
+	const server = `{"mcpServers":{"docs":{"command":"private-command","disabledTools":["erase"]}}}`
+	const both = `{"mcpServers":{"docs":{"url":"https://private.invalid","disabled":true}},"permissions":{"ask":["mcp__docs__read"]}}`
+	for _, file := range []string{".devin/config.json", ".devin/config.local.json"} {
+		t.Run(file, func(t *testing.T) {
+			d := compareSettings(t, file, "{}", server)
+			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "unspecified"}}, d.Servers)
+			require.Equal(t, []ToolFilterChange{{"devin", file, "docs", "disabledTools", nil, []string{"erase"}}}, d.Filters)
+			require.Empty(t, d.Changes)
+			d = compareSettings(t, file, server, "{}")
+			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "unspecified", "absent"}}, d.Servers)
+			d = compareSettings(t, file, "{}", both)
+			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "disabled"}}, d.Servers)
+			require.Equal(t, []ApprovalChange{{Client: "devin", File: file, Selector: "mcp__docs__read", Before: "unspecified", After: "ask"}}, d.Changes)
+		})
+	}
+
+	// A shared server name is not a reason to combine or override files.
+	p := t.TempDir()
+	inventoryFile(t, p, ".devin/config.json", both)
+	inventoryFile(t, p, ".devin/mcp_config.json", server)
+	r, err := InventoryApprovals(t.Context(), p, t.TempDir())
+	require.NoError(t, err)
+	require.False(t, r.Partial)
+	require.ElementsMatch(t, []ServerStateChange{
+		{"devin", ".devin/config.json", "docs", "absent", "disabled"},
+		{"devin", ".devin/mcp_config.json", "docs", "absent", "unspecified"},
+	}, r.ApprovalDiff.Servers)
+	b, err := json.Marshal(r)
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "private")
+
+	for _, file := range []string{claudeSettings, claudeLocal} {
+		d := compareSettings(t, file, "{}", both)
+		require.Empty(t, d.Servers)
+		require.Len(t, d.Changes, 1)
+	}
+}
+
+func TestInventoryPlatformDevinLegacyUserServers(t *testing.T) {
+	file := ".config/devin/config.json"
+	if runtime.GOOS == "windows" {
+		file = "AppData/Roaming/devin/config.json"
+	}
+	p := t.TempDir()
+	inventoryFile(t, p, file, `{"mcpServers":{"docs":{"command":"node"}}}`)
+	r, err := InventoryUserApprovals(t.Context(), p, t.TempDir())
+	require.NoError(t, err)
+	require.False(t, r.Partial)
+	require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "unspecified"}}, r.ApprovalDiff.Servers)
+	require.Empty(t, r.ApprovalDiff.Changes)
+}
+
+func TestInventoryPlatformDevinLegacyInvalid(t *testing.T) {
+	const file = ".devin/config.json"
+	for _, body := range []string{
+		`{"mcpServers":false}`,
+		`{"mcpServers":{"docs":{"command":"node","url":"https://example.invalid"}}}`,
+		`{"mcpServers":{"docs":{"disabled":true}}}`,
+		`{"mcpServers":{"private@host":{"command":"node"}}}`,
+	} {
+		p := t.TempDir()
+		inventoryFile(t, p, file, body)
+		r, err := InventoryApprovals(t.Context(), p, t.TempDir())
+		require.NoError(t, err)
+		require.True(t, r.Partial)
+		require.Nil(t, r.ApprovalDiff)
+		require.Nil(t, r.PartialApprovalDiff)
+	}
+}
+
 func TestInventoryPlatformDevinPrecedence(t *testing.T) {
 	const file = ".devin/config.json"
 	const tool = "mcp__docs__publish"

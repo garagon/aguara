@@ -166,6 +166,10 @@ declarations. Include local files consistently on both sides.
 - **[Devin](https://docs.devin.ai/cli/reference/permissions)**: deny wins.
   Within one file, an equal or more specific MCP allow can override ask.
   The check distinguishes `mcp__*`, `mcp__docs__*` and `mcp__docs__publish`.
+  Devin [migrates legacy server declarations](https://docs.devin.ai/cli/extensibility/mcp/configuration)
+  from its main config on startup. Aguara reads `mcpServers` there and in
+  dedicated MCP files, keeping the source paths separate. A declaration
+  moving between files does not imply a change in tool approval.
 - **OpenCode**: both `opencode.json` and `opencode.jsonc` accept comments
   and trailing commas. The [direct MCP format](https://opencode.ai/config.json)
   can toggle a server defined elsewhere with only `{"enabled": false}` or
