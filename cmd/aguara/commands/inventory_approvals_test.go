@@ -70,6 +70,31 @@ func TestInventoryApprovalComparisonRequiresTwoRoots(t *testing.T) {
 	}
 }
 
+func TestInventoryApprovalClaudeSkippedGlobs(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".claude/settings.local.json": `{"permissions":{"allow":["mcp__*","mcp__draft_*","mcp__docs:*","mcp__docs__read"],"ask":["mcp__other__*"]}}`,
+	})
+	data, err := runReport(t, "inventory", root, "--format", "json")
+	require.NoError(t, err)
+	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), data)
+	require.Contains(t, string(data), `"ignored_allow_globs": 3`)
+	require.Contains(t, string(data), "mcp__docs__read")
+	require.Contains(t, string(data), "mcp__other__*")
+	out, err := runReport(t, "inventory", root)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "Ignored MCP allow patterns: 3")
+	compared, err := runReport(t, "inventory", root, "--compare-to", t.TempDir())
+	require.NoError(t, err)
+	require.Contains(t, string(compared), "Ignored MCP allow patterns: 3")
+	require.Contains(t, string(compared), "mcp__docs__read: unspecified -> allow")
+	for _, ignored := range []string{"mcp__draft_*", "mcp__docs:*", "mcp__*"} {
+		require.NotContains(t, string(compared), ignored)
+		require.NotContains(t, string(data), ignored)
+		require.NotContains(t, string(out), ignored)
+	}
+}
+
 func TestInventoryApprovalPartialCLI(t *testing.T) {
 	before, after := t.TempDir(), t.TempDir()
 	writeFiles(t, before, map[string]string{".claude/settings.json": `{"permissions":{"allow":false}}`})

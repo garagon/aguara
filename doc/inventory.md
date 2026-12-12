@@ -149,7 +149,11 @@ declarations. Include local files consistently on both sides.
   `.claude/settings.json` and `.claude/settings.local.json`, independently.
   For MCP selectors in each file, `deny` precedes `ask`, then `allow`.
   A simple server shorthand such as `mcp__docs` compares like
-  `mcp__docs__*`. Global `*` ask and deny rules also apply to MCP. Literal
+  `mcp__docs__*`. An [allow pattern](https://code.claude.com/docs/en/permissions#tool-name-wildcards)
+  needs a literal server prefix. For example, `mcp__docs__get_*` can grant
+  access, while `mcp__*` and `mcp__docs_*` cannot. Aguara counts the latter
+  in `ignored_allow_globs` instead of reporting a grant or discarding valid
+  rules in the same file. Global `*` ask and deny rules also apply to MCP. Literal
   names are checked against matching star patterns. For two patterns, only
   identical selectors and covering prefixes are resolved. Aguara does not
   enumerate a server's tools or apply the client's full policy.
@@ -162,7 +166,13 @@ declarations. Include local files consistently on both sides.
 - **[Devin](https://docs.devin.ai/cli/reference/permissions)**: deny wins.
   Within one file, an equal or more specific MCP allow can override ask.
   The check distinguishes `mcp__*`, `mcp__docs__*` and `mcp__docs__publish`.
-- **OpenCode v2**: order matters. The last matching entry in `permissions`
+- **OpenCode**: both `opencode.json` and `opencode.jsonc` accept comments
+  and trailing commas. The [direct MCP format](https://opencode.ai/config.json)
+  can toggle a server defined elsewhere with only `{"enabled": false}` or
+  `{"enabled": true}`. Aguara lists these under `server_overrides`. Adding
+  or removing a toggle changes a policy, not the server count. A file mixing
+  direct declarations with `mcp.servers` is not compared.
+  In v2, order matters. The last matching entry in `permissions`
   wins. Aguara compares `docs_publish` and `docs_*` only for servers
   declared in the same `mcp.servers` object. The global `*` fallback is a
   policy, not a list of grants. Ambiguous server prefixes and unsupported

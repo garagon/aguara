@@ -170,6 +170,11 @@ func approvalText(r *discover.InventoryReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "MCP settings (%s)\n", r.Scope)
 	b.WriteString("Changes by file, not effective permissions or observed tool calls.\n")
+	for _, s := range r.Sources {
+		if s.IgnoredAllowGlobs > 0 {
+			fmt.Fprintf(&b, "  %s  %s  Ignored MCP allow patterns: %d (current)\n", inventoryClient(s.Client), s.File, s.IgnoredAllowGlobs)
+		}
+	}
 	d := r.ApprovalDiff
 	if r.Partial {
 		if p := r.PartialApprovalDiff; p != nil {
@@ -348,6 +353,12 @@ func inventoryText(r *discover.InventoryReport) string {
 		}
 		if s.PermissionFallback != "" {
 			fmt.Fprintf(&b, "  Global permission fallback: %s\n", s.PermissionFallback)
+		}
+		if s.IgnoredAllowGlobs > 0 {
+			fmt.Fprintf(&b, "  Ignored MCP allow patterns: %d (no literal server prefix)\n", s.IgnoredAllowGlobs)
+		}
+		for _, name := range slices.Sorted(maps.Keys(s.ServerOverrides)) {
+			fmt.Fprintf(&b, "  Override: %s / enabled: %t\n", name, s.ServerOverrides[name])
 		}
 		for _, action := range []string{"allow", "ask", "deny"} {
 			if selectors := s.MCPPermissions[action]; selectors != nil {

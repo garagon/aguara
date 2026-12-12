@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"encoding/json"
 	"regexp"
 	"runtime"
 	"slices"
@@ -133,6 +134,30 @@ func (s *InventorySource) grokSelector(action, pattern string) {
 		}
 	}
 	s.permission(action, pattern)
+}
+
+// OpenCode v2 reserves mcp.timeout for durations, not server toggles.
+func openCodeTimeout(raw any) bool {
+	fields, ok := raw.(object)
+	if !ok {
+		return false
+	}
+	for key, value := range fields {
+		switch key {
+		case "startup", "catalog", "execution":
+		default:
+			return false
+		}
+		n, ok := value.(json.Number)
+		if !ok {
+			return false
+		}
+		ms, err := n.Int64()
+		if err != nil || ms < 1 || ms > 1<<53-1 {
+			return false
+		}
+	}
+	return true
 }
 
 // OpenCode v2 uses the last matching rule, not deny-first precedence.

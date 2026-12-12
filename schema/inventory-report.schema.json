@@ -271,6 +271,16 @@
             "items": { "type": "string" }
           }
         },
+        "ignored_allow_globs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Claude Code MCP allow patterns skipped for lacking a literal server prefix. Not approval changes."
+        },
+        "server_overrides": {
+          "type": "object",
+          "description": "OpenCode enabled flags without endpoint declarations, by name. Not evidence that these servers exist.",
+          "additionalProperties": {"type":"boolean"}
+        },
         "permission_fallback": {
           "type": "string",
           "description": "Explicit all-action fallback for OpenCode, not a per-tool MCP approval.",

@@ -211,6 +211,21 @@ func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
 	add := func(setting, before, after string) {
 		d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, setting, orUnspecified(before), orUnspecified(after)})
 	}
+	if spec.client == "opencode" {
+		override := func(v bool, present bool) string {
+			if !present {
+				return ""
+			}
+			return strconv.FormatBool(v)
+		}
+		for _, name := range approvalKeys(a.ServerOverrides, b.ServerOverrides) {
+			from, wasSet := a.ServerOverrides[name]
+			to, isSet := b.ServerOverrides[name]
+			if from != to || wasSet != isSet {
+				add("mcp["+name+"].enabled", override(from, wasSet), override(to, isSet))
+			}
+		}
+	}
 	if spec.client == "coderabbit" {
 		if a.Usage != b.Usage {
 			add("usage", a.Usage, b.Usage)

@@ -37,6 +37,10 @@ type InventorySource struct {
 	Issues  []string      `json:"issues,omitempty"`
 	// MCP selectors retain the syntax of their source format.
 	MCPPermissions map[string][]string `json:"mcp_permissions,omitempty"`
+	// Claude Code skips allow globs that do not name a literal MCP server.
+	IgnoredAllowGlobs int `json:"ignored_allow_globs,omitempty"`
+	// OpenCode can toggle an inherited server without declaring an endpoint.
+	ServerOverrides map[string]bool `json:"server_overrides,omitempty"`
 	// OpenCode's all-action rule applies beyond MCP.
 	PermissionFallback string `json:"permission_fallback,omitempty"`
 	// CodeRabbit's repository policy does not enumerate cloud connections.

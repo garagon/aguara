@@ -79,6 +79,15 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 			_, cmd := nested["command"].([]any)
 			_, url := nested["url"].(string)
 			if !cmd && !url {
+				// The direct and nested maps can name the same server.
+				// Do not infer a removal by silently dropping either one.
+				for key, value := range mcp {
+					if key == "servers" || (key == "timeout" && openCodeTimeout(value)) {
+						continue
+					}
+					s.issue("mixed_mcp_formats")
+					break
+				}
 				s.readMap(mcp, "servers")
 				s.openCodePermissions(root)
 				return nil
@@ -119,7 +128,7 @@ func (s *InventorySource) allowsJSONC() bool {
 	switch s.Client {
 	case "copilot-cli":
 		return s.File != copilotPermissions
-	case "shared-mcp", "vscode", "devin":
+	case "shared-mcp", "vscode", "devin", "opencode":
 		return true
 	case "cursor":
 		return s.File == ".cursor/permissions.json"
@@ -200,9 +209,21 @@ func (s *InventorySource) mcpSelectors(permissions object, comparing bool) {
 				s.permission(action, name)
 				continue
 			}
+			// Only an allow glob after a literal mcp__server__ prefix
+			// grants access. The shell-style server:* has no such prefix.
+			if s.Client == "claude-code" && action == "allow" && !hasTool {
+				if prefix, colon := strings.CutSuffix(rest, ":*"); colon && safeLabel(prefix) {
+					s.IgnoredAllowGlobs++
+					continue
+				}
+			}
 			if !claudeSelector.MatchString(name) || plainHit(name) || plainHit(server) || plainHit(tool) ||
-				server == "" || (hasTool && tool == "") || (action == "allow" && strings.Contains(server, "*")) {
+				server == "" || (hasTool && tool == "") {
 				s.issue("unsupported_selector")
+				continue
+			}
+			if s.Client == "claude-code" && action == "allow" && strings.Contains(server, "*") {
+				s.IgnoredAllowGlobs++
 				continue
 			}
 			s.permission(action, name)
@@ -218,6 +239,24 @@ func (s *InventorySource) readMap(root object, key string) {
 		if !ok {
 			s.issue("invalid_server")
 			continue
+		}
+		if s.Client == "opencode" && key == "mcp" && name == "timeout" && openCodeTimeout(fields) {
+			continue
+		}
+		if s.Client == "opencode" && key == "mcp" && name != "timeout" && len(fields) == 1 {
+			// The legacy direct map accepts exactly { "enabled": bool }
+			// as an override. A nested v2 server still needs an endpoint.
+			if enabled, ok := fields["enabled"].(bool); ok {
+				if !safeLabel(name) {
+					s.issue("label_withheld")
+					continue
+				}
+				if s.ServerOverrides == nil {
+					s.ServerOverrides = make(map[string]bool)
+				}
+				s.ServerOverrides[name] = enabled
+				continue
+			}
 		}
 		transport, valid := transportOf(s.Client, fields)
 		if !valid {

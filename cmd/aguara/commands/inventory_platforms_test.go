@@ -161,6 +161,28 @@ func TestInventoryPlatformCopilotSavedApprovals(t *testing.T) {
 	requireUsageError(t, runCLI(t, append(args, "-o", filepath.Join(before, file))...), "overwrite")
 }
 
+func TestInventoryPlatformOpenCodeOverridesCLI(t *testing.T) {
+	const file = "opencode.json"
+	p, old := t.TempDir(), t.TempDir()
+	writeFiles(t, p, map[string]string{file: `{"mcp":{"docs":{"enabled":false},"news":{"type":"remote","url":"https://example.invalid"}}}`})
+	data, err := runReport(t, "inventory", p, "--format", "json")
+	require.NoError(t, err)
+	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), data)
+	require.Contains(t, string(data), `"server_overrides"`)
+	require.Contains(t, string(data), `"docs": false`)
+	require.NotContains(t, string(data), `"name": "docs"`)
+	out, err := runReport(t, "inventory", p)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "1 MCP declaration")
+	require.Contains(t, string(out), "Override: docs / enabled: false")
+	out, err = runReport(t, "inventory", p, "--compare-to", old)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "mcp[docs].enabled: unspecified -> false")
+	require.Contains(t, string(out), "news: added")
+	require.NotContains(t, string(out), "docs: added")
+	require.NotContains(t, string(out), "Tool approvals:")
+}
+
 func TestInventoryPlatformOpenCodeGlobalPolicyCLI(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"opencode.json": `{

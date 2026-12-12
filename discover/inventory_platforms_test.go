@@ -349,6 +349,99 @@ func TestInventoryPlatformSharedFiles(t *testing.T) {
 	require.Contains(t, string(b), `"docs:read"`)
 }
 
+func TestInventoryPlatformOpenCodeStateOverrides(t *testing.T) {
+	const file = ".opencode/opencode.json"
+	const initial = `{"mcp":{"docs":{"enabled":false},"other":{"enabled":true}}}`
+	const next = `{"mcp":{"docs":{"enabled":true},"extra":{"enabled":false}}}`
+	for _, tc := range []struct{ from, to string }{{initial, next}, {next, initial}} {
+		d := compareSettings(t, file, tc.from, tc.to)
+		require.Empty(t, d.Servers)
+		require.Empty(t, d.Filters)
+		require.Empty(t, d.Changes)
+		require.Len(t, d.Policies, 3)
+		want := []PolicyChange{
+			{Client: "opencode", File: file, Setting: "mcp[docs].enabled", Before: "false", After: "true"},
+			{Client: "opencode", File: file, Setting: "mcp[extra].enabled", Before: "unspecified", After: "false"},
+			{Client: "opencode", File: file, Setting: "mcp[other].enabled", Before: "true", After: "unspecified"},
+		}
+		if tc.from == next {
+			for i := range want {
+				want[i].Before, want[i].After = want[i].After, want[i].Before
+			}
+		}
+		require.Equal(t, want, d.Policies)
+	}
+	d := compareSettings(t, file, initial, initial)
+	require.Empty(t, d.Policies)
+	require.Empty(t, d.Servers)
+	d = compareSettings(t, file, `{"mcp":{"docs":{"enabled":false}}}`,
+		`{"mcp":{"docs":{"type":"local","command":["node"],"enabled":true}}}`)
+	require.Empty(t, d.Changes)
+	require.Len(t, d.Policies, 1)
+	require.Equal(t, "unspecified", d.Policies[0].After)
+	require.Len(t, d.Servers, 1)
+	require.Equal(t, "absent", d.Servers[0].Before)
+	require.Equal(t, "enabled", d.Servers[0].After)
+}
+
+func TestInventoryPlatformOpenCodeSettingsBoundaries(t *testing.T) {
+	const file = "opencode.json"
+	const valid = `{"mcp":{"docs":{"type":"remote","url":"https://example.invalid/foo//path","enabled":true}}}`
+	const commented = "// old format\n" + `{"mcp":{/* demo */"docs":{"type":"remote","url":"https://example.invalid/foo//path","enabled":true,},},}`
+	d := compareSettings(t, file, valid, commented)
+	require.Empty(t, d.Changes)
+	require.Empty(t, d.Servers)
+	require.Empty(t, d.Policies)
+	for _, bad := range []string{
+		`{"mcp":{"docs":{"enabled":"false"}}}`,
+		`{"mcp":{"docs":{"enabled":false,"type":"local"}}}`,
+		`{"mcp":{"docs":{"enabled":false,"type":"local","url":"https://example.invalid"}}}`,
+		`{"mcp":{"docs":{"enabled":true,"extra":true}}}`,
+		`{"mcp":{"docs":{"enabled":false,"enabled":true}}}`,
+		`{"mcp":{"private-marker@domain":{"enabled":false}}}`,
+		`{"mcp":{"servers":{"docs":{"enabled":false}}}}`,
+		`{"mcp":{"servers":{"docs":{"disabled":true}}}}`,
+		`{"mcp":{"servers":{},"docs":{"enabled":false}}}`,
+		`{"mcp":{"servers":{"docs":{"type":"remote","url":"https://example.invalid"}},"docs":{"enabled":true}}}`,
+		`{"mcp":{"servers":{},"timeout":{"enabled":true}}}`,
+		`{"mcp":{"timeout":{"enabled":true}}}`,
+		`{"mcp":{"timeout":{"startup":false},"servers":{}}}`,
+		`{"mcp":{"timeout":{"execution":0}}}`,
+		`{"mcp":{"timeout":{"catalog":2.5}}}`,
+		`{"mcp":{"timeout":{"startup":{"enabled":true}}}}`,
+		`{"mcp":{"timeout":{"startup":9007199254740992}}}`,
+		`{"mcp":{"docs":{"enabled":fa/* comment */lse}}}`,
+		`{"mcp":{} /* unclosed`,
+	} {
+		p := t.TempDir()
+		inventoryFile(t, p, file, bad)
+		r, err := InventoryApprovals(t.Context(), p, t.TempDir())
+		require.NoError(t, err)
+		require.True(t, r.Partial, bad)
+		require.Nil(t, r.ApprovalDiff)
+		require.Nil(t, r.PartialApprovalDiff)
+		b, err := json.Marshal(r)
+		require.NoError(t, err)
+		require.NotContains(t, string(b), "private-marker")
+	}
+}
+
+func TestInventoryPlatformOpenCodeReservedNames(t *testing.T) {
+	const docs = `{"mcp":{"servers":{"docs":{"type":"local","command":["node"]}}}}`
+	const timeout = `{"mcp":{"timeout":{"startup":1000},"servers":{"docs":{"type":"local","command":["node"]}}}}`
+	d := compareSettings(t, "opencode.json", docs, timeout)
+	require.Empty(t, d.Policies)
+	require.Empty(t, d.Servers)
+	d = compareSettings(t, "opencode.json", "{}", `{"mcp":{"timeout":{"catalog":250,"execution":1500}}}`)
+	require.Empty(t, d.Policies)
+	require.Empty(t, d.Servers)
+	const legacy = `{"mcp":{"servers":{"type":"local","command":["node"],"enabled":true}}}`
+	d = compareSettings(t, "opencode.json", "{}", legacy)
+	require.Len(t, d.Servers, 1)
+	require.Equal(t, "servers", d.Servers[0].Server)
+	require.Empty(t, d.Policies)
+}
+
 func TestInventoryPlatformOpenCode(t *testing.T) {
 	const file = "opencode.jsonc"
 	const docs = `"docs-api":{"type":"local","command":["private"]}`

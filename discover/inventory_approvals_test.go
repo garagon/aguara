@@ -109,6 +109,14 @@ func TestInventoryApprovalClaude(t *testing.T) {
 		{"wildcard", `"ask":["mcp__docs__*"]`, `"deny":["mcp__docs__*"]`, all, "ask", "deny"},
 		{"same server shorthand", `"allow":["mcp__docs"]`, `"allow":["mcp__docs__*"]`, "", "", ""},
 		{"global equivalence", `"deny":["*"]`, `"deny":["mcp__*"]`, "", "", ""},
+		{"global allow glob is ignored", "", `"allow":["mcp__*"]`, "", "", ""},
+		{"server glob is ignored", `"allow":["mcp__doc*__publish"]`, "", "", "", ""},
+		{"suffix is not a tool delimiter", "", `"allow":["mcp__docs_*","mcp__docs:*"]`, "", "", ""},
+		{"valid allow beside ignored glob", "", `"allow":["mcp__docs_*","mcp__docs__publish"]`, publish, "unspecified", "allow"},
+		{"ignored glob cannot mask revocation", `"allow":["mcp__docs__publish"]`, `"allow":["mcp__*"]`, publish, "allow", "unspecified"},
+		{"tool glob is anchored", "", `"allow":["mcp__docs__get_*"]`, "mcp__docs__get_*", "unspecified", "allow"},
+		{"ignored allow does not weaken ask", `"ask":["mcp__*"]`, `"allow":["mcp__*","mcp__docs__publish"],"ask":["mcp__*"]`, "", "", ""},
+		{"deny across servers still applies", `"deny":["mcp__*__publish"]`, `"allow":["mcp__*","mcp__docs__publish"],"deny":["mcp__*__publish"]`, "", "", ""},
 		{"new broad deny shadows new allow", "", `"deny":["mcp__docs__*"],"allow":["mcp__docs__publish"]`, all, "unspecified", "deny"},
 		{"new redundant exact", "", `"allow":["mcp__docs__*","mcp__docs__publish"]`, all, "unspecified", "allow"},
 		{"remove redundant exact", `"ask":["mcp__docs__*","mcp__docs__publish"]`, "", all, "ask", "unspecified"},
@@ -188,11 +196,40 @@ tools.read.approval_mode = 'approve'`)
 	require.Equal(t, r, again)
 }
 
+func TestInventoryApprovalClaudeIgnoredDoesNotHideSiblings(t *testing.T) {
+	for _, file := range []string{claudeSettings, claudeLocal} {
+		before, after := t.TempDir(), t.TempDir()
+		const patterns = `{"permissions":{"allow":["mcp__*","mcp__notes_*","mcp__legacy:*","mcp__a__*","mcp__b__write","mcp__c__*"]}}`
+		inventoryFile(t, after, file, patterns)
+		for _, pair := range [][2]string{{after, before}, {before, after}} {
+			r, err := InventoryApprovals(t.Context(), pair[0], pair[1])
+			require.NoError(t, err)
+			require.False(t, r.Partial)
+			require.Len(t, r.ApprovalDiff.Changes, 3)
+			for i, selector := range []string{"mcp__a__*", "mcp__b__write", "mcp__c__*"} {
+				c := r.ApprovalDiff.Changes[i]
+				require.Equal(t, selector, c.Selector)
+				if pair[0] == after {
+					require.Equal(t, "unspecified", c.Before)
+					require.Equal(t, "allow", c.After)
+				} else {
+					require.Equal(t, "allow", c.Before)
+					require.Equal(t, "unspecified", c.After)
+				}
+			}
+		}
+	}
+}
+
 func TestInventoryApprovalAmbiguousInput(t *testing.T) {
 	for _, tc := range []struct{ file, body string }{
 		{claudeSettings, `{"permissions":{"allow":["mcp__docs__read"],"allow":[]}}`},
 		{claudeSettings, `{"permissions":{},"permissi\u006fns":{}}`},
-		{claudeLocal, `{"permissions":{"allow":["mcp__*"]}}`},
+		{claudeLocal, `{"permissions":{"allow":["mcp__*","mcp__docs__"]}}`},
+		{claudeLocal, `{"permissions":{"allow":["mcp__docs__publish:*"]}}`},
+		{claudeLocal, `{"permissions":{"allow":["mcp__private@domain_*"]}}`},
+		{claudeLocal, `{"permissions":{"allow":["mcp__docs!"]}}`},
+		{claudeLocal, `{"permissions":{"ask":["mcp__docs:*"]}}`},
 		{claudeLocal, `{"permissions":{"deny":["mcp__private@domain__read"]}}`},
 		{claudeSettings, `{"permissions":{"allow":[false]}}`},
 		{claudeSettings, `{"permissions":false}`},
