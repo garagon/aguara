@@ -11,6 +11,10 @@
     "partial",
     "sources"
   ],
+  "dependencies": {
+    "approval_diff": {"properties":{"partial":{"enum":[false]}}},
+    "partial_approval_diff": {"properties":{"partial":{"enum":[true]}, "scope":{"enum":["project","user"]}}}
+  },
   "properties": {
     "schema_version": {
       "description": "Report contract version, major.minor. Additive changes bump the minor version; removals, renames and type changes bump the major version.",
@@ -30,17 +34,42 @@
     },
     "baseline_issues": {
       "type": "object",
-      "description": "Earlier settings that could not be read, keyed by relative path. No approval comparison was made.",
+      "description": "Earlier settings that could not be read, keyed by relative path. These files were not compared.",
       "additionalProperties": {"$ref":"#/definitions/names"}
     },
     "comparison_issues": {
       "type":"object",
-      "description":"Comparison limits reached by relative path. No approval comparison was made.",
+      "description":"Comparison limits reached by relative path. All changes in these files were discarded.",
       "additionalProperties":{"$ref":"#/definitions/names"}
     },
     "approval_diff": {
+      "$ref":"#/definitions/settingsChanges"
+    },
+    "partial_approval_diff": {
+      "description":"Only when at least one file was compared in full and at least one was skipped. All change lists and baseline_files are limited to compared_files.",
+      "allOf":[{"$ref":"#/definitions/settingsChanges"}],
       "type":"object",
-      "description":"Only for complete comparisons of project or user snapshots. Per-file settings, not effective access or observed calls.",
+      "required":["compared_files","skipped_files"],
+      "properties":{
+        "compared_files":{"$ref":"#/definitions/fileList"},
+        "skipped_files":{"$ref":"#/definitions/fileList"}
+      }
+    },
+    "advertised": {
+      "$ref":"#/definitions/advertised"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/source"
+      }
+    }
+  },
+  "definitions": {
+    "fileList": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}},
+    "settingsChanges": {
+      "type":"object",
+      "description":"Changes by file between two settings snapshots, not effective access or observed calls.",
       "required":["baseline_files", "changes", "filters", "servers"],
       "properties":{
         "baseline_files":{"$ref":"#/definitions/names"},
@@ -175,14 +204,6 @@
         }
       }
     },
-    "sources": {
-      "type": "array",
-      "items": {
-        "$ref": "#/definitions/source"
-      }
-    }
-  },
-  "definitions": {
     "hintState": {"type":"string","enum":["true","false","default_true","default_false","not_applicable"]},
     "names": {"type":"array","items":{"type":"string"},"uniqueItems":true},
     "toolInfo": {

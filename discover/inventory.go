@@ -16,13 +16,14 @@ import (
 // InventoryReport describes either file declarations or an imported
 // list of tools. Neither source proves a tool was invoked.
 type InventoryReport struct {
-	Scope            string              `json:"scope"`
-	Partial          bool                `json:"partial"`
-	Sources          []InventorySource   `json:"sources"`
-	Advertised       *AdvertisedCatalog  `json:"advertised,omitempty"`
-	ApprovalDiff     *ApprovalDiff       `json:"approval_diff,omitempty"`
-	BaselineIssues   map[string][]string `json:"baseline_issues,omitempty"`
-	ComparisonIssues map[string][]string `json:"comparison_issues,omitempty"`
+	Scope               string               `json:"scope"`
+	Partial             bool                 `json:"partial"`
+	Sources             []InventorySource    `json:"sources"`
+	Advertised          *AdvertisedCatalog   `json:"advertised,omitempty"`
+	ApprovalDiff        *ApprovalDiff        `json:"approval_diff,omitempty"`
+	PartialApprovalDiff *PartialApprovalDiff `json:"partial_approval_diff,omitempty"`
+	BaselineIssues      map[string][]string  `json:"baseline_issues,omitempty"`
+	ComparisonIssues    map[string][]string  `json:"comparison_issues,omitempty"`
 }
 
 // InventorySource identifies an on-disk configuration, not the clients

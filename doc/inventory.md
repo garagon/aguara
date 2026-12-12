@@ -51,9 +51,11 @@ separate declarations. Disabled entries are included.
   become `[withheld]`; unreadable filters are not reported as empty.
 - **Partial results**: exit 2 means a failure or an incomplete report. Check
   `partial` and each source's `issues` in the [JSON schema](../schema/inventory-report.schema.json).
-  Valid siblings survive invalid entries. A missing file is skipped. A file
-  over 1 MiB, an unreadable or malformed file, duplicate JSON keys, a symlink in the final component,
-  or a path escaping the selected root is not read as a valid configuration.
+  The inventory keeps readable entries from incomplete files, but
+  [comparisons](#comparison-results) skip those files entirely. A missing
+  file supplies no declarations. Files over 1 MiB, unreadable or malformed
+  files, duplicate JSON keys, a symlink in the final component, or a path
+  escaping the selected root prevent a complete inventory.
   Exit 0 describes the supported sources only. An empty list does not mean a
   machine has no agents.
 
@@ -209,11 +211,35 @@ lists earlier relative filenames. `changes`, `filters`, `servers` and the option
 `policies` array describe separate kinds of changes. Order and duplicates in
 name lists do not affect the result.
 
-Changes alone exit 0. An incomplete input on either side or an exceeded
-comparison budget (65,536 selector/glob pairs per file) means exit 2 and
-**no** `approval_diff`. Check `sources[].issues`, `baseline_issues` and
-`comparison_issues`. JSON settings are limited to 64 levels of nesting
-and 100,000 values per file. Do not use an input path as `-o`.
+Changes alone exit 0. If a file cannot be read or interpreted in either
+snapshot, Aguara skips that file on **both** sides. It still compares other
+files, even settings for the same client. For example, if a Cursor file
+is invalid, you can still see a Codex tool setting change from `prompt`
+to `approve`:
+
+```text
+Comparison incomplete: 1 of 2 files compared.
+Skipped:
+  Current  .cursor/mcp.json: invalid_endpoint
+Tool approvals:
+  Codex  .codex/config.toml  docs / publish: prompt -> approve
+Compared files:
+  .codex/config.toml
+```
+
+An incomplete comparison exits 2, sets `partial: true` and omits
+`approval_diff`. When at least one file was compared, `partial_approval_diff`
+contains the same change lists, plus `compared_files` and `skipped_files`.
+Its `baseline_files` includes only compared files present in the earlier
+snapshot. An empty list of changes says nothing about skipped files. If
+no file could be compared, neither diff is present.
+
+In CI, check the exit code and `partial` before accepting a result. Review
+`sources[].issues` for current settings, `baseline_issues` for earlier ones,
+and `comparison_issues` for files that exceeded the comparison budget
+(65,536 selector/glob pairs per file). A skipped file never counts as a
+removed server or revoked approval. JSON settings are limited to 64 levels
+of nesting and 100,000 values per file. Do not use an input path as `-o`.
 
 ## Compare captured catalogs
 

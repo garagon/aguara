@@ -247,6 +247,15 @@ func TestInventoryApprovalBoundaries(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, r.Partial)
 	require.Nil(t, r.ApprovalDiff)
+
+	inventoryFile(t, broken, codexSettings, "[mcp_servers.docs]\ncommand='x'\ntools.read.approval_mode='prompt'")
+	for _, pair := range [][2]string{{broken, other}, {other, broken}} {
+		r, err = InventoryApprovals(t.Context(), pair[0], pair[1])
+		require.NoError(t, err)
+		d := partialSettings(t, r, []string{codexSettings}, []string{claudeSettings, claudeLocal})
+		require.Len(t, d.Changes, 1)
+		require.Equal(t, codexSettings, d.Changes[0].File)
+	}
 }
 
 func TestInventoryApprovalSelectorBudget(t *testing.T) {
@@ -294,6 +303,125 @@ func TestInventoryApprovalCodexStates(t *testing.T) {
 			require.Equal(t, tc.to, d.Servers[0].After)
 		}
 	}
+}
+
+// A partial result must never be mistaken for the complete approval_diff.
+func partialSettings(t *testing.T, r *InventoryReport, compared, skipped []string) ApprovalDiff {
+	t.Helper()
+	require.True(t, r.Partial)
+	require.Nil(t, r.ApprovalDiff)
+	data, err := json.Marshal(r)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "private-marker")
+	require.NotContains(t, string(data), `"approval_diff"`)
+	var out struct {
+		Partial *struct {
+			ApprovalDiff
+			Compared []string `json:"compared_files"`
+			Skipped  []string `json:"skipped_files"`
+		} `json:"partial_approval_diff"`
+	}
+	require.NoError(t, json.Unmarshal(data, &out))
+	require.NotNil(t, out.Partial)
+	require.Equal(t, compared, out.Partial.Compared)
+	require.Equal(t, skipped, out.Partial.Skipped)
+	return out.Partial.ApprovalDiff
+}
+
+func TestInventoryApprovalPartialIsolatesWholeFiles(t *testing.T) {
+	before, after := t.TempDir(), t.TempDir()
+	inventoryFile(t, before, claudeLocal, `{"permissions":{"ask":["mcp__docs__publish"]}}`)
+	inventoryFile(t, after, claudeLocal, `{"permissions":{"allow":["mcp__docs__publish"]}}`)
+	inventoryFile(t, before, ".github/mcp.json", `{"mcpServers":{"docs":{"command":"private-marker","tools":["read"]}}}`)
+	inventoryFile(t, after, ".vscode/mcp.json", `{"servers":{"docs":{"command":"private-marker"}}}`)
+	inventoryFile(t, after, ".coderabbit.yaml", "knowledge_base:\n  mcp:\n    usage: disabled\n")
+	inventoryFile(t, before, ".cursor/mcp.json", "{}")
+	inventoryFile(t, after, ".cursor/mcp.json", "{}")
+	forward, err := InventoryApprovals(t.Context(), after, before)
+	require.NoError(t, err)
+	reverse, err := InventoryApprovals(t.Context(), before, after)
+	require.NoError(t, err)
+	require.False(t, forward.Partial)
+	require.False(t, reverse.Partial)
+	require.Len(t, forward.ApprovalDiff.Changes, 1)
+	require.Len(t, forward.ApprovalDiff.Filters, 1)
+	require.Len(t, forward.ApprovalDiff.Servers, 2)
+	require.Len(t, forward.ApprovalDiff.Policies, 1)
+
+	// One valid server in an otherwise invalid file cannot be compared.
+	// A problem in settings.json must not hide settings.local.json either.
+	inventoryFile(t, before, codexSettings, "[mcp_servers.docs]\ncommand='x'\nenabled_tools=['read']\n")
+	inventoryFile(t, after, codexSettings, "[mcp_servers.new]\ncommand='x'\ntools.read.approval_mode='approve'\n[mcp_servers.bad]\ncommand='x'\nenabled=123\n")
+	inventoryFile(t, before, claudeSettings, `{"permissions":{"allow":false}}`)
+	inventoryFile(t, after, claudeSettings, `{"permissions":{"deny":["mcp__docs__publish"]}}`)
+	compared := []string{claudeLocal, ".cursor/mcp.json", ".github/mcp.json", ".vscode/mcp.json", ".coderabbit.yaml"}
+	skipped := []string{codexSettings, claudeSettings}
+	for _, tc := range []struct {
+		current, old, badBefore string
+		want                    *ApprovalDiff
+	}{
+		{after, before, claudeSettings, forward.ApprovalDiff},
+		{before, after, codexSettings, reverse.ApprovalDiff},
+	} {
+		r, err := InventoryApprovals(t.Context(), tc.current, tc.old)
+		require.NoError(t, err)
+		require.NotEmpty(t, r.BaselineIssues[tc.badBefore])
+		require.Equal(t, *tc.want, partialSettings(t, r, compared, skipped))
+	}
+}
+
+func TestInventoryApprovalPartialSelectorLimits(t *testing.T) {
+	before, after := t.TempDir(), t.TempDir()
+	const grok = ".grok/config.toml"
+	const kiro = ".kiro/settings/mcp.json"
+	var globs []string
+	for i := range 260 {
+		globs = append(globs, "docs__read_"+strconv.Itoa(i)+"_*")
+	}
+	inventoryFile(t, before, claudeSettings, `{"permissions":{"allow":["mcp__`+strings.Join(globs, `","mcp__`)+`"]}}`)
+	inventoryFile(t, after, grok, "[mcp_servers.new]\ncommand='x'\n[permission]\nallow=['MCPTool("+strings.Join(globs, ")','MCPTool(")+")']")
+	inventoryFile(t, after, kiro, `{"mcpServers":{"docs":{"command":"node","autoApprove":["read"]}}}`)
+	r, err := InventoryApprovals(t.Context(), after, before)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{claudeSettings: {"selector_comparison_limit"}, grok: {"selector_comparison_limit"}}, r.ComparisonIssues)
+	d := partialSettings(t, r, []string{kiro}, []string{claudeSettings, grok})
+	require.Equal(t, []string{}, d.BaselineFiles)
+	require.Equal(t, []ToolFilterChange{}, d.Filters)
+	require.Len(t, d.Servers, 1)
+	require.Equal(t, kiro, d.Servers[0].File)
+	require.Len(t, d.Changes, 1)
+	require.Equal(t, kiro, d.Changes[0].File)
+}
+
+func TestInventoryApprovalPartialUserPrivacy(t *testing.T) {
+	before, after := t.TempDir(), t.TempDir()
+	const cline = ".cline/data/settings/cline_mcp_settings.json"
+	inventoryFile(t, before, copilotPermissions, `{"locations":{"/private-marker":{"tool_approvals":[]}}}`)
+	inventoryFile(t, after, copilotPermissions, `{"locations":{"/private-marker":{"tool_approvals":[{"kind":"mcp","serverName":"docs","toolName":"read"}]}}}`)
+	inventoryFile(t, after, ".claude.json", "invalid")
+	inventoryFile(t, after, cline, `{"mcpServers":false}`)
+	r, err := InventoryUserApprovals(t.Context(), after, before)
+	require.NoError(t, err)
+	d := partialSettings(t, r, []string{copilotPermissions}, []string{cline})
+	require.Equal(t, []string{copilotPermissions}, d.BaselineFiles)
+	require.Len(t, d.Changes, 1)
+	require.Equal(t, "location-1", d.Changes[0].Location)
+	require.Equal(t, "docs/read", d.Changes[0].Selector)
+	for _, s := range r.Sources {
+		require.Nil(t, s.savedLocations)
+	}
+
+	// Even a readable location must not be compared if another entry
+	// makes the same settings file ambiguous.
+	inventoryFile(t, before, copilotPermissions, `{"locations":{"/private-marker":{"tool_approvals":[]},"relative":{}}}`)
+	inventoryFile(t, after, cline, `{"mcpServers":{"docs":{"command":"node","autoApprove":["publish"]}}}`)
+	r, err = InventoryUserApprovals(t.Context(), after, before)
+	require.NoError(t, err)
+	d = partialSettings(t, r, []string{cline}, []string{copilotPermissions})
+	require.Equal(t, []string{"invalid_location"}, r.BaselineIssues[copilotPermissions])
+	require.Len(t, d.Changes, 1)
+	require.Equal(t, cline, d.Changes[0].File)
+	require.Empty(t, d.Policies)
 }
 
 // Eight valid action/selector pairs: a global wildcard can only ask or

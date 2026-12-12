@@ -22,7 +22,8 @@ them pattern rules.
   filters and repository policies. Run `aguara inventory .` for the project
   or omit the path for user settings. With two saved copies of user
   settings, add `--user-snapshots` to compare them without reading the live
-  configuration. No server starts and no tool runs.
+  configuration. If one file cannot be compared, Aguara names it, shows
+  changes in the remaining files and exits 2. No server starts and no tool runs.
 - To see what changed on a server without reconnecting, compare two captured
   MCP tool lists with `aguara inventory --capture` and `--compare-to`.
   The comparison shows when a tool stops declaring itself read-only and

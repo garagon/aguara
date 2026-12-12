@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,6 +27,7 @@ func TestInventoryApprovalComparisonCLI(t *testing.T) {
 	data, err := runReport(t, "inventory", after, "--compare-to", before, "--format", "json")
 	require.NoError(t, err)
 	requireNoUndocumented(t, schema, data)
+	require.NotContains(t, string(data), `"partial_approval_diff"`)
 	for _, field := range []string{`"approval_diff"`, `"before": "prompt"`, `"after": "approve"`, `"before": "ask"`, `"after": "allow"`, `"selector": "mcp__files__*"`} {
 		require.Contains(t, string(data), field)
 	}
@@ -44,6 +47,7 @@ func TestInventoryApprovalComparisonCLI(t *testing.T) {
 	single, err := runReport(t, "inventory", after, "--format", "json")
 	require.NoError(t, err)
 	require.NotContains(t, string(single), `"approval_diff"`)
+	require.NotContains(t, string(single), `"partial_approval_diff"`)
 }
 
 func TestInventoryApprovalComparisonRequiresTwoRoots(t *testing.T) {
@@ -77,11 +81,97 @@ func TestInventoryApprovalPartialCLI(t *testing.T) {
 	require.Contains(t, string(data), "invalid_permissions")
 	require.Contains(t, string(data), "baseline")
 	require.NotContains(t, string(data), `"approval_diff"`)
+	require.NotContains(t, string(data), `"partial_approval_diff"`)
 	report, err := runReport(t, "inventory", after, "--compare-to", before)
 	require.ErrorContains(t, err, "partial")
 	require.Contains(t, string(report), "Comparison withheld")
 	require.NotContains(t, string(report), "No changes")
 	require.NotContains(t, string(report), " -> ")
+}
+
+func TestInventoryApprovalPartialFilesCLI(t *testing.T) {
+	before, after := t.TempDir(), t.TempDir()
+	const good = ".codex/config.toml"
+	const bad = ".claude/settings.json"
+	const server = "[mcp_servers.docs]\ncommand='private-command'\ntools.publish.approval_mode="
+	writeFiles(t, before, map[string]string{
+		good: server + "'prompt'",
+		bad:  `{"permissions":{"ask":["mcp__docs__publish"]}}`,
+	})
+	writeFiles(t, after, map[string]string{
+		good: server + "'approve'",
+		bad:  `{"permissions":{"allow":false}}`,
+	})
+	args := []string{"inventory", after, "--compare-to", before}
+	data, err := runReport(t, append(args, "--format", "json")...)
+	require.ErrorContains(t, err, "partial")
+	require.Contains(t, string(data), `"partial": true`)
+	require.NotContains(t, string(data), `"approval_diff"`)
+	var out struct {
+		Diff struct {
+			Compared []string            `json:"compared_files"`
+			Skipped  []string            `json:"skipped_files"`
+			Changes  []map[string]string `json:"changes"`
+		} `json:"partial_approval_diff"`
+	}
+	require.NoError(t, json.Unmarshal(data, &out))
+	require.Equal(t, []string{good}, out.Diff.Compared)
+	require.Equal(t, []string{bad}, out.Diff.Skipped)
+	require.Len(t, out.Diff.Changes, 1)
+	require.Equal(t, good, out.Diff.Changes[0]["file"])
+	require.Equal(t, "prompt", out.Diff.Changes[0]["before"])
+	require.Equal(t, "approve", out.Diff.Changes[0]["after"])
+	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), data)
+	report, err := runReport(t, args...)
+	require.ErrorContains(t, err, "partial")
+	for _, want := range []string{"Comparison incomplete: 1 of 2 files compared.", "Current", bad, "invalid_permissions", good, "prompt -> approve"} {
+		require.Contains(t, string(report), want)
+	}
+	require.Less(t, strings.Index(string(report), "invalid_permissions"), strings.Index(string(report), "prompt -> approve"))
+	for _, secret := range []string{"private-command", before, after, "mcp__docs__publish"} {
+		require.NotContains(t, string(data), secret)
+		require.NotContains(t, string(report), secret)
+	}
+	require.NotContains(t, string(report), "Comparison withheld")
+
+	data, err = runReport(t, "inventory", after, "--format", "json")
+	require.ErrorContains(t, err, "partial")
+	require.NotContains(t, string(data), `"approval_diff"`)
+	require.NotContains(t, string(data), `"partial_approval_diff"`)
+
+	// The readable subset is unchanged, but this isn't a clean comparison.
+	report, err = runReport(t, "inventory", after, "--compare-to", after)
+	require.ErrorContains(t, err, "partial")
+	require.Contains(t, string(report), "Comparison incomplete")
+	require.Contains(t, string(report), good)
+	require.Contains(t, string(report), "Earlier")
+	require.Contains(t, string(report), "Current")
+	require.NotContains(t, string(report), "No changes")
+	require.NotContains(t, string(report), " -> ")
+}
+
+func TestInventoryApprovalPartialCoverageCLI(t *testing.T) {
+	before, after := t.TempDir(), t.TempDir()
+	settings := map[string]string{
+		".claude/settings.json":       "{}",
+		".claude/settings.local.json": "{}",
+		".cursor/permissions.json":    "{}",
+		".github/mcp.json":            "{}",
+		".codex/config.toml":          "invalid",
+		".kiro/settings/mcp.json":     "{}",
+	}
+	writeFiles(t, before, settings)
+	writeFiles(t, after, settings)
+	out, err := runReport(t, "inventory", after, "--compare-to", before)
+	require.ErrorContains(t, err, "partial")
+	require.Contains(t, string(out), "Comparison incomplete: 5 of 6 files compared.")
+	for file := range settings {
+		require.Contains(t, string(out), file)
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		require.LessOrEqual(t, len(line), 80, line)
+	}
+	require.NotContains(t, string(out), "No changes")
 }
 
 func TestInventoryApprovalNoConfig(t *testing.T) {

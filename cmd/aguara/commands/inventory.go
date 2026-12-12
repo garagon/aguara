@@ -29,7 +29,9 @@ with two explicit home-directory copies to compare user settings instead.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
 No recursive search, server startup, network access or project settings execution.
-A partial inventory writes its report and exits 2.`,
+A partial inventory writes its report and exits 2. For settings comparisons,
+it lists skipped files separately and shows changes only in files it could
+compare in full.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: runInventory,
 	}
@@ -168,8 +170,16 @@ func approvalText(r *discover.InventoryReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "MCP settings (%s)\n", r.Scope)
 	b.WriteString("Changes by file, not effective permissions or observed tool calls.\n")
+	d := r.ApprovalDiff
 	if r.Partial {
-		b.WriteString("Comparison withheld: incomplete settings.\n")
+		if p := r.PartialApprovalDiff; p != nil {
+			d = &p.ApprovalDiff
+			n := len(p.ComparedFiles)
+			fmt.Fprintf(&b, "Comparison incomplete: %d of %d files compared.\n", n, n+len(p.SkippedFiles))
+			b.WriteString("Skipped:\n")
+		} else {
+			b.WriteString("Comparison withheld: incomplete settings.\n")
+		}
 		for _, file := range slices.Sorted(maps.Keys(r.BaselineIssues)) {
 			fmt.Fprintf(&b, "  Earlier  %s: %s\n", file, strings.Join(r.BaselineIssues[file], ", "))
 		}
@@ -181,15 +191,20 @@ func approvalText(r *discover.InventoryReport) string {
 				fmt.Fprintf(&b, "  Current  %s: %s\n", s.File, strings.Join(s.Issues, ", "))
 			}
 		}
-		return b.String()
+		if r.PartialApprovalDiff == nil {
+			return b.String()
+		}
 	}
-	d := r.ApprovalDiff
 	if len(d.BaselineFiles) == 0 && len(r.Sources) == 0 {
 		fmt.Fprintf(&b, "No supported %s settings found in either directory.\n", r.Scope)
 		return b.String()
 	}
 	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.Policies) == 0 {
-		b.WriteString("No changes to the compared approvals, filters, server declarations or policies.\n")
+		if r.Partial {
+			b.WriteString("The compared settings are unchanged. Skipped files remain unverified.\n")
+		} else {
+			b.WriteString("No changes to the compared approvals, filters, server declarations or policies.\n")
+		}
 	}
 	if len(d.Changes) > 0 {
 		b.WriteString("Tool approvals:\n")
@@ -242,6 +257,12 @@ func approvalText(r *discover.InventoryReport) string {
 			} else {
 				fmt.Fprintf(&b, "%s -> %s\n", p.Before, p.After)
 			}
+		}
+	}
+	if p := r.PartialApprovalDiff; p != nil {
+		b.WriteString("Compared files:\n")
+		for _, file := range p.ComparedFiles {
+			fmt.Fprintf(&b, "  %s\n", file)
 		}
 	}
 	return b.String()

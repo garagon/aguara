@@ -19,6 +19,14 @@ type ApprovalDiff struct {
 	Policies      []PolicyChange      `json:"policies,omitempty"`
 }
 
+// PartialApprovalDiff contains changes only for files that could be
+// compared in full. An empty change list says nothing about skipped files.
+type PartialApprovalDiff struct {
+	ComparedFiles []string `json:"compared_files"`
+	SkippedFiles  []string `json:"skipped_files"`
+	ApprovalDiff
+}
+
 // PolicyChange describes an explicit policy edit, not a per-tool grant.
 type PolicyChange struct {
 	Client  string `json:"client"`
@@ -88,54 +96,86 @@ func compareInventory(ctx context.Context, current, previous, scope string) (*In
 	if err != nil {
 		return nil, err
 	}
-	if old.Partial {
-		now.Partial = true
-		now.BaselineIssues = make(map[string][]string)
-		for _, src := range old.Sources {
-			if len(src.Issues) != 0 {
-				now.BaselineIssues[src.File] = src.Issues
-			}
-		}
-	}
-	if now.Partial {
-		return now, nil
-	}
-
+	now.BaselineIssues = old.issuesByFile()
+	currentIssues := now.issuesByFile()
+	var compared, skipped []string
 	d := &ApprovalDiff{
 		BaselineFiles: []string{}, Changes: []ApprovalChange{},
 		Filters: []ToolFilterChange{}, Servers: []ServerStateChange{},
 	}
-	for _, src := range old.Sources {
-		if src.Scope == scope {
-			d.BaselineFiles = append(d.BaselineFiles, src.File)
-		}
-	}
 	for _, spec := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		// A problem anywhere in the file invalidates both sides. In
+		// particular, an unreadable file is not an absent declaration.
+		if len(now.BaselineIssues[spec.file])+len(currentIssues[spec.file]) != 0 {
+			skipped = append(skipped, spec.file)
+			continue
+		}
 		a, b := old.sourceFor(spec), now.sourceFor(spec)
 		if a.File == "" && b.File == "" {
 			continue
 		}
-		d.compareServers(spec, a.Servers, b.Servers)
-		d.comparePolicy(spec, a, b)
-		if spec.client == "opencode" {
-			d.compareOpenCode(spec, a, b)
+		if !d.compareFile(spec, a, b) {
+			if now.ComparisonIssues == nil {
+				now.ComparisonIssues = make(map[string][]string)
+			}
+			now.ComparisonIssues[spec.file] = []string{"selector_comparison_limit"}
+			skipped = append(skipped, spec.file)
 			continue
 		}
-		if spec.file == copilotPermissions {
-			d.compareCopilot(spec, a.savedLocations, b.savedLocations)
-			continue
-		}
-		if !d.compareSelectors(spec, a.MCPPermissions, b.MCPPermissions) {
-			now.Partial = true
-			now.ComparisonIssues = map[string][]string{spec.file: {"selector_comparison_limit"}}
-			return now, nil
+		compared = append(compared, spec.file)
+		if a.File != "" {
+			d.BaselineFiles = append(d.BaselineFiles, spec.file)
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	now.ApprovalDiff = d
+	now.Partial = now.Partial || old.Partial || len(skipped) != 0
+	if !now.Partial {
+		now.ApprovalDiff = d
+	} else if len(compared) > 0 {
+		now.PartialApprovalDiff = &PartialApprovalDiff{ComparedFiles: compared, SkippedFiles: skipped, ApprovalDiff: *d}
+	}
 	return now, nil
+}
+
+func (r *InventoryReport) issuesByFile() map[string][]string {
+	if !r.Partial {
+		return nil
+	}
+	issues := make(map[string][]string)
+	for _, src := range r.Sources {
+		if len(src.Issues) > 0 {
+			issues[src.File] = append(issues[src.File], src.Issues...)
+		}
+	}
+	return issues
+}
+
+func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
+	// The selector budget can run out after producing some changes.
+	// Commit all four kinds of changes together or none of them.
+	var file ApprovalDiff
+	file.compareServers(spec, a.Servers, b.Servers)
+	file.comparePolicy(spec, a, b)
+	switch {
+	case spec.client == "opencode":
+		file.compareOpenCode(spec, a, b)
+	case spec.file == copilotPermissions:
+		file.compareCopilot(spec, a.savedLocations, b.savedLocations)
+	default:
+		if !file.compareSelectors(spec, a.MCPPermissions, b.MCPPermissions) {
+			return false
+		}
+	}
+	d.Changes = append(d.Changes, file.Changes...)
+	d.Filters = append(d.Filters, file.Filters...)
+	d.Servers = append(d.Servers, file.Servers...)
+	d.Policies = append(d.Policies, file.Policies...)
+	return true
 }
 
 func (r *InventoryReport) sourceFor(spec sourceSpec) InventorySource {
