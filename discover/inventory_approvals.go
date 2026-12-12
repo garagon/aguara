@@ -261,6 +261,9 @@ func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
 		d.comparePlugins(spec, a, b)
 	}
 	for _, key := range approvalKeys(a.Selections, b.Selections) {
+		if strings.HasPrefix(key, gatewayPrefix) {
+			continue // compared with the declaration that starts the gateway
+		}
 		d.selection(spec, b.scopedSetting(key), a.Selections[key], b.Selections[key])
 	}
 	add := func(setting, before, after string) {
@@ -320,6 +323,9 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource)
 		for _, name := range approvalKeys(old.Inherited, now.Inherited) {
 			from, to := old.kimiSettings(name, before[name]), now.kimiSettings(name, after[name])
 			d.compareFlag(spec, name, "enabled", from.Enabled, to.Enabled)
+			if from.Enabled != nil && !*from.Enabled && to.Enabled != nil && !*to.Enabled {
+				continue
+			}
 			d.compareFlag(spec, name, "deferred", from.Deferred, to.Deferred)
 			d.filter(spec, name, "enabledTools", from.Allow, to.Allow)
 			d.filter(spec, name, "disabledTools", from.Deny, to.Deny)
@@ -357,8 +363,14 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource)
 		filter := func(key string, from, to []string) {
 			d.filter(spec, name, key, from, to)
 		}
-		if a.DockerGateway != b.DockerGateway {
-			d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, now.scopedSetting(gatewayKey(name) + "mode"), orUnspecified(a.DockerGateway), orUnspecified(b.DockerGateway)})
+		if a.DockerGateway != "" || b.DockerGateway != "" {
+			key := gatewayKey(name)
+			if a.DockerGateway != b.DockerGateway {
+				d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, now.scopedSetting(key + "mode"), orUnspecified(a.DockerGateway), orUnspecified(b.DockerGateway)})
+			}
+			for _, field := range []string{key + "servers", key + "tools"} {
+				d.selection(spec, now.scopedSetting(field), old.Selections[field], now.Selections[field])
+			}
 		}
 		_, wasInherited := old.Inherited[name]
 		_, isInherited := now.Inherited[name]

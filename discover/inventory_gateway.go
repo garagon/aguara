@@ -15,8 +15,10 @@ func (s *InventorySource) scopedSetting(key string) string {
 	return key
 }
 
+const gatewayPrefix = "docker["
+
 func gatewayKey(name string) string {
-	return "docker[" + name + "]."
+	return gatewayPrefix + name + "]."
 }
 
 // Recognize the Docker CLI invocation, not a tool named docker or a

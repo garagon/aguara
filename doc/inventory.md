@@ -150,9 +150,10 @@ or searches marketplaces and install caches.
 
 An agent can start one `docker mcp gateway run` process for several servers.
 The report shows explicit `--servers` and `--tools` selections and whether
-the gateway requests a profile or all servers. It does not read files named
-in arguments. User registry entries and tool lists are separate selections,
-not additional server declarations.
+the gateway requests a profile or all servers. A gateway disabled in both
+snapshots stays in the inventory, but changes to its selections are skipped.
+Aguara does not read files named in arguments. User registry entries and
+tool lists are separate selections, not additional server declarations.
 
 If you have [exported a profile](https://docs.docker.com/reference/cli/docker/mcp/profile/export/),
 inspect it on its own or compare two exports with the same ID:
@@ -260,7 +261,9 @@ different program or service behind the same declaration.
   separately from each server's `includeTools` and `excludeTools`.
 - **Kimi Code**: a project entry can change `enabled`, `deferred` or tool
   lists without declaring a connection. These overrides are listed under
-  `inherited`. The command does not consult the user's connection.
+  `inherited`. If both entries explicitly disable the server, the comparison
+  skips changes to its tool lists and deferred loading. The command does not
+  consult the user's connection.
 - **Goose**: extension availability and user approvals are independent.
   Only explicit `extension__tool` entries under `user` in `permission.yaml`
   are compared. Generated `smart_approve` decisions are excluded.

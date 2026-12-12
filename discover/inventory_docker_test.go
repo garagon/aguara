@@ -78,6 +78,45 @@ func TestInventoryExtendedGatewayDiff(t *testing.T) {
 	require.Equal(t, "profile", d.Policies[0].After)
 }
 
+func TestInventoryExtendedGatewayDisabled(t *testing.T) {
+	const before = `[mcp_servers.docs]
+command = "docker"
+args = ["mcp", "gateway", "run", "--servers=docs", "--tools=docs:read"]
+enabled = false
+`
+	const after = `[mcp_servers.docs]
+command = "docker"
+args = ["mcp", "gateway", "run", "--servers=wiki", "--tools=wiki:write"]
+enabled = false
+`
+	for _, pair := range [][2]string{{before, after}, {after, before}, {before, ""}, {"", after}} {
+		d := compareSettings(t, codexSettings, pair[0], pair[1])
+		require.Empty(t, d.Selections, "no active gateway in either snapshot")
+		require.Empty(t, d.Changes)
+		require.Empty(t, d.Policies)
+		if pair[0] == "" || pair[1] == "" {
+			require.Len(t, d.Servers, 1, "still report the declaration")
+		}
+	}
+	active := strings.Replace(after, "false", "true", 1)
+	for _, pair := range [][2]string{{before, active}, {active, before}} {
+		d := compareSettings(t, codexSettings, pair[0], pair[1])
+		require.Len(t, d.Servers, 1)
+		require.Len(t, d.Selections, 2, "one side enabled, both selections changed")
+		require.Empty(t, d.Changes)
+	}
+	withActive := func(v string) string {
+		second := strings.Replace(v, "[mcp_servers.docs]", "[mcp_servers.other]", 1)
+		return v + strings.Replace(second, "false", "true", 1)
+	}
+	d := compareSettings(t, codexSettings, withActive(before), withActive(after))
+	require.Len(t, d.Selections, 2)
+	require.Equal(t, "docker[other].servers", d.Selections[0].Setting)
+	require.Equal(t, "docker[other].tools", d.Selections[1].Setting)
+	require.Empty(t, d.Servers)
+	require.Empty(t, d.Changes)
+}
+
 func TestInventoryExtendedGatewayProjectRenumbering(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	const prefix = `{"projectSettingsOverrides":{`

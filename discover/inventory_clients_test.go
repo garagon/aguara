@@ -146,6 +146,27 @@ func TestInventoryExtendedKimiOverrides(t *testing.T) {
 	require.Equal(t, "false", d.Policies[1].After)
 }
 
+func TestInventoryExtendedKimiDisabled(t *testing.T) {
+	const before = `{"mcpServers":{"docs":{"enabled":false,"enabledTools":["read"],"deferred":true}}}`
+	const after = `{"mcpServers":{"docs":{"enabled":false,"disabledTools":["write"],"deferred":false}}}`
+	local := strings.Replace(after, `"enabled":`, `"command":"node","enabled":`, 1)
+	for _, pair := range [][2]string{{before, after}, {before, local}, {local, before}} {
+		d := compareSettings(t, kimiFile, pair[0], pair[1])
+		require.Empty(t, d.Policies)
+		require.Empty(t, d.Filters)
+		require.Empty(t, d.Changes)
+		if pair[0] == local || pair[1] == local {
+			require.Len(t, d.Servers, 1, "keep the switch between an inherited and a local server")
+		}
+	}
+	for _, current := range []string{after, local} {
+		d := compareSettings(t, kimiFile, before, strings.Replace(current, `"enabled":false`, `"enabled":true`, 1))
+		require.Len(t, d.Policies, 2, "activation and deferred loading")
+		require.Len(t, d.Filters, 2)
+		require.Empty(t, d.Changes)
+	}
+}
+
 func TestInventoryExtendedFilters(t *testing.T) {
 	d := compareSettings(t, qwenFile, `{"mcpServers":{"docs":{"url":"https://old.invalid"}}}`,
 		`{"mcp":{"allowed":["wiki","docs*","wiki"],"excluded":["*-test"]},"mcpServers":{"docs":{"httpUrl":"https://new.invalid","trust":true,"includeTools":["read"]}}}`)
