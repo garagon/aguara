@@ -83,6 +83,10 @@ func OpenRegular(path string, followSymlink bool) (*os.File, os.FileInfo, error)
 	} else {
 		flags |= openNoFollow
 	}
+	return openChecked(path, flags, stat, os.OpenFile)
+}
+
+func openChecked(path string, flags int, stat func(string) (os.FileInfo, error), open func(string, int, os.FileMode) (*os.File, error)) (*os.File, os.FileInfo, error) {
 	info, err := stat(path)
 	if err != nil {
 		return nil, nil, err
@@ -90,7 +94,7 @@ func OpenRegular(path string, followSymlink bool) (*os.File, os.FileInfo, error)
 	if !info.Mode().IsRegular() {
 		return nil, nil, &NotRegularError{Path: path, Mode: info.Mode()}
 	}
-	f, err := os.OpenFile(path, flags, 0)
+	f, err := open(path, flags, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,6 +120,20 @@ func ReadRegular(path string, followSymlink bool, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readFile(f, info, path, limit)
+}
+
+// ReadRegularIn checks the final component without following links and
+// confines parent resolution to root, including during the open.
+func ReadRegularIn(root *os.Root, path string, limit int64) ([]byte, error) {
+	f, info, err := openChecked(path, os.O_RDONLY|openNonBlock|openNoFollow, root.Lstat, root.OpenFile)
+	if err != nil {
+		return nil, err
+	}
+	return readFile(f, info, path, limit)
+}
+
+func readFile(f *os.File, info os.FileInfo, path string, limit int64) ([]byte, error) {
 	defer func() { _ = f.Close() }()
 	if info.Size() > limit {
 		return nil, &TooLargeError{Path: path, Limit: limit}

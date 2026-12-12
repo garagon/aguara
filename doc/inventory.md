@@ -1,0 +1,353 @@
+# Agent inventory
+
+*Coming in the next release.* Use this before opening a repository in an agent.
+For example, a repository can point an agent at a new MCP server or request
+automatic approval for a tool on a server you already know.
+
+```bash
+aguara inventory .                     # this directory's project settings only
+aguara inventory                       # default user locations only
+aguara inventory . --format json -o inventory.json
+```
+
+These are separate views. The command does not search parents or subdirectories
+for other projects, combine settings, apply client defaults or infer workspace
+trust. It reads files without running commands, resolving variables, contacting
+services or asking servers for their tools. It does not consult the project's
+Aguara policy. For security findings rather than an inventory, see
+[MCP discovery and scanning](mcp.md).
+
+Reviewing a pull request? [Compare project approvals](#compare-project-approvals)
+to see what changed before opening the checkout in your agent. For settings
+outside the repository, [compare user snapshots](#compare-user-snapshots).
+Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
+without starting a server. A capture report never reads the project or home directory.
+
+## Reading the report
+
+A Codex entry might show:
+
+```text
+codex  .codex/config.toml  [project]
+  wiki  stdio  state: unspecified
+    default approval: auto
+    approval (publish): prompt
+    allow: publish, search
+```
+
+This file names two tools. It requests a prompt for `publish`. It does not
+establish that the server has either tool, that the agent loaded this file, or
+that anyone published anything. Names repeated across files or scopes remain
+separate declarations. Disabled entries are included.
+
+- **State** reflects an explicit setting. `unspecified` means none was read;
+  `unknown` means it could not be interpreted.
+- **Filters** record names, not the result of combining rules. In JSON, `null`
+  means absent or unreadable; `[]` means explicitly empty. An auto-approval
+  list is not a tool visibility filter. A selector is not a list of live tools.
+- **Privacy**: the report includes server and tool identifiers. Review them
+  before sharing. It omits command lines, URLs, headers, environment values,
+  other permission strings and absolute project paths. Unsupported server labels
+  become `[withheld]`; unreadable filters are not reported as empty.
+- **Partial results**: exit 2 means a failure or an incomplete report. Check
+  `partial` and each source's `issues` in the [JSON schema](../schema/inventory-report.schema.json).
+  The inventory keeps readable entries from incomplete files, but
+  [comparisons](#comparison-results) skip those files entirely. A missing
+  file supplies no declarations. Files over 1 MiB, unreadable or malformed
+  files, duplicate JSON keys, a symlink in the final component, or a path
+  escaping the selected root prevent a complete inventory.
+  Exit 0 describes the supported sources only. An empty list does not mean a
+  machine has no agents.
+
+## Supported file formats
+
+Paths are relative to the user's home directory or the selected project.
+The client label identifies a format, not an installed application.
+
+| Format | User | Project | What to look for |
+|---|---|---|---|
+| [Codex](https://developers.openai.com/codex/config-reference/) | `.codex/config.toml` | `.codex/config.toml` | `mcp_servers`, state, enabled and disabled tools, default and per-tool approval modes |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `.claude.json`, `.claude/settings.json` | `.mcp.json`, `.claude/settings.json`, `.claude/settings.local.json` | User and project-local declarations; [MCP permission selectors](https://code.claude.com/docs/en/permissions) under allow, ask and deny |
+| [Cursor / Grok editor](https://docs.grok.com/build/agents-window/reference/permissions) | `.cursor/mcp.json`, `.cursor/permissions.json` | Same as user | Shared format, reported once as `cursor`. Server declarations and `mcpAllowlist`. |
+| [Grok terminal](https://docs.grok.com/build/settings/reference) | `.grok/config.toml` | `.grok/config.toml` | `mcp_servers`, enabled state and MCP selectors under `[permission]` |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) | `.copilot/mcp-config.json`, `.copilot/permissions-config.json` | `.github/mcp.json`, `.mcp.json` | Saved user approvals by location. `tools` is a Copilot filter only. Shared `.mcp.json` is reported once as `shared-mcp`. |
+| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | | `.vscode/mcp.json` | Editor-managed `servers`; forwarding to Copilot is not assumed |
+| [Devin CLI and Desktop local](https://docs.devin.ai/cli/extensibility/mcp/configuration) | `.config/devin/mcp_config.json` and `config.json` in the same directory | `.devin/mcp_config.json`, `.devin/config.json` and their `.local.json` variants | Server state, disabled tools and MCP permission rules. No cloud sessions. |
+| [Google Antigravity](https://antigravity.google/docs/mcp/) | `.gemini/config/mcp_config.json`, `.gemini/antigravity-cli/settings.json` | `.agents/mcp_config.json` | Server state, tool filters and user-level [CLI permission rules](https://antigravity.google/docs/permissions/) |
+| [OpenCode](https://opencode.ai/docs/mcp-servers/) | `.config/opencode/opencode.json` or `.jsonc` | `opencode.json` or `.jsonc` in the root or `.opencode/` | Direct `mcp` entries with `enabled`, or v2 `mcp.servers` with `disabled` and [ordered permissions](https://opencode.ai/docs/permissions/) |
+| [Cline](https://docs.cline.bot/mcp/mcp-overview) | `.cline/data/settings/cline_mcp_settings.json`, VS Code extension storage | | Disabled state and auto-approvals |
+| [Kiro](https://kiro.dev/docs/mcp/configuration/) | `.kiro/settings/mcp.json` | `.kiro/settings/mcp.json` | Disabled state, disabled tools and auto-approvals, not CLI agent profiles |
+| [CodeRabbit v2](https://docs.coderabbit.ai/reference/configuration) | | `.coderabbit.yaml` | Repository policy only: `knowledge_base.mcp.usage` and the number of disabled labels. No cloud connections inferred. |
+
+Claude Code stores local projects in a user file. The user report gives those
+entries private ordinals such as `local-1`, not stable project IDs. The project
+report never reads that user file. Neither report expands selectors or matches
+them to a running server.
+
+Cline extension storage is `globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
+under the standard VS Code user directory: `Library/Application Support/Code/User`
+on macOS, `.config/Code/User` on Linux or `AppData/Roaming/Code/User` on Windows.
+On Windows the default Devin path starts with `AppData/Roaming/devin/`.
+
+Custom profiles, environment overrides, managed policies, plugin-provided
+servers, cloud-only settings and live calls are outside this report. Use
+`discover` for its [separate list of machine configurations](mcp.md).
+
+## Compare project approvals
+
+A documentation change can also change the approval settings for the tool
+that publishes it. Compare two local copies of the same project before
+opening the new one in your agent:
+
+```bash
+aguara inventory ./after --compare-to ./before
+aguara inventory ./after --compare-to ./before --format json
+```
+
+```text
+MCP settings (project)
+Changes by file, not effective permissions or observed tool calls.
+Tool approvals:
+  Codex  .codex/config.toml  docs / publish: prompt -> approve
+  Claude Code  .claude/settings.json  mcp__docs__publish: ask -> allow
+Tool filters (not approvals):
+  Codex  .codex/config.toml  docs / disabled_tools: [archive] -> []
+```
+
+Here the project now requests approval in advance for `publish`. It also
+removes `archive` from a disabled list. That second edit says nothing
+about whether `archive` requires approval. Review the settings with the
+person responsible for publishing. No tool was started to produce this report.
+
+The earlier directory must be supplied explicitly. Aguara does not retrieve
+a Git revision, check whether the two copies belong to the same repository,
+or combine them with your home directory. A missing file contributes no
+declarations. Include local files consistently on both sides.
+
+### Reading a change
+
+- **Tool approvals** show a change to a mode, selector or auto-approval.
+  `unspecified` means no matching declaration in that file, not a denial.
+- **Server declarations** show additions, removals and changes to disabled
+  state. Editing a command, URL or token is outside this comparison.
+- **Tool filters** track which names a client lists or excludes. For
+  example, adding `archive` to Copilot's `tools` does not approve a call.
+- **Policy settings** include a CodeRabbit usage change or a different
+  set of excluded servers, even if the count stays the same. The report
+  never lists CodeRabbit's private server labels.
+
+### How clients differ
+
+- **[Codex](https://developers.openai.com/codex/config-reference/)**:
+  `.codex/config.toml`, by MCP server name. An explicit per-tool mode takes
+  precedence over the declared server default. Adding the same mode twice
+  does not produce a second change. A server disabled on both sides or a
+  tool excluded on both sides contributes no approval changes. Changes to
+  an existing server's disabled state and to tool filters are separate.
+  Names identify configuration entries, not authenticated endpoints.
+- **[Claude Code](https://code.claude.com/docs/en/permissions)**:
+  `.claude/settings.json` and `.claude/settings.local.json`, independently.
+  For MCP selectors in each file, `deny` precedes `ask`, then `allow`.
+  A simple server shorthand such as `mcp__docs` compares like
+  `mcp__docs__*`. An [allow pattern](https://code.claude.com/docs/en/permissions#tool-name-wildcards)
+  needs a literal server prefix. For example, `mcp__docs__get_*` can grant
+  access, while `mcp__*` and `mcp__docs_*` cannot. Aguara counts the latter
+  in `ignored_allow_globs` instead of reporting a grant or discarding valid
+  rules in the same file. Global `*` ask and deny rules also apply to MCP. Literal
+  names are checked against matching star patterns. For two patterns, only
+  identical selectors and covering prefixes are resolved. Aguara does not
+  enumerate a server's tools or apply the client's full policy.
+- **Cursor / Grok editor**: `mcpAllowlist` uses case-insensitive `server:tool`
+  patterns. An explicit empty list differs from no override. Terminal
+  commands and classifier instructions are excluded.
+- **Grok terminal**: `MCPTool(docs__publish)` and the structured `mcp` rule
+  for `docs__publish` describe the same selector. Deny takes precedence
+  over ask, then allow. The editor and terminal settings stay separate.
+- **[Devin](https://docs.devin.ai/cli/reference/permissions)**: deny wins.
+  Within one file, an equal or more specific MCP allow can override ask.
+  The check distinguishes `mcp__*`, `mcp__docs__*` and `mcp__docs__publish`.
+  Devin [migrates legacy server declarations](https://docs.devin.ai/cli/extensibility/mcp/configuration)
+  from its main config on startup. Aguara reads `mcpServers` there and in
+  dedicated MCP files, keeping the source paths separate. A declaration
+  moving between files does not imply a change in tool approval.
+- **OpenCode**: both `opencode.json` and `opencode.jsonc` accept comments
+  and trailing commas. The [direct MCP format](https://opencode.ai/config.json)
+  can toggle a server defined elsewhere with only `{"enabled": false}` or
+  `{"enabled": true}`. Aguara lists these under `server_overrides`. Adding
+  or removing a toggle changes a policy, not the server count. A file mixing
+  direct declarations with `mcp.servers` is not compared.
+  In v2, order matters. The last matching entry in `permissions`
+  wins. Aguara compares `docs_publish` and `docs_*` only for servers
+  declared in the same `mcp.servers` object. The global `*` fallback is a
+  policy, not a list of grants. Ambiguous server prefixes and unsupported
+  MCP patterns can make the comparison partial. Agent-specific rules and
+  legacy permissions are not evaluated.
+- **Kiro and Cline**: changes to `autoApprove` are independent of the
+  server state. Kiro's `*` covers all tools. Cline matches literal names.
+  A tool excluded on both sides produces no approval change.
+
+## Compare user snapshots
+
+For settings outside version control, save copies of the relevant files
+under the **User** paths above. Keep their directory structure. You do not
+need to copy an entire home directory. Treat the files as sensitive.
+
+```bash
+aguara inventory ./user-after --compare-to ./user-before --user-snapshots
+```
+
+```text
+MCP settings (user)
+Changes by file, not effective permissions or observed tool calls.
+Tool approvals:
+  Copilot CLI  .copilot/permissions-config.json  location-1  docs/*: unspecified -> allow
+  Antigravity  .gemini/antigravity-cli/settings.json  docs/publish: ask -> allow
+  Cline  .cline/data/settings/cline_mcp_settings.json  docs / publish: unspecified -> autoApprove
+```
+
+Both directories are required. No fallback to your live home directory.
+`.claude.json` is excluded because its local project ordinals are not
+stable between reports. Antigravity CLI compares `mcp(server/tool)`,
+`mcp(server/*)` and `mcp(*)` in its explicit allow, ask and deny lists.
+
+For [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
+`docs/*` represents an explicit `toolName: null`, not a literal star.
+Only `kind: mcp` approvals at exactly matching locations are compared.
+The location label is local to the current report; paths and their hashes
+are not exported. Locations with approvals that exist on only one side
+are counted separately. Sampling, command approvals and the legacy
+extensionless permissions file are outside the comparison.
+
+## Comparison results
+
+In JSON, `sources` describes current settings and `approval_diff.baseline_files`
+lists earlier relative filenames. `changes`, `filters`, `servers` and the optional
+`policies` array describe separate kinds of changes. Order and duplicates in
+name lists do not affect the result.
+
+Changes alone exit 0. If a file cannot be read or interpreted in either
+snapshot, Aguara skips that file on **both** sides. It still compares other
+files, even settings for the same client. For example, if a Cursor file
+is invalid, you can still see a Codex tool setting change from `prompt`
+to `approve`:
+
+```text
+Comparison incomplete: 1 of 2 files compared.
+Skipped:
+  Current  .cursor/mcp.json: invalid_endpoint
+Tool approvals:
+  Codex  .codex/config.toml  docs / publish: prompt -> approve
+Compared files:
+  .codex/config.toml
+```
+
+An incomplete comparison exits 2, sets `partial: true` and omits
+`approval_diff`. When at least one file was compared, `partial_approval_diff`
+contains the same change lists, plus `compared_files` and `skipped_files`.
+Its `baseline_files` includes only compared files present in the earlier
+snapshot. An empty list of changes says nothing about skipped files. If
+no file could be compared, neither diff is present.
+
+In CI, check the exit code and `partial` before accepting a result. Review
+`sources[].issues` for current settings, `baseline_issues` for earlier ones,
+and `comparison_issues` for files that exceeded the comparison budget
+(65,536 selector/glob pairs per file). A skipped file never counts as a
+removed server or revoked approval. JSON settings are limited to 64 levels
+of nesting and 100,000 values per file. Do not use an input path as `-o`.
+
+## Compare captured catalogs
+
+A project can keep the same configuration while a server adds a tool or
+changes what an existing tool accepts. To try this from the repository root:
+
+```bash
+aguara inventory --capture doc/examples/mcp-after.json \
+  --compare-to doc/examples/mcp-before.json
+```
+
+In this [before](examples/mcp-before.json) and [after](examples/mcp-after.json)
+pair the server adds `publish`. Its existing `search` tool now references an
+MCP App and requests two parameters in HTTP headers. One parameter has a
+credential-like name. Review the new schema before using this tool. No values
+were observed and the report does not claim an exposure.
+
+Omit `--compare-to` for a single listing. Use `--format json` for the
+`advertised` object. The capture is **input**; the sanitized report alone
+does not contain enough information to compare definitions later.
+
+### Did the server change what it claims a tool can do?
+
+Suppose a tool called `search` used to declare that it was read-only. The
+next listing drops that declaration. The name and input schema stay the same:
+
+```text
+Changed: search (annotations)
+  readOnlyHint: true -> false (default)
+  destructiveHint: not applicable -> true (default)
+  idempotentHint: not applicable -> false (default)
+```
+
+Review the tool before relying on it for read-only work. The server stopped
+making a claim. The capture does not prove that the tool can write, that the
+client granted permission, or that a write occurred.
+
+The comparison uses the [MCP annotation defaults](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations).
+`openWorldHint` defaults to true even on read-only tools. The destructive
+and idempotent hints apply only when the tool is not declared read-only.
+The JSON report records transitions in `diff.hint_changes` using `true`,
+`false`, `default_true`, `default_false` and `not_applicable` as strings.
+
+An SDK upgrade can start sending `idempotentHint: false` without changing
+the meaning of any hint. These differences appear in
+`diff.equivalent_annotations`, not as an annotation change in `diff.changed`.
+A change to another field on the same tool still appears. A changed
+annotation title or unknown extension stays visible as `annotations` without
+exposing its contents. Invalid standard hint types make the capture partial.
+
+### Capture format
+
+Use a trusted client or test harness to export one ordered listing. Aguara
+does not start a client, collect traffic, fetch schemas, load apps or cache
+results. Do not feed it connection logs, tool calls, credentials or prompts.
+Store any original captures privately; schemas and metadata may be sensitive.
+
+| Field | Required content |
+|---|---|
+| `client`, `server`, `scope`, `access_profile` | Four non-secret labels chosen by the exporter, each 1-128 ASCII letters, digits, dots, hyphens or underscores. Use a stable, distinct server identifier per endpoint, not just its display name. Change the access profile when authorization changes. Never use a token. |
+| `captured_at` | RFC 3339 timestamp of the listing. |
+| `transport` | Optional: `stdio` or `streamable-http`. Omit if unknown. |
+| `messages` | JSON-RPC 2.0 messages in order. Optional `server/discover` pair first, then one `tools/list` request and response per page. Keep matching IDs, pagination and any `notifications/tools/list_changed` in the window. |
+
+The exporter supplies the context. Matching labels do not authenticate a
+server or prove the access profile is accurate. A tool name identifies a
+tool within that catalog only. An empty complete list and an interrupted
+exchange have different meanings.
+
+- **Compatibility.** Older captures may omit per-request protocol fields
+  and `resultType`. Do not include the legacy handshake. For
+  [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
+  include each request's version and client capabilities in `params._meta`.
+  The reader expects complete results with `ttlMs` and `cacheScope`. Page
+  hints are reported, never used as proof of freshness. An intermediate
+  `input_required` response is not a list; capture a new completed listing.
+- **Context.** The optional discovery response supplies selected capability
+  names and the [Skills and Tasks extensions](https://modelcontextprotocol.io/extensions/overview).
+  They are not extra tools. A tool's [MCP App](https://modelcontextprotocol.io/extensions/apps/overview)
+  reference appears by tool name only. No resource is read or rendered.
+- **HTTP review.** Only a current, explicitly Streamable HTTP capture is
+  checked for [parameter mappings](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+  Aguara checks the header token, case-insensitive uniqueness, primitive
+  type and static property path. An invalid mapping excludes the tool and
+  marks the report partial. The sensitive-name count is a narrow heuristic,
+  not a secret scan. No HTTP request, actual value or recipient is inferred.
+- **Diff.** The current listing must be newer and have matching context,
+  transport and protocol. The report compares names, description, input
+  and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
+  object key order, but not array order or numeric spelling. Only the four
+  standard boolean annotations receive the interpretation described above.
+- **Gaps.** Exit 2 and no diff for incomplete pages, repeated cursors,
+  duplicate tools, invalid entries, a list-change notification, or context
+  mismatch. An unreadable or ambiguous envelope fails before reporting.
+  Limits per file: 2 MiB, 512 messages, depth 64, 100,000 JSON values.
+  Only one serial listing is supported, not multiplexed traffic. This is
+  not a full protocol or JSON Schema validator.

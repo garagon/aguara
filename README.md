@@ -87,6 +87,13 @@ aguara discover
 aguara scan --auto
 ```
 
+*Coming in the next release.* **Will your agent still ask before publishing?**
+Compare two checkouts with `aguara inventory . --compare-to ../before`. See
+when a project switches `publish` from `prompt` to `approve` in Codex, adds
+it to a Cursor allowlist or changes a Claude Code rule from `ask` to `allow`.
+The report separates those changes from adding a server or making another
+tool visible. [Supported agents, user settings and examples](doc/inventory.md).
+
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 
 ## Why You Can Rely on It

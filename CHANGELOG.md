@@ -16,6 +16,21 @@ them pattern rules.
 
 ### Added
 
+- Review changes to MCP access before opening a project in your agent.
+  `aguara inventory . --compare-to ../before` shows which tools a project
+  now asks to run without confirmation, separately from new servers, tool
+  filters and repository policies. Run `aguara inventory .` for the project
+  or omit the path for user settings. With two saved copies of user
+  settings, add `--user-snapshots` to compare them without reading the live
+  configuration. If one file cannot be compared, Aguara names it, shows
+  changes in the remaining files and exits 2. No server starts and no tool runs.
+- To see what changed on a server without reconnecting, compare two captured
+  MCP tool lists with `aguara inventory --capture` and `--compare-to`.
+  The comparison shows when a tool stops declaring itself read-only and
+  lists equivalent annotation changes separately, such as an SDK sending
+  a previously implicit default.
+  Incomplete listings never produce a diff. See [Agent inventory](doc/inventory.md)
+  for supported formats and what a declaration can tell you.
 - EXFIL_017 (HIGH, every file type) reports an instruction that names a
   credential file, or its contents, as what to send, post, upload, transmit,
   forward, submit, share, email or paste, or include, attach or embed in a

@@ -1,0 +1,362 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/inventory-report.schema.json",
+  "title": "Aguara agent inventory report",
+  "description": "Configuration declarations or a supplied MCP catalog. Neither establishes effective permission or use. Ignore unknown fields and values in this 1.x contract.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "scope",
+    "partial",
+    "sources"
+  ],
+  "dependencies": {
+    "approval_diff": {"properties":{"partial":{"enum":[false]}}},
+    "partial_approval_diff": {"properties":{"partial":{"enum":[true]}, "scope":{"enum":["project","user"]}}}
+  },
+  "properties": {
+    "schema_version": {
+      "description": "Report contract version, major.minor. Additive changes bump the minor version; removals, renames and type changes bump the major version.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "tool": {
+      "$ref": "#/definitions/toolInfo"
+    },
+    "scope": {
+      "type": "string",
+      "description": "user, project or capture"
+    },
+    "partial": {
+      "type": "boolean",
+      "description": "A supported source could not be fully interpreted. Review issues before relying on the inventory."
+    },
+    "baseline_issues": {
+      "type": "object",
+      "description": "Earlier settings that could not be read, keyed by relative path. These files were not compared.",
+      "additionalProperties": {"$ref":"#/definitions/names"}
+    },
+    "comparison_issues": {
+      "type":"object",
+      "description":"Comparison limits reached by relative path. All changes in these files were discarded.",
+      "additionalProperties":{"$ref":"#/definitions/names"}
+    },
+    "approval_diff": {
+      "$ref":"#/definitions/settingsChanges"
+    },
+    "partial_approval_diff": {
+      "description":"Only when at least one file was compared in full and at least one was skipped. All change lists and baseline_files are limited to compared_files.",
+      "allOf":[{"$ref":"#/definitions/settingsChanges"}],
+      "type":"object",
+      "required":["compared_files","skipped_files"],
+      "properties":{
+        "compared_files":{"$ref":"#/definitions/fileList"},
+        "skipped_files":{"$ref":"#/definitions/fileList"}
+      }
+    },
+    "advertised": {
+      "$ref":"#/definitions/advertised"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/source"
+      }
+    }
+  },
+  "definitions": {
+    "fileList": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}},
+    "settingsChanges": {
+      "type":"object",
+      "description":"Changes by file between two settings snapshots, not effective access or observed calls.",
+      "required":["baseline_files", "changes", "filters", "servers"],
+      "properties":{
+        "baseline_files":{"$ref":"#/definitions/names"},
+        "servers":{
+          "type":"array",
+          "description":"Changes in declared server presence (absent on one side) or disabled state, by client and settings file.",
+          "items":{
+            "type":"object",
+            "required":["client","file","server","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "server":{"type":"string"},
+              "before":{"type":"string"},
+              "after":{"type":"string"}
+            }
+          }
+        },
+        "changes":{
+          "type":"array",
+          "items":{
+            "type":"object",
+            "required":["client","file","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "server":{"type":"string"},
+              "tool":{"type":"string","description":"Omitted for a Codex server default."},
+              "selector":{"type":"string","description":"Client-specific MCP selector, not a list of matching tools."},
+              "location":{"type":"string","description":"Current report's private Copilot location ordinal. Not a stable identifier."},
+              "before":{"type":"string","description":"Earlier mode or action; unspecified if none was declared."},
+              "after":{"type":"string","description":"Current mode or action; unspecified if none was declared."}
+            }
+          }
+        },
+        "filters":{
+          "type":"array",
+          "description":"Per-server tool filters, not approvals. Null means absent; [] is explicitly empty. In a shared .mcp.json, tools is a Copilot CLI filter only.",
+          "items":{
+            "type":"object",
+            "required":["client","file","server","filter","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "server":{"type":"string"},
+              "filter":{"type":"string"},
+              "before":{"type":["array","null"],"items":{"type":"string"}},
+              "after":{"type":["array","null"],"items":{"type":"string"}}
+            }
+          }
+        },
+        "policies":{
+          "type":"array",
+          "description":"Policy changes, not grants. For disabled_servers, counts describe different sets. saved_mcp_locations counts unmatched locations containing MCP approvals on each side.",
+          "items":{
+            "type":"object","required":["client","file","setting","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "setting":{"type":"string"},
+              "before":{"type":"string"},
+              "after":{"type":"string"}
+            }
+          }
+        }
+      }
+    },
+    "advertised": {
+      "description": "Only present for capture scope. Labels supplied by the caller, not independently verified. No tool use inferred.",
+      "type": "object",
+      "required": ["client", "scope", "server", "access_profile", "captured_at", "pages", "tools"],
+      "properties": {
+        "client": {"type":"string"},
+        "scope": {"type":"string"},
+        "server": {"type":"string"},
+        "access_profile": {"type":"string", "description":"Non-secret label for the captured access context."},
+        "captured_at": {"type":"string","format":"date-time"},
+        "transport": {"type":"string"},
+        "protocol_version": {"type":"string"},
+        "capabilities": {"$ref":"#/definitions/names"},
+        "extensions": {"$ref":"#/definitions/names"},
+        "app_tools": {"$ref":"#/definitions/names"},
+        "page_cache": {
+          "type":"array",
+          "items":{
+            "type":"object",
+            "required":["cache_scope","ttl_ms"],
+            "properties":{"cache_scope":{"type":"string"},"ttl_ms":{"type":"number","minimum":0}}
+          }
+        },
+        "header_parameters": {
+          "type":"object",
+          "description":"Counts by tool for Streamable HTTP. Names are heuristics, not observed values.",
+          "additionalProperties":{
+            "type":"object",
+            "required":["count","sensitive_names"],
+            "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
+          }
+        },
+        "pages": {"type":"integer","minimum":0},
+        "tools": {"$ref":"#/definitions/names"},
+        "issues": {"$ref":"#/definitions/names"},
+        "diff": {
+          "description": "Only for a complete comparison against an earlier capture with matching labels.",
+          "type": "object",
+          "required": ["compared_to", "added", "removed", "changed"],
+          "properties": {
+            "compared_to": {"type":"string","format":"date-time"},
+            "added": {"$ref":"#/definitions/names"},
+            "removed": {"$ref":"#/definitions/names"},
+            "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+            "equivalent_annotations": {
+              "type":"array","items":{"type":"string"},"uniqueItems":true,
+              "description":"Tools whose annotations differ only in explicit defaults, empty annotations or inapplicable hints. Other fields may still change."
+            },
+            "hint_changes": {
+              "type":"object",
+              "description":"Changed server hints by tool, not effective permissions or observed behavior.",
+              "additionalProperties":{
+                "type":"array","minItems":1,"maxItems":4,
+                "items":{
+                  "type":"object","required":["hint","before","after"],
+                  "properties":{
+                    "hint":{"type":"string","enum":["readOnlyHint","destructiveHint","idempotentHint","openWorldHint"]},
+                    "before":{"$ref":"#/definitions/hintState"},
+                    "after":{"$ref":"#/definitions/hintState"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "hintState": {"type":"string","enum":["true","false","default_true","default_false","not_applicable"]},
+    "names": {"type":"array","items":{"type":"string"},"uniqueItems":true},
+    "toolInfo": {
+      "description": "The build that produced the report.",
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "aguara"
+          ]
+        },
+        "version": {
+          "description": "Release version such as v0.29.0, or dev for an unversioned build.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "Source commit, when known.",
+          "type": "string"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "client",
+        "file",
+        "scope",
+        "servers"
+      ],
+      "properties": {
+        "client": {
+          "type": "string",
+          "description": "Source format, not an installation. shared-mcp is a .mcp.json (Claude Code or Copilot CLI); cursor denotes the .cursor formats also read by Grok."
+        },
+        "file": {
+          "type": "string",
+          "description": "Fixed path relative to the selected root."
+        },
+        "scope": {
+          "type": "string",
+          "description": "user, project or a response-local ordinal for Claude (local-N) or Copilot (location-N)."
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/server"
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcp_permissions": {
+          "type": "object",
+          "description": "Client-specific MCP selectors grouped by allow, ask and deny, not effective permissions.",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "ignored_allow_globs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Claude Code MCP allow patterns skipped for lacking a literal server prefix. Not approval changes."
+        },
+        "server_overrides": {
+          "type": "object",
+          "description": "OpenCode enabled flags without endpoint declarations, by name. Not evidence that these servers exist.",
+          "additionalProperties": {"type":"boolean"}
+        },
+        "permission_fallback": {
+          "type": "string",
+          "description": "Explicit all-action fallback for OpenCode, not a per-tool MCP approval.",
+          "enum": ["allow", "ask", "deny"]
+        },
+        "usage": {
+          "type": "string",
+          "description": "Explicit CodeRabbit policy."
+        },
+        "disabled_server_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": [
+        "name",
+        "state",
+        "transport",
+        "allow",
+        "deny",
+        "auto_approve"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "Explicit enabled, disabled, unspecified or unknown; not runtime state."
+        },
+        "allow": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit filter only. For shared-mcp, this is the Copilot CLI tools field only. Null means absent or unreadable, not an empty list or grant."
+        },
+        "deny": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit names only. Null means absent or unreadable, not an empty list or grant."
+        },
+        "default_approval_mode": {
+          "type": "string",
+          "description": "Default MCP approval mode declared by Codex for this server."
+        },
+        "tool_approval_modes": {
+          "type": "object",
+          "description": "Codex tool names mapped to their explicit approval modes.",
+          "additionalProperties": { "type": "string" }
+        },
+        "auto_approve": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Explicit names only. Null means absent or unreadable, not an empty list or grant."
+        }
+      }
+    }
+  }
+}

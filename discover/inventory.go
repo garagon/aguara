@@ -1,0 +1,235 @@
+package discover
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+
+	"github.com/garagon/aguara/internal/safefile"
+)
+
+// InventoryReport describes either file declarations or an imported
+// list of tools. Neither source proves a tool was invoked.
+type InventoryReport struct {
+	Scope               string               `json:"scope"`
+	Partial             bool                 `json:"partial"`
+	Sources             []InventorySource    `json:"sources"`
+	Advertised          *AdvertisedCatalog   `json:"advertised,omitempty"`
+	ApprovalDiff        *ApprovalDiff        `json:"approval_diff,omitempty"`
+	PartialApprovalDiff *PartialApprovalDiff `json:"partial_approval_diff,omitempty"`
+	BaselineIssues      map[string][]string  `json:"baseline_issues,omitempty"`
+	ComparisonIssues    map[string][]string  `json:"comparison_issues,omitempty"`
+}
+
+// InventorySource identifies an on-disk configuration, not the clients
+// that might load it. A shared .mcp.json appears once. Local project
+// ordinals in a Claude user file are private to this report.
+type InventorySource struct {
+	Client  string        `json:"client"`
+	File    string        `json:"file"`
+	Scope   string        `json:"scope"`
+	Servers []Declaration `json:"servers"`
+	Issues  []string      `json:"issues,omitempty"`
+	// MCP selectors retain the syntax of their source format.
+	MCPPermissions map[string][]string `json:"mcp_permissions,omitempty"`
+	// Claude Code skips allow globs that do not name a literal MCP server.
+	IgnoredAllowGlobs int `json:"ignored_allow_globs,omitempty"`
+	// OpenCode can toggle an inherited server without declaring an endpoint.
+	ServerOverrides map[string]bool `json:"server_overrides,omitempty"`
+	// OpenCode's all-action rule applies beyond MCP.
+	PermissionFallback string `json:"permission_fallback,omitempty"`
+	// CodeRabbit's repository policy does not enumerate cloud connections.
+	Usage               string   `json:"usage,omitempty"`
+	DisabledServerCount int      `json:"disabled_server_count,omitempty"`
+	disabledSet         [32]byte // local equality check only, never exported
+	savedLocations      []savedLocation
+}
+
+// Declaration records only the server label, transport and explicit
+// configuration. Tool filters are not tool catalogs or proof of use.
+// A nil filter means no readable explicit list, not permission to use all tools.
+type Declaration struct {
+	Name                string            `json:"name"`
+	Transport           string            `json:"transport"`
+	State               string            `json:"state"`
+	Allow               []string          `json:"allow"`
+	Deny                []string          `json:"deny"`
+	AutoApprove         []string          `json:"auto_approve"`
+	DefaultApprovalMode string            `json:"default_approval_mode,omitempty"`
+	ToolApprovalModes   map[string]string `json:"tool_approval_modes,omitempty"`
+}
+
+type sourceSpec struct{ client, file string }
+
+func approvalPaths(user bool) []sourceSpec {
+	paths := inventoryPaths(!user)
+	// Local project ordinals in .claude.json cannot be correlated safely.
+	return slices.DeleteFunc(paths, func(s sourceSpec) bool { return s.file == ".claude.json" })
+}
+
+// ApprovalFiles lists relative paths protected when writing a project diff.
+func ApprovalFiles() []string {
+	return approvalFiles(false)
+}
+
+// UserApprovalFiles also protects .claude.json from output, even though
+// its local project ordinals are deliberately excluded from comparisons.
+func UserApprovalFiles() []string {
+	return approvalFiles(true)
+}
+
+func approvalFiles(user bool) []string {
+	var files []string
+	for _, spec := range inventoryPaths(!user) {
+		files = append(files, spec.file)
+	}
+	return files
+}
+
+func inventoryPaths(project bool) []sourceSpec {
+	if project {
+		return []sourceSpec{
+			{"codex", ".codex/config.toml"},
+			{"claude-code", ".claude/settings.json"},
+			{"claude-code", ".claude/settings.local.json"},
+			{"shared-mcp", ".mcp.json"},
+			{"cursor", ".cursor/mcp.json"},
+			{"cursor", ".cursor/permissions.json"},
+			{"grok", ".grok/config.toml"},
+			{"copilot-cli", ".github/mcp.json"},
+			{"vscode", ".vscode/mcp.json"},
+			{"devin", ".devin/mcp_config.json"},
+			{"devin", ".devin/mcp_config.local.json"},
+			{"devin", ".devin/config.json"},
+			{"devin", ".devin/config.local.json"},
+			{"antigravity", ".agents/mcp_config.json"},
+			{"opencode", "opencode.json"},
+			{"opencode", "opencode.jsonc"},
+			{"opencode", ".opencode/opencode.json"},
+			{"opencode", ".opencode/opencode.jsonc"},
+			{"kiro", ".kiro/settings/mcp.json"},
+			{"coderabbit", ".coderabbit.yaml"},
+		}
+	}
+	paths := []sourceSpec{
+		{"codex", ".codex/config.toml"},
+		{"claude-code", ".claude.json"},
+		{"claude-code", ".claude/settings.json"},
+		{"cursor", ".cursor/mcp.json"},
+		{"cursor", ".cursor/permissions.json"},
+		{"grok", ".grok/config.toml"},
+		{"copilot-cli", ".copilot/mcp-config.json"},
+		{"copilot-cli", copilotPermissions},
+		{"antigravity", ".gemini/config/mcp_config.json"},
+		{"antigravity", ".gemini/antigravity-cli/settings.json"},
+		{"opencode", ".config/opencode/opencode.json"},
+		{"opencode", ".config/opencode/opencode.jsonc"},
+		{"cline", ".cline/data/settings/cline_mcp_settings.json"},
+		{"kiro", ".kiro/settings/mcp.json"},
+	}
+	devin, editor := ".config/devin/", ".config/Code/User/"
+	switch runtime.GOOS {
+	case "darwin":
+		editor = "Library/Application Support/Code/User/"
+	case "windows":
+		devin, editor = "AppData/Roaming/devin/", "AppData/Roaming/Code/User/"
+	}
+	return append(paths, sourceSpec{"devin", devin + "mcp_config.json"}, sourceSpec{"devin", devin + "config.json"},
+		sourceSpec{"cline", editor + "globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"})
+}
+
+const maxInventoryFile = 1 << 20
+
+// Inventory reads only the selected directory's known project files, or
+// only the user's standard locations when project is empty. It never
+// traverses ancestors, reads paths from config, or starts a server.
+func Inventory(ctx context.Context, project string) (*InventoryReport, error) {
+	dir, scope := project, "project"
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil, errors.New("cannot locate the user's home directory")
+		}
+		dir, scope = home, "user"
+	}
+	r, err := readInventory(ctx, dir, scope, inventoryPaths(project != ""), false)
+	if r != nil {
+		r.clearComparisonKeys()
+	}
+	return r, err
+}
+
+// Discard private equality keys even from in-memory reports and debug output.
+func (r *InventoryReport) clearComparisonKeys() {
+	for i := range r.Sources {
+		r.Sources[i].savedLocations = nil
+		r.Sources[i].disabledSet = [32]byte{}
+	}
+}
+
+func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, comparing bool) (*InventoryReport, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open inventory root: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	report := &InventoryReport{Scope: scope, Sources: []InventorySource{}}
+	for _, spec := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		data, err := safefile.ReadRegularIn(root, spec.file, maxInventoryFile)
+		if errors.Is(err, fs.ErrNotExist) {
+			if !comparing || !unresolvedParent(root, spec.file) {
+				continue
+			}
+		}
+		src := InventorySource{Client: spec.client, File: spec.file, Scope: scope, Servers: []Declaration{}}
+		var locals []InventorySource
+		switch {
+		case errors.Is(err, safefile.ErrTooLarge):
+			src.issue("too_large")
+		case err != nil:
+			src.issue("unreadable")
+		default:
+			locals = src.parse(ctx, data, comparing)
+		}
+		report.add(src)
+		for _, local := range locals {
+			report.add(local)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return report, nil
+}
+
+// A dangling link at any depth must not look like a removed file.
+func unresolvedParent(root *os.Root, file string) bool {
+	for parent := filepath.Dir(file); parent != "."; parent = filepath.Dir(parent) {
+		if _, err := root.Stat(parent); err == nil {
+			return false
+		}
+		if _, err := root.Lstat(parent); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *InventoryReport) add(s InventorySource) {
+	r.Partial = r.Partial || len(s.Issues) != 0
+	r.Sources = append(r.Sources, s)
+}
+
+func (s *InventorySource) issue(code string) {
+	if !slices.Contains(s.Issues, code) {
+		s.Issues = append(s.Issues, code)
+	}
+}
