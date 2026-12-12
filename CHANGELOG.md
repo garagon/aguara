@@ -16,6 +16,11 @@ them pattern rules.
 
 ### Added
 
+- Check which MCP tools a client requested during a recorded session.
+  `aguara inventory --calls calls.json` reads a local export of request
+  metadata, without arguments or response bodies. It separates tool errors,
+  RPC errors and missing replies. Add `--capture tools.json` to see which
+  requests had no match in the server's list for that window.
 - Review what changed for a particular agent. `aguara inventory` now reads
   Claude Code subagents, Copilot profiles and Codex plugin settings. It
   distinguishes a reference to an existing MCP server from a new connection

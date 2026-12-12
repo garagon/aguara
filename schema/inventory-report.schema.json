@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/inventory-report.schema.json",
   "title": "Aguara agent inventory report",
-  "description": "Configuration declarations or a supplied MCP catalog. Neither establishes effective permission or use. Ignore unknown fields and values in this 1.x contract.",
+  "description": "Configuration declarations, an advertised MCP catalog or a summary of an explicit call export. None establishes effective permission. Ignore unknown fields and values in this 1.x contract.",
   "type": "object",
   "required": [
     "schema_version",
@@ -12,6 +12,10 @@
     "sources"
   ],
   "dependencies": {
+    "observed": {
+      "properties":{"scope":{"enum":["calls"]},"sources":{"maxItems":0}},
+      "not":{"anyOf":[{"required":["advertised"]},{"required":["approval_diff"]},{"required":["partial_approval_diff"]}]}
+    },
     "approval_diff": {"properties":{"partial":{"enum":[false]}}},
     "partial_approval_diff": {"properties":{"partial":{"enum":[true]}, "scope":{"enum":["project","user"]}}}
   },
@@ -26,7 +30,7 @@
     },
     "scope": {
       "type": "string",
-      "description": "user, project, docker-profile or capture"
+      "description": "user, project, docker-profile, capture or calls"
     },
     "partial": {
       "type": "boolean",
@@ -58,6 +62,9 @@
     "advertised": {
       "$ref":"#/definitions/advertised"
     },
+    "observed": {
+      "$ref":"#/definitions/observed"
+    },
     "sources": {
       "type": "array",
       "items": {
@@ -66,6 +73,52 @@
     }
   },
   "definitions": {
+    "observed": {
+      "type":"object",
+      "description":"One exporter-defined observation window. Requests, not unique tasks or successful external actions. Incomplete or ambiguous evidence withholds the catalog comparison.",
+      "required":["client","scope","server","access_profile","transport","started_at","ended_at","requests","tools","excluded_events"],
+      "properties":{
+        "client":{"type":"string"},
+        "scope":{"type":"string"},
+        "server":{"type":"string"},
+        "access_profile":{"type":"string"},
+        "transport":{"type":"string"},
+        "protocol_version":{"type":"string"},
+        "started_at":{"type":"string","format":"date-time"},
+        "ended_at":{"type":"string","format":"date-time"},
+        "requests":{"type":"integer","minimum":0},
+        "tools":{"type":"array","items":{"$ref":"#/definitions/toolCalls"}},
+        "excluded_events":{"type":"integer","minimum":0,"description":"Events that could not be uniquely paired. A request with no reply is retained as unanswered, not excluded."},
+        "list_changed":{"type":"boolean","description":"A list change notification appeared in this window."},
+        "catalog_withheld":{"type":"boolean","description":"A catalog was supplied but the evidence did not support a comparison."},
+        "issues":{"$ref":"#/definitions/names"},
+        "catalog":{
+          "type":"object",
+          "required":["captured_at","listed_and_requested","listed_without_request","requested_not_listed"],
+          "properties":{
+            "captured_at":{"type":"string","format":"date-time"},
+            "listed_and_requested":{"$ref":"#/definitions/names"},
+            "listed_without_request":{"$ref":"#/definitions/names"},
+            "requested_not_listed":{"$ref":"#/definitions/names"}
+          }
+        }
+      }
+    },
+    "toolCalls":{
+      "type":"object",
+      "description":"Totals for one tool. The six mutually exclusive response categories sum to requests.",
+      "required":["name","requests","returned","tool_errors","rpc_errors","input_required","tasks_created","unanswered"],
+      "properties":{
+        "name":{"type":"string"},
+        "requests":{"type":"integer","minimum":1},
+        "returned":{"type":"integer","minimum":0,"description":"Tool results without a reported error. No external effect inferred."},
+        "tool_errors":{"type":"integer","minimum":0},
+        "rpc_errors":{"type":"integer","minimum":0},
+        "input_required":{"type":"integer","minimum":0},
+        "tasks_created":{"type":"integer","minimum":0},
+        "unanswered":{"type":"integer","minimum":0}
+      }
+    },
     "nullableNames": {
       "type": ["array","null"], "uniqueItems":true, "items":{"type":"string"}
     },

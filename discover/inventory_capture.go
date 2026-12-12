@@ -58,8 +58,10 @@ type toolFingerprint struct {
 
 type capture struct {
 	AdvertisedCatalog
-	at    time.Time
-	tools map[string]toolFingerprint
+	at time.Time
+	// Check the original precision before joining a listing to a call window.
+	rawTimestamp string
+	tools        map[string]toolFingerprint
 }
 
 func (c *capture) issue(code string) {
@@ -156,8 +158,8 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	if !safeLabel(c.Client) || !safeLabel(c.Server) || !safeLabel(c.Scope) || !safeLabel(c.AccessProfile) {
 		return nil, errors.New("expected non-sensitive client, server, scope and access_profile labels")
 	}
-	at, _ := root["captured_at"].(string)
-	c.at, err = time.Parse(time.RFC3339Nano, at)
+	c.rawTimestamp, _ = root["captured_at"].(string)
+	c.at, err = time.Parse(time.RFC3339Nano, c.rawTimestamp)
 	if err != nil {
 		return nil, errors.New("expected RFC 3339 captured_at")
 	}

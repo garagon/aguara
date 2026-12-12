@@ -20,16 +20,18 @@ func init() {
 	cmd := &cobra.Command{
 		Use:     "inventory [directory]",
 		GroupID: groupScan,
-		Short:   "Review MCP settings or compare captured tool catalogs offline",
+		Short:   "Review MCP settings, advertised tools and recorded requests offline",
 		Long: `Read supported user configuration files, or just the project directory given.
-Report declarations and explicit tool filters, not effective permissions or calls.
+Settings show declarations and filters, not effective permissions or calls.
 With a directory, --compare-to checks for changes to MCP approvals, filters,
 server targets and policies across two copies of a project. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
+With --calls, summarize a minimized tool request export. Add --capture to
+check which requested tools appeared in a listing from the same window.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
-exports of the same profile. Neither mode consults installed clients.
+exports of the same profile. These file modes do not consult installed clients.
 No recursive search, server startup, network access or project settings execution.
 A partial inventory writes its report and exits 2. For settings comparisons,
 it lists skipped files separately and shows changes only in files it could
@@ -40,6 +42,7 @@ compare in full.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
+	cmd.Flags().String("calls", "", "Read a minimized MCP call export, optionally alongside --capture")
 	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
 	cmd.Flags().String("compare-to", "", "Earlier settings directory, tool capture or Docker MCP profile export")
 	cmd.Flags().Bool("user-snapshots", false, "Compare two explicit copies of user settings instead of project settings")
@@ -58,13 +61,30 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	var err error
 	user, _ := cmd.Flags().GetBool("user-snapshots")
 	docker := cmd.Flags().Changed("docker-profile")
+	calls := cmd.Flags().Changed("calls")
+	if calls && (docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
+		return errors.New("--calls accepts a call export and optionally --capture, not settings or --compare-to")
+	}
 	if docker && (user || cmd.Flags().Changed("capture") || dir != "") {
 		return errors.New("--docker-profile requires a file and cannot be combined with a directory, --capture or --user-snapshots")
 	}
 	if user && (cmd.Flags().Changed("capture") || !cmd.Flags().Changed("compare-to") || dir == "") {
 		return errors.New("--user-snapshots requires two explicit directories and cannot be combined with --capture")
 	}
-	if cmd.Flags().Changed("capture") || docker {
+	if calls {
+		path, _ := cmd.Flags().GetString("calls")
+		var catalog string
+		if cmd.Flags().Changed("capture") {
+			catalog, _ = cmd.Flags().GetString("capture")
+		}
+		if path == "" || (cmd.Flags().Changed("capture") && catalog == "") {
+			return errors.New("--calls and --capture each require a file when supplied")
+		}
+		if err := checkInventoryFiles(flagOutput, "call export or catalog", path, catalog); err != nil {
+			return err
+		}
+		report, err = discover.InventoryCalls(cmd.Context(), path, catalog)
+	} else if cmd.Flags().Changed("capture") || docker {
 		mode, kind := "capture", "capture"
 		if docker {
 			mode, kind = "docker-profile", "Docker MCP profile"
@@ -80,14 +100,8 @@ func runInventory(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("--compare-to requires an earlier %s file", kind)
 			}
 		}
-		if flagOutput != "" {
-			if out, statErr := os.Stat(flagOutput); statErr == nil {
-				for _, path := range []string{current, previous} {
-					if in, e := os.Stat(path); e == nil && os.SameFile(out, in) {
-						return fmt.Errorf("output must not overwrite an input %s", kind)
-					}
-				}
-			}
+		if err := checkInventoryFiles(flagOutput, kind, current, previous); err != nil {
+			return err
 		}
 		if docker {
 			report, err = discover.InventoryDockerProfile(cmd.Context(), current, previous)
@@ -143,6 +157,32 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	}
 	if report.Partial {
 		return errors.New("partial inventory: review the reported issues before relying on this report")
+	}
+	return nil
+}
+
+func checkInventoryFiles(output, kind string, inputs ...string) error {
+	if output == "" {
+		return nil
+	}
+	out, err := os.Stat(output)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("cannot check inventory output path")
+	}
+	for _, path := range inputs {
+		if path == "" {
+			continue
+		}
+		in, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("cannot check input %s", kind)
+		}
+		if os.SameFile(out, in) {
+			return fmt.Errorf("output must not overwrite an input %s", kind)
+		}
 	}
 	return nil
 }
@@ -455,6 +495,9 @@ func writeToolSettings(b *strings.Builder, entry discover.Declaration, shared bo
 }
 
 func inventoryText(r *discover.InventoryReport) string {
+	if r.Observed != nil {
+		return observedText(r.Observed)
+	}
 	if r.Advertised != nil {
 		return advertisedText(r.Advertised)
 	}
@@ -530,6 +573,88 @@ func inventoryText(r *discover.InventoryReport) string {
 		}
 	}
 	return b.String()
+}
+
+func observedText(o *discover.ObservedCalls) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "MCP requests: %s / %s  scope: %s  access profile: %s\n", o.Client, o.Server, o.Scope, o.AccessProfile)
+	fmt.Fprintf(&b, "%s to %s  (%s)\n", o.StartedAt, o.EndedAt, o.Transport)
+	if len(o.Issues) > 0 {
+		b.WriteString("Partial report.")
+		if o.CatalogWithheld {
+			b.WriteString(" Catalog comparison withheld.")
+		}
+		b.WriteByte('\n')
+		for _, code := range o.Issues {
+			fmt.Fprintf(&b, "  %s\n", callIssueText(code))
+		}
+	}
+	fmt.Fprintf(&b, "Requests: %d  Distinct tools: %d\n", o.Requests, len(o.Tools))
+	if o.ExcludedEvents > 0 {
+		fmt.Fprintf(&b, "Unmatched or ambiguous events excluded: %d\n", o.ExcludedEvents)
+	}
+	if o.ListChanged && !o.CatalogWithheld {
+		b.WriteString("A tool list change was reported during this window.\n")
+	}
+	for _, t := range o.Tools {
+		fmt.Fprintf(&b, "  %s (%d)", t.Name, t.Requests)
+		for _, item := range []struct {
+			label string
+			count int
+		}{
+			{"returned", t.Returned}, {"tool errors", t.ToolErrors}, {"RPC errors", t.RPCErrors},
+			{"input required", t.InputRequired}, {"tasks created", t.TasksCreated}, {"no response", t.Unanswered},
+		} {
+			if item.count > 0 {
+				fmt.Fprintf(&b, "  %s: %d", item.label, item.count)
+			}
+		}
+		b.WriteByte('\n')
+	}
+	if c := o.Catalog; c != nil {
+		fmt.Fprintf(&b, "\nTool list at %s\n", c.CapturedAt)
+		for _, group := range []struct {
+			label string
+			names []string
+		}{
+			{"Listed and requested", c.ListedAndRequested},
+			{"Listed without a request", c.ListedWithoutRequest},
+			{"Requested but not listed", c.RequestedNotListed},
+		} {
+			if len(group.names) > 0 {
+				fmt.Fprintf(&b, "  %s: %s\n", group.label, strings.Join(group.names, ", "))
+			}
+		}
+	}
+	b.WriteString("Requests in this export do not establish permissions or prove an external change.\n")
+	return b.String()
+}
+
+func callIssueText(code string) string {
+	switch code {
+	case "missing_response":
+		return "At least one request has no recorded response."
+	case "ambiguous_id":
+		return "An ID was reused on one connection. Export a distinct ID for each exchange."
+	case "orphan_response":
+		return "A response has no matching earlier request."
+	case "incomplete_window":
+		return "The exporter reported gaps in this window."
+	case "context_mismatch":
+		return "The files describe different contexts. Check client, server, scope, access profile and transport."
+	case "protocol_mismatch":
+		return "The protocol versions do not match."
+	case "partial_catalog":
+		return "The supplied tool list is incomplete."
+	case "catalog_time_uncertain":
+		return "Use a capture timestamp with a valid UTC offset and at most nine fractional digits."
+	case "catalog_outside_window":
+		return "Supply a listing recorded inside the window no later than the first request."
+	case "list_changed":
+		return "The server reported a tool list change during this window."
+	default:
+		return strings.ReplaceAll(code, "_", " ")
+	}
 }
 
 func advertisedText(c *discover.AdvertisedCatalog) string {
