@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -18,9 +19,11 @@ func init() {
 	cmd := &cobra.Command{
 		Use:     "inventory [project-directory]",
 		GroupID: groupScan,
-		Short:   "List MCP declarations and explicit tool filters without starting servers",
+		Short:   "Review MCP settings or compare captured tool catalogs offline",
 		Long: `Read supported user configuration files, or just the project directory given.
 Report declarations and explicit tool filters, not effective permissions or calls.
+With --capture, read only the supplied tools/list capture. Add --compare-to
+to see changes from an earlier capture for the same client and access context.
 No recursive search, server startup, network access or project settings execution.
 A partial inventory writes its report and exits 2.`,
 		Args: cobra.MaximumNArgs(1),
@@ -28,6 +31,8 @@ A partial inventory writes its report and exits 2.`,
 	}
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
+	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
+	cmd.Flags().String("compare-to", "", "Compare --capture with this earlier capture")
 	rootCmd.AddCommand(cmd)
 }
 
@@ -39,7 +44,36 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		}
 		dir = args[0]
 	}
-	report, err := discover.Inventory(cmd.Context(), dir)
+	var report *discover.InventoryReport
+	var err error
+	if cmd.Flags().Changed("capture") {
+		current, _ := cmd.Flags().GetString("capture")
+		if dir != "" || current == "" {
+			return errors.New("--capture requires a file and cannot be combined with a project directory")
+		}
+		var previous string
+		if cmd.Flags().Changed("compare-to") {
+			previous, _ = cmd.Flags().GetString("compare-to")
+			if previous == "" {
+				return errors.New("--compare-to requires an earlier capture file")
+			}
+		}
+		if flagOutput != "" {
+			if out, statErr := os.Stat(flagOutput); statErr == nil {
+				for _, path := range []string{current, previous} {
+					if in, e := os.Stat(path); e == nil && os.SameFile(out, in) {
+						return errors.New("output must not overwrite an input capture")
+					}
+				}
+			}
+		}
+		report, err = discover.InventoryCapture(cmd.Context(), current, previous)
+	} else {
+		if cmd.Flags().Changed("compare-to") {
+			return errors.New("--compare-to requires --capture")
+		}
+		report, err = discover.Inventory(cmd.Context(), dir)
+	}
 	if err != nil {
 		return err
 	}
@@ -54,12 +88,15 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if report.Partial {
-		return errors.New("partial inventory: review the listed sources before relying on this report")
+		return errors.New("partial inventory: review the reported issues before relying on this report")
 	}
 	return nil
 }
 
 func inventoryText(r *discover.InventoryReport) string {
+	if r.Advertised != nil {
+		return advertisedText(r.Advertised)
+	}
 	var b strings.Builder
 	count := 0
 	for _, s := range r.Sources {
@@ -130,6 +167,69 @@ func inventoryText(r *discover.InventoryReport) string {
 		for _, code := range s.Issues {
 			fmt.Fprintf(&b, "  Warning: %s\n", strings.ReplaceAll(code, "_", " "))
 		}
+	}
+	return b.String()
+}
+
+func advertisedText(c *discover.AdvertisedCatalog) string {
+	var b strings.Builder
+	status := ""
+	if len(c.Issues) > 0 {
+		status = " (partial report)"
+	}
+	fmt.Fprintf(&b, "Advertised MCP tools%s: %d\n", status, len(c.Tools))
+	fmt.Fprintf(&b, "%s / %s  scope: %s  access profile: %s\n", c.Client, c.Server, c.Scope, c.AccessProfile)
+	fmt.Fprintf(&b, "Captured: %s  pages: %d\n", c.CapturedAt, c.Pages)
+	if c.ProtocolVersion != "" {
+		fmt.Fprintf(&b, "MCP: %s\n", c.ProtocolVersion)
+	}
+	if c.Transport != "" {
+		fmt.Fprintf(&b, "Transport: %s\n", c.Transport)
+	}
+	if len(c.Capabilities) > 0 {
+		fmt.Fprintf(&b, "Capabilities: %s\n", strings.Join(c.Capabilities, ", "))
+	}
+	if len(c.Extensions) > 0 {
+		fmt.Fprintf(&b, "Extensions: %s\n", strings.Join(c.Extensions, ", "))
+	}
+	for i, hint := range c.PageCache {
+		fmt.Fprintf(&b, "Page %d cache hint: %s, %g ms\n", i+1, hint.CacheScope, hint.TTLMillis)
+	}
+	b.WriteString("No calls or effective permissions inferred. Context labels supplied by the capture.\n")
+	for _, name := range c.Tools {
+		fmt.Fprintf(&b, "  %s\n", name)
+		if _, hasApp := slices.BinarySearch(c.AppTools, name); hasApp {
+			b.WriteString("    MCP App reference\n")
+		}
+		if h, ok := c.HeaderParameters[name]; ok {
+			fmt.Fprintf(&b, "    HTTP header parameters: %d", h.Count)
+			if h.SensitiveNames > 0 {
+				label := "sensitive names"
+				if h.SensitiveNames == 1 {
+					label = "sensitive name"
+				}
+				fmt.Fprintf(&b, " (%d %s to review)", h.SensitiveNames, label)
+			}
+			b.WriteByte('\n')
+		}
+	}
+	if d := c.Diff; d != nil {
+		fmt.Fprintf(&b, "\nCompared with %s\n", d.ComparedTo)
+		if len(d.Added)+len(d.Removed)+len(d.Changed) == 0 {
+			b.WriteString("  No changes to the compared tool fields.\n")
+		}
+		for _, name := range d.Added {
+			fmt.Fprintf(&b, "  Added: %s\n", name)
+		}
+		for _, name := range d.Removed {
+			fmt.Fprintf(&b, "  Removed: %s\n", name)
+		}
+		for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
+			fmt.Fprintf(&b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+		}
+	}
+	for _, issue := range c.Issues {
+		fmt.Fprintf(&b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
 	}
 	return b.String()
 }

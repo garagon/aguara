@@ -17,6 +17,9 @@ services or asking servers for their tools. It does not consult the project's
 Aguara policy. For security findings rather than an inventory, see
 [MCP discovery and scanning](mcp.md).
 
+Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
+without starting a server. A capture report never reads the project or home directory.
+
 ## Reading the report
 
 A Codex entry might show:
@@ -84,3 +87,71 @@ On Windows the default Devin path starts with `AppData/Roaming/devin/`.
 Custom profiles, environment overrides, managed policies, plugin-provided
 servers, cloud-only settings and live calls are outside this report. Use
 `discover` for its [separate list of machine configurations](mcp.md).
+
+## Compare captured catalogs
+
+A project can keep the same configuration while a server adds a tool or
+changes what an existing tool accepts. To try this from the repository root:
+
+```bash
+aguara inventory --capture doc/examples/mcp-after.json \
+  --compare-to doc/examples/mcp-before.json
+```
+
+In this [before](examples/mcp-before.json) and [after](examples/mcp-after.json)
+pair the server adds `publish`. Its existing `search` tool now references an
+MCP App and requests two parameters in HTTP headers. One parameter has a
+credential-like name. Review the new schema before using this tool. No values
+were observed and the report does not claim an exposure.
+
+Omit `--compare-to` for a single listing. Use `--format json` for the
+`advertised` object. The capture is **input**; the sanitized report alone
+does not contain enough information to compare definitions later.
+
+### Capture format
+
+Use a trusted client or test harness to export one ordered listing. Aguara
+does not start a client, collect traffic, fetch schemas, load apps or cache
+results. Do not feed it connection logs, tool calls, credentials or prompts.
+Store any original captures privately; schemas and metadata may be sensitive.
+
+| Field | Required content |
+|---|---|
+| `client`, `server`, `scope`, `access_profile` | Four non-secret labels chosen by the exporter, each 1-128 ASCII letters, digits, dots, hyphens or underscores. Use a stable, distinct server identifier per endpoint, not just its display name. Change the access profile when authorization changes. Never use a token. |
+| `captured_at` | RFC 3339 timestamp of the listing. |
+| `transport` | Optional: `stdio` or `streamable-http`. Omit if unknown. |
+| `messages` | JSON-RPC 2.0 messages in order. Optional `server/discover` pair first, then one `tools/list` request and response per page. Keep matching IDs, pagination and any `notifications/tools/list_changed` in the window. |
+
+The exporter supplies the context. Matching labels do not authenticate a
+server or prove the access profile is accurate. A tool name identifies a
+tool within that catalog only. An empty complete list and an interrupted
+exchange have different meanings.
+
+- **Compatibility.** Older captures may omit per-request protocol fields
+  and `resultType`. Do not include the legacy handshake. For
+  [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
+  include each request's version and client capabilities in `params._meta`.
+  The reader expects complete results with `ttlMs` and `cacheScope`. Page
+  hints are reported, never used as proof of freshness. An intermediate
+  `input_required` response is not a list; capture a new completed listing.
+- **Context.** The optional discovery response supplies selected capability
+  names and the [Skills and Tasks extensions](https://modelcontextprotocol.io/extensions/overview).
+  They are not extra tools. A tool's [MCP App](https://modelcontextprotocol.io/extensions/apps/overview)
+  reference appears by tool name only. No resource is read or rendered.
+- **HTTP review.** Only a current, explicitly Streamable HTTP capture is
+  checked for [parameter mappings](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+  Aguara checks the header token, case-insensitive uniqueness, primitive
+  type and static property path. An invalid mapping excludes the tool and
+  marks the report partial. The sensitive-name count is a narrow heuristic,
+  not a secret scan. No HTTP request, actual value or recipient is inferred.
+- **Diff.** The current listing must be newer and have matching context,
+  transport and protocol. The report compares names, description, input
+  and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
+  object key order, but not array order or numeric spelling. This is a
+  structural comparison, not a judgement about intent or tool permissions.
+- **Gaps.** Exit 2 and no diff for incomplete pages, repeated cursors,
+  duplicate tools, invalid entries, a list-change notification, or context
+  mismatch. An unreadable or ambiguous envelope fails before reporting.
+  Limits per file: 2 MiB, 512 messages, depth 64, 100,000 JSON values.
+  Only one serial listing is supported, not multiplexed traffic. This is
+  not a full protocol or JSON Schema validator.

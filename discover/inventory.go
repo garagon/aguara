@@ -12,12 +12,13 @@ import (
 	"github.com/garagon/aguara/internal/safefile"
 )
 
-// InventoryReport describes declarations in supported files, not live
-// connections. A partial report may still contain valid declarations.
+// InventoryReport describes either file declarations or an imported
+// list of tools. Neither source proves a tool was invoked.
 type InventoryReport struct {
-	Scope   string            `json:"scope"`
-	Partial bool              `json:"partial"`
-	Sources []InventorySource `json:"sources"`
+	Scope      string             `json:"scope"`
+	Partial    bool               `json:"partial"`
+	Sources    []InventorySource  `json:"sources"`
+	Advertised *AdvertisedCatalog `json:"advertised,omitempty"`
 }
 
 // InventorySource identifies an on-disk configuration, not the clients

@@ -18,8 +18,9 @@ them pattern rules.
 
 - `aguara inventory .` shows the MCP servers a project declares and the tool
   filters or approvals it specifies. Run `aguara inventory` to review user
-  settings separately. Both reports identify the source file without starting
-  the servers, and flag incomplete reads. See [Agent inventory](doc/inventory.md)
+  settings separately. To see what changed on a server without reconnecting,
+  compare two captured MCP tool lists with `--capture` and `--compare-to`.
+  Incomplete listings never produce a diff. See [Agent inventory](doc/inventory.md)
   for supported formats and what a declaration can tell you.
 - EXFIL_017 (HIGH, every file type) reports an instruction that names a
   credential file, or its contents, as what to send, post, upload, transmit,

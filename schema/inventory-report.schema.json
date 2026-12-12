@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/inventory-report.schema.json",
   "title": "Aguara agent inventory report",
-  "description": "File declarations only. Sources identify configuration formats, not running agents. Filter lists do not establish permission, availability or use. Ignore unknown fields and values in this 1.x contract.",
+  "description": "Configuration declarations or a supplied MCP catalog. Neither establishes effective permission or use. Ignore unknown fields and values in this 1.x contract.",
   "type": "object",
   "required": [
     "schema_version",
@@ -22,11 +22,59 @@
     },
     "scope": {
       "type": "string",
-      "description": "user or project"
+      "description": "user, project or capture"
     },
     "partial": {
       "type": "boolean",
       "description": "A supported source could not be fully interpreted. Review issues before relying on the inventory."
+    },
+    "advertised": {
+      "description": "Only present for capture scope. Labels supplied by the caller, not independently verified. No tool use inferred.",
+      "type": "object",
+      "required": ["client", "scope", "server", "access_profile", "captured_at", "pages", "tools"],
+      "properties": {
+        "client": {"type":"string"},
+        "scope": {"type":"string"},
+        "server": {"type":"string"},
+        "access_profile": {"type":"string", "description":"Non-secret label for the captured access context."},
+        "captured_at": {"type":"string","format":"date-time"},
+        "transport": {"type":"string"},
+        "protocol_version": {"type":"string"},
+        "capabilities": {"$ref":"#/definitions/names"},
+        "extensions": {"$ref":"#/definitions/names"},
+        "app_tools": {"$ref":"#/definitions/names"},
+        "page_cache": {
+          "type":"array",
+          "items":{
+            "type":"object",
+            "required":["cache_scope","ttl_ms"],
+            "properties":{"cache_scope":{"type":"string"},"ttl_ms":{"type":"number","minimum":0}}
+          }
+        },
+        "header_parameters": {
+          "type":"object",
+          "description":"Counts by tool for Streamable HTTP. Names are heuristics, not observed values.",
+          "additionalProperties":{
+            "type":"object",
+            "required":["count","sensitive_names"],
+            "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
+          }
+        },
+        "pages": {"type":"integer","minimum":0},
+        "tools": {"$ref":"#/definitions/names"},
+        "issues": {"$ref":"#/definitions/names"},
+        "diff": {
+          "description": "Only for a complete comparison against an earlier capture with matching labels.",
+          "type": "object",
+          "required": ["compared_to", "added", "removed", "changed"],
+          "properties": {
+            "compared_to": {"type":"string","format":"date-time"},
+            "added": {"$ref":"#/definitions/names"},
+            "removed": {"$ref":"#/definitions/names"},
+            "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}}
+          }
+        }
+      }
     },
     "sources": {
       "type": "array",
@@ -36,6 +84,7 @@
     }
   },
   "definitions": {
+    "names": {"type":"array","items":{"type":"string"},"uniqueItems":true},
     "toolInfo": {
       "description": "The build that produced the report.",
       "type": "object",
