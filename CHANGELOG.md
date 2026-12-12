@@ -20,6 +20,9 @@ them pattern rules.
   filters or approvals it specifies. Run `aguara inventory` to review user
   settings separately. To see what changed on a server without reconnecting,
   compare two captured MCP tool lists with `--capture` and `--compare-to`.
+  The comparison shows when a tool stops declaring itself read-only and
+  lists equivalent annotation changes separately, such as an SDK sending
+  a previously implicit default.
   Incomplete listings never produce a diff. See [Agent inventory](doc/inventory.md)
   for supported formats and what a declaration can tell you.
 - EXFIL_017 (HIGH, every file type) reports an instruction that names a

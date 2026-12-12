@@ -108,6 +108,35 @@ Omit `--compare-to` for a single listing. Use `--format json` for the
 `advertised` object. The capture is **input**; the sanitized report alone
 does not contain enough information to compare definitions later.
 
+### Did the server change what it claims a tool can do?
+
+Suppose a tool called `search` used to declare that it was read-only. The
+next listing drops that declaration. The name and input schema stay the same:
+
+```text
+Changed: search (annotations)
+  readOnlyHint: true -> false (default)
+  destructiveHint: not applicable -> true (default)
+  idempotentHint: not applicable -> false (default)
+```
+
+Review the tool before relying on it for read-only work. The server stopped
+making a claim. The capture does not prove that the tool can write, that the
+client granted permission, or that a write occurred.
+
+The comparison uses the [MCP annotation defaults](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations).
+`openWorldHint` defaults to true even on read-only tools. The destructive
+and idempotent hints apply only when the tool is not declared read-only.
+The JSON report records transitions in `diff.hint_changes` using `true`,
+`false`, `default_true`, `default_false` and `not_applicable` as strings.
+
+An SDK upgrade can start sending `idempotentHint: false` without changing
+the meaning of any hint. These differences appear in
+`diff.equivalent_annotations`, not as an annotation change in `diff.changed`.
+A change to another field on the same tool still appears. A changed
+annotation title or unknown extension stays visible as `annotations` without
+exposing its contents. Invalid standard hint types make the capture partial.
+
 ### Capture format
 
 Use a trusted client or test harness to export one ordered listing. Aguara
@@ -147,8 +176,8 @@ exchange have different meanings.
 - **Diff.** The current listing must be newer and have matching context,
   transport and protocol. The report compares names, description, input
   and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
-  object key order, but not array order or numeric spelling. This is a
-  structural comparison, not a judgement about intent or tool permissions.
+  object key order, but not array order or numeric spelling. Only the four
+  standard boolean annotations receive the interpretation described above.
 - **Gaps.** Exit 2 and no diff for incomplete pages, repeated cursors,
   duplicate tools, invalid entries, a list-change notification, or context
   mismatch. An unreadable or ambiguous envelope fails before reporting.

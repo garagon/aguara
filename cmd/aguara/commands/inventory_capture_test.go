@@ -25,6 +25,43 @@ func TestInventoryProtocolExamples(t *testing.T) {
 	}
 }
 
+func TestInventoryAnnotationDiffCLI(t *testing.T) {
+	dir := t.TempDir()
+	before := `{"client":"codex","server":"reports","scope":"demo","access_profile":"reader",
+		"captured_at":"2026-12-01T00:00:00Z","messages":[
+		{"jsonrpc":"2.0","id":1,"method":"tools/list"},
+		{"jsonrpc":"2.0","id":1,"result":{"tools":[
+			{"name":"read","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object"}},
+			{"name":"report","annotations":{"openWorldHint":false},"inputSchema":{"type":"object"}}
+		]}}]}`
+	after := strings.NewReplacer("12-01", "12-02",
+		`"readOnlyHint":true`, `"readOnlyHint":true,"idempotentHint":false`,
+		`"openWorldHint":false`, `"title":"private-marker"`).Replace(before)
+	mixed := strings.Replace(after, `"type":"object"`, `"type":"object","properties":{}`, 1)
+	writeFiles(t, dir, map[string]string{"before.json": before, "after.json": after, "mixed.json": mixed})
+	compare := func(file, format string) string {
+		t.Helper()
+		b, err := runReport(t, "inventory", "--capture", filepath.Join(dir, file),
+			"--compare-to", filepath.Join(dir, "before.json"), "--format", format)
+		require.NoError(t, err)
+		require.NotContains(t, string(b), "private-marker")
+		if format == "json" {
+			requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), b)
+		}
+		return string(b)
+	}
+	text := compare("after.json", "terminal")
+	require.NotContains(t, text, "Changed: read")
+	require.Contains(t, text, "Changed: report (annotations)")
+	require.Contains(t, text, "openWorldHint: false -> true (default)")
+	require.Contains(t, text, "Equivalent annotations: read")
+	require.Contains(t, compare("mixed.json", "terminal"), "Changed: read (inputSchema)")
+	data := compare("mixed.json", "json")
+	require.Contains(t, data, `"equivalent_annotations":`)
+	require.Contains(t, data, `"before": "false"`)
+	require.Contains(t, data, `"after": "default_true"`)
+}
+
 func TestInventoryCaptureCLI(t *testing.T) {
 	dir := t.TempDir()
 	first := `{

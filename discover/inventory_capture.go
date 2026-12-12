@@ -36,18 +36,25 @@ type AdvertisedCatalog struct {
 
 // CatalogDiff compares complete captures with matching context labels.
 // Changed lists field names only, never the original descriptions or schemas.
+// EquivalentAnnotations preserves structural differences that do not change
+// the meaning of MCP's standard hints, separately from reviewable changes.
 type CatalogDiff struct {
-	ComparedTo string              `json:"compared_to"`
-	Added      []string            `json:"added"`
-	Removed    []string            `json:"removed"`
-	Changed    map[string][]string `json:"changed"`
+	ComparedTo            string                      `json:"compared_to"`
+	Added                 []string                    `json:"added"`
+	Removed               []string                    `json:"removed"`
+	Changed               map[string][]string         `json:"changed"`
+	HintChanges           map[string][]ToolHintChange `json:"hint_changes,omitempty"`
+	EquivalentAnnotations []string                    `json:"equivalent_annotations,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
 
 var catalogFields = [...]string{"description", "inputSchema", "outputSchema", "annotations", appReference}
 
-type toolFingerprint [len(catalogFields)][sha256.Size]byte
+type toolFingerprint struct {
+	fields      [len(catalogFields)][sha256.Size]byte
+	annotations toolAnnotations
+}
 
 type capture struct {
 	AdvertisedCatalog
@@ -102,8 +109,13 @@ func (c *capture) compare(old *capture) {
 			d.Added = append(d.Added, name)
 			continue
 		}
+		now := c.tools[name]
 		for i, field := range catalogFields {
-			if prev[i] != c.tools[name][i] {
+			changed := prev.fields[i] != now.fields[i]
+			if field == "annotations" {
+				changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
+			}
+			if changed {
 				d.Changed[name] = append(d.Changed[name], field)
 			}
 		}
@@ -297,11 +309,20 @@ func (c *capture) addTool(fields object) {
 			continue
 		}
 		_, isText := field.(string)
-		_, isObject := field.(object)
+		obj, isObject := field.(object)
 		textField := key == "description" || key == appReference
 		if textField && !isText || !textField && !isObject {
 			c.issue("invalid_tool")
 			return
+		}
+		if key == "annotations" {
+			if !fp.annotations.takeHints(obj) {
+				c.issue("invalid_tool")
+				return
+			}
+			if len(obj) == 0 {
+				continue
+			}
 		}
 		// encoding/json sorts object keys. Keep arrays in their original
 		// order and preserve number literals. No schema or $ref evaluation.
@@ -310,7 +331,7 @@ func (c *capture) addTool(fields object) {
 			c.issue("invalid_tool")
 			return
 		}
-		fp[i] = sha256.Sum256(b)
+		fp.fields[i] = sha256.Sum256(b)
 	}
 	if c.Transport == "streamable-http" && c.ProtocolVersion == currentMCP {
 		h, ok := headerMappings(input)

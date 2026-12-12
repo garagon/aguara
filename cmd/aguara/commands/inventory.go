@@ -216,7 +216,11 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	if d := c.Diff; d != nil {
 		fmt.Fprintf(&b, "\nCompared with %s\n", d.ComparedTo)
 		if len(d.Added)+len(d.Removed)+len(d.Changed) == 0 {
-			b.WriteString("  No changes to the compared tool fields.\n")
+			if len(d.EquivalentAnnotations) > 0 {
+				b.WriteString("  Only the representation of tool annotations changed.\n")
+			} else {
+				b.WriteString("  No changes to the compared tool fields.\n")
+			}
 		}
 		for _, name := range d.Added {
 			fmt.Fprintf(&b, "  Added: %s\n", name)
@@ -226,10 +230,23 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 		}
 		for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
 			fmt.Fprintf(&b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+			for _, change := range d.HintChanges[name] {
+				fmt.Fprintf(&b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
+			}
+		}
+		if len(d.EquivalentAnnotations) > 0 {
+			fmt.Fprintf(&b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
 		}
 	}
 	for _, issue := range c.Issues {
 		fmt.Fprintf(&b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
 	}
 	return b.String()
+}
+
+func hintText(value string) string {
+	if v, ok := strings.CutPrefix(value, "default_"); ok {
+		return v + " (default)"
+	}
+	return strings.ReplaceAll(value, "_", " ")
 }
