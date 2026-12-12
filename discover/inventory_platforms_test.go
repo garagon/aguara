@@ -541,13 +541,13 @@ func TestInventoryPlatformDevinLegacyServers(t *testing.T) {
 	for _, file := range []string{".devin/config.json", ".devin/config.local.json"} {
 		t.Run(file, func(t *testing.T) {
 			d := compareSettings(t, file, "{}", server)
-			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "unspecified"}}, d.Servers)
+			require.Equal(t, []ServerStateChange{{Client: "devin", File: file, Server: "docs", Before: "absent", After: "unspecified"}}, d.Servers)
 			require.Equal(t, []ToolFilterChange{{"devin", file, "docs", "disabledTools", nil, []string{"erase"}}}, d.Filters)
 			require.Empty(t, d.Changes)
 			d = compareSettings(t, file, server, "{}")
-			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "unspecified", "absent"}}, d.Servers)
+			require.Equal(t, []ServerStateChange{{Client: "devin", File: file, Server: "docs", Before: "unspecified", After: "absent"}}, d.Servers)
 			d = compareSettings(t, file, "{}", both)
-			require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "disabled"}}, d.Servers)
+			require.Equal(t, []ServerStateChange{{Client: "devin", File: file, Server: "docs", Before: "absent", After: "disabled"}}, d.Servers)
 			require.Equal(t, []ApprovalChange{{Client: "devin", File: file, Selector: "mcp__docs__read", Before: "unspecified", After: "ask"}}, d.Changes)
 		})
 	}
@@ -560,8 +560,8 @@ func TestInventoryPlatformDevinLegacyServers(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, r.Partial)
 	require.ElementsMatch(t, []ServerStateChange{
-		{"devin", ".devin/config.json", "docs", "absent", "disabled"},
-		{"devin", ".devin/mcp_config.json", "docs", "absent", "unspecified"},
+		{Client: "devin", File: ".devin/config.json", Server: "docs", Before: "absent", After: "disabled"},
+		{Client: "devin", File: ".devin/mcp_config.json", Server: "docs", Before: "absent", After: "unspecified"},
 	}, r.ApprovalDiff.Servers)
 	b, err := json.Marshal(r)
 	require.NoError(t, err)
@@ -584,7 +584,7 @@ func TestInventoryPlatformDevinLegacyUserServers(t *testing.T) {
 	r, err := InventoryUserApprovals(t.Context(), p, t.TempDir())
 	require.NoError(t, err)
 	require.False(t, r.Partial)
-	require.Equal(t, []ServerStateChange{{"devin", file, "docs", "absent", "unspecified"}}, r.ApprovalDiff.Servers)
+	require.Equal(t, []ServerStateChange{{Client: "devin", File: file, Server: "docs", Before: "absent", After: "unspecified"}}, r.ApprovalDiff.Servers)
 	require.Empty(t, r.ApprovalDiff.Changes)
 }
 

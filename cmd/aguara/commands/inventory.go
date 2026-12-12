@@ -23,8 +23,8 @@ func init() {
 		Short:   "Review MCP settings or compare captured tool catalogs offline",
 		Long: `Read supported user configuration files, or just the project directory given.
 Report declarations and explicit tool filters, not effective permissions or calls.
-With a directory, --compare-to compares MCP approvals, filters, server
-declarations and policies across two copies of a project. Use --user-snapshots
+With a directory, --compare-to checks for changes to MCP approvals, filters,
+server targets and policies across two copies of a project. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
@@ -204,7 +204,7 @@ func approvalText(r *discover.InventoryReport) string {
 		fmt.Fprintf(&b, "No supported %s settings found in either directory.\n", r.Scope)
 		return b.String()
 	}
-	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.Policies) == 0 {
+	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.ServerIdentityChanges)+len(d.Policies) == 0 {
 		if r.Partial {
 			b.WriteString("The compared settings are unchanged. Skipped files remain unverified.\n")
 		} else {
@@ -227,10 +227,23 @@ func approvalText(r *discover.InventoryReport) string {
 		}
 		fmt.Fprintf(&b, "  %s  %s  %s: %s -> %s\n", inventoryClient(c.Client), c.File, target, c.Before, c.After)
 	}
+	serverLabel := func(location, server string) string {
+		if location != "" {
+			return location + "  " + server
+		}
+		return server
+	}
+	if len(d.ServerIdentityChanges) != 0 {
+		b.WriteString("Server identity changes:\n")
+		for _, c := range d.ServerIdentityChanges {
+			fields := strings.ReplaceAll(strings.Join(c.Changed, ", "), "entrypoint", "entry point")
+			fmt.Fprintf(&b, "  %s  %s  %s: %s\n", inventoryClient(c.Client), c.File, serverLabel(c.Location, c.Server), fields)
+		}
+	}
 	if len(d.Servers) != 0 {
 		b.WriteString("Server declarations:\n")
 		for _, s := range d.Servers {
-			fmt.Fprintf(&b, "  %s  %s  %s: ", inventoryClient(s.Client), s.File, s.Server)
+			fmt.Fprintf(&b, "  %s  %s  %s: ", inventoryClient(s.Client), s.File, serverLabel(s.Location, s.Server))
 			switch {
 			case s.Before == "absent":
 				fmt.Fprintf(&b, "added (state: %s)\n", s.After)
@@ -257,6 +270,8 @@ func approvalText(r *discover.InventoryReport) string {
 			fmt.Fprintf(&b, "  %s  %s  %s: ", inventoryClient(p.Client), p.File, p.Setting)
 			if p.Setting == "saved_mcp_locations" {
 				fmt.Fprintf(&b, "unmatched locations with approvals (earlier: %s, current: %s)\n", p.Before, p.After)
+			} else if p.Setting == "unmatched_mcp_projects" {
+				fmt.Fprintf(&b, "unmatched projects with MCP settings (earlier: %s, current: %s)\n", p.Before, p.After)
 			} else if p.Setting == "disabled_servers" && p.Before == p.After {
 				fmt.Fprintf(&b, "excluded servers changed (count unchanged: %s)\n", p.After)
 			} else {
@@ -301,6 +316,14 @@ func inventoryClient(client string) string {
 		return "OpenCode"
 	case "coderabbit":
 		return "CodeRabbit"
+	case "factory-droid":
+		return "Factory Droid"
+	case "t3-code":
+		return "T3 Code"
+	case "amp":
+		return "Amp"
+	case "warp":
+		return "Warp"
 	}
 	return client
 }

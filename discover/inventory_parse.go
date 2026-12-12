@@ -19,9 +19,12 @@ import (
 
 type object = map[string]any
 
-// parse returns local scopes for Claude Code or Copilot, never the
+// parse returns local scopes for Claude Code, T3 Code or Copilot, never the
 // project keys themselves. They can contain absolute paths or secrets.
 func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool) []InventorySource {
+	if comparing {
+		s.identities = make(map[string]serverIdentity)
+	}
 	var root object
 	switch s.Client {
 	case "coderabbit":
@@ -38,6 +41,9 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 		}
 		return nil
 	default:
+		if s.Client == "t3-code" {
+			data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+		}
 		if s.allowsJSONC() {
 			data = inventoryJSONC(data)
 		}
@@ -52,6 +58,12 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 	}
 
 	switch s.Client {
+	case "amp":
+		// This is a literal dotted key, not a nested map.
+		s.readMap(root, "amp.mcpServers")
+	case "t3-code":
+		s.readMap(root, "mcpServers")
+		return s.t3Projects(s.section(root, "projectSettingsOverrides"), comparing)
 	case "copilot-cli":
 		if isCopilotPermissions(s.File) {
 			return s.copilotLocations(s.section(root, "locations"))
@@ -133,7 +145,7 @@ func (s *InventorySource) allowsJSONC() bool {
 	switch s.Client {
 	case "copilot-cli":
 		return !isCopilotPermissions(s.File)
-	case "shared-mcp", "vscode", "devin", "opencode":
+	case "shared-mcp", "vscode", "devin", "opencode", "t3-code":
 		return true
 	case "cursor":
 		return s.File == ".cursor/permissions.json"
@@ -248,9 +260,15 @@ func (s *InventorySource) readMap(root object, key string) {
 		if s.Client == "opencode" && key == "mcp" && name == "timeout" && openCodeTimeout(fields) {
 			continue
 		}
-		if s.Client == "opencode" && key == "mcp" && name != "timeout" && len(fields) == 1 {
-			// The legacy direct map accepts exactly { "enabled": bool }
-			// as an override. A nested v2 server still needs an endpoint.
+		if s.Client == "t3-code" && !validT3Name(name) {
+			s.issue("invalid_server")
+			continue
+		}
+		// Only legacy OpenCode and T3 project overrides can toggle
+		// an inherited declaration without defining a new endpoint.
+		canToggle := s.Client == "opencode" && key == "mcp" && name != "timeout" ||
+			s.Client == "t3-code" && strings.HasPrefix(s.Scope, "project-")
+		if canToggle && len(fields) == 1 {
 			if enabled, ok := fields["enabled"].(bool); ok {
 				if !safeLabel(name) {
 					s.issue("label_withheld")
@@ -263,7 +281,7 @@ func (s *InventorySource) readMap(root object, key string) {
 				continue
 			}
 		}
-		transport, valid := transportOf(s.Client, fields)
+		endpoint, valid := transportOf(s.Client, fields)
 		if !valid {
 			s.issue("invalid_endpoint")
 			continue
@@ -271,10 +289,12 @@ func (s *InventorySource) readMap(root object, key string) {
 		if !safeLabel(name) {
 			s.issue("label_withheld")
 			name = "[withheld]"
+		} else if s.identities != nil {
+			s.identities[name] = endpoint.identity()
 		}
-		entry := Declaration{Name: name, Transport: transport, State: "unspecified"}
+		entry := Declaration{Name: name, Transport: endpoint.kind, State: "unspecified"}
 		switch s.Client {
-		case "codex", "grok":
+		case "codex", "grok", "t3-code":
 			entry.State = s.state(fields, "enabled")
 			if s.Client == "codex" {
 				entry.Allow = s.names(fields, "enabled_tools")
@@ -296,12 +316,12 @@ func (s *InventorySource) readMap(root object, key string) {
 					entry.ToolApprovalModes[name] = mode
 				}
 			}
-		case "kiro", "cline", "devin", "antigravity":
+		case "kiro", "cline", "devin", "antigravity", "factory-droid":
 			entry.State = s.state(fields, "disabled")
 			if s.Client != "cline" {
 				entry.Deny = s.names(fields, "disabledTools")
 			}
-			if s.Client == "antigravity" {
+			if s.Client == "antigravity" || s.Client == "factory-droid" {
 				entry.Allow = s.names(fields, "enabledTools")
 			}
 			if s.Client == "kiro" || s.Client == "cline" {
@@ -358,100 +378,175 @@ func validClineTransport(server, transport object) bool {
 				return false
 			}
 		}
-		if raw, set := transport["args"]; set {
-			args, ok := raw.([]any)
-			if !ok {
-				return false
-			}
-			for _, arg := range args {
-				if _, ok := arg.(string); !ok {
-					return false
-				}
-			}
+		if raw, set := transport["args"]; set && !validArguments(raw) {
+			return false
 		}
 	case "sse", "streamableHttp":
 		field = "headers"
 	default:
 		return false
 	}
-	if raw, set := transport[field]; set {
-		values, ok := raw.(object)
-		if !ok {
+	return validStringMap(transport, field)
+}
+
+func validStringMap(fields object, key string) bool {
+	raw, present := fields[key]
+	if !present {
+		return true
+	}
+	values, ok := raw.(object)
+	if !ok {
+		return false
+	}
+	for _, v := range values {
+		if _, ok := v.(string); !ok {
 			return false
-		}
-		for _, v := range values {
-			if _, ok := v.(string); !ok {
-				return false
-			}
 		}
 	}
 	return true
 }
 
-func transportOf(client string, f object) (string, bool) {
-	if client == "cline" {
+// An endpoint is scoped to the parser. It must never be stored on a report.
+type inventoryEndpoint struct {
+	kind    string
+	command string
+	args    []any
+	remote  *url.URL
+}
+
+func transportOf(client string, f object) (inventoryEndpoint, bool) {
+	switch client {
+	case "t3-code":
+		var valid bool
+		f, valid = t3Transport(f)
+		if !valid {
+			return inventoryEndpoint{}, false
+		}
+	case "cline":
 		if nested, ok := f["transport"].(object); ok {
 			if !validClineTransport(f, nested) {
-				return "", false
+				return inventoryEndpoint{}, false
 			}
 			f = nested
 		}
 	}
-	command, local := f["command"]
+	_, local := f["command"]
 	endpoint, remote := f["url"]
 	if client == "antigravity" {
 		if alias, ok := f["serverUrl"]; ok {
 			if remote {
-				return "", false
+				return inventoryEndpoint{}, false
 			}
 			endpoint, remote = alias, true
 		}
 	}
 	if local == remote {
-		return "", false
+		return inventoryEndpoint{}, false
 	}
 	typeKey := "type"
-	if client == "devin" {
+	if client == "devin" || client == "amp" {
 		typeKey = "transport"
 	}
 	raw, present := f[typeKey]
 	kind, valid := raw.(string)
 	if present && (!valid || kind == "") {
-		return "", false
+		return inventoryEndpoint{}, false
 	}
 	if local {
-		if client == "opencode" {
-			args, ok := command.([]any)
-			if !ok || len(args) == 0 || kind != "local" {
-				return "", false
-			}
-			for _, arg := range args {
-				if _, ok := arg.(string); !ok {
-					return "", false
-				}
-			}
-			command = args[0]
+		return localEndpoint(client, kind, f)
+	}
+	addr, _ := endpoint.(string)
+	return remoteEndpoint(client, kind, f, addr)
+}
+
+func localEndpoint(client, kind string, f object) (inventoryEndpoint, bool) {
+	command := f["command"]
+	argv, _ := f["args"].([]any)
+	switch client {
+	case "factory-droid", "amp", "warp", "t3-code":
+		if args, present := f["args"]; (present || client == "warp") && !validArguments(args) {
+			return inventoryEndpoint{}, false
 		}
-		cmd, ok := command.(string)
-		return "stdio", ok && strings.TrimSpace(cmd) != "" && (kind == "" || kind == "local" || kind == "stdio")
+		if client != "t3-code" && !validStringMap(f, "env") {
+			return inventoryEndpoint{}, false
+		}
+		if (client == "factory-droid" && kind == "local") || (client == "amp" && kind != "") {
+			return inventoryEndpoint{}, false
+		}
+	case "opencode":
+		args, ok := command.([]any)
+		if !ok || len(args) == 0 || kind != "local" || !validArguments(args) {
+			return inventoryEndpoint{}, false
+		}
+		command, argv = args[0], args[1:]
 	}
-	addr, ok := endpoint.(string)
-	if !ok || (client == "opencode" && kind != "remote") {
-		return "", false
+	cmd, ok := command.(string)
+	return inventoryEndpoint{kind: "stdio", command: cmd, args: argv},
+		ok && strings.TrimSpace(cmd) != "" && (kind == "" || kind == "local" || kind == "stdio")
+}
+
+func remoteEndpoint(client, kind string, f object, addr string) (inventoryEndpoint, bool) {
+	switch client {
+	case "factory-droid", "amp", "warp":
+		if !validStringMap(f, "headers") {
+			return inventoryEndpoint{}, false
+		}
 	}
-	parsed, err := url.Parse(addr)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "", false
+	switch client {
+	case "factory-droid":
+		if kind != "http" && kind != "sse" {
+			return inventoryEndpoint{}, false
+		}
+	case "amp":
+		if kind != "" && kind != "http" && kind != "sse" && kind != "http-first" {
+			return inventoryEndpoint{}, false
+		}
+		if kind == "http-first" {
+			kind = "remote" // negotiates; it does not select a specific transport
+		}
+	case "opencode":
+		if kind != "remote" {
+			return inventoryEndpoint{}, false
+		}
+	}
+	parsed := parseServerURL(addr)
+	if parsed == nil {
+		return inventoryEndpoint{}, false
 	}
 	switch kind {
 	case "streamableHttp":
-		return "streamable-http", client == "cline"
+		if client != "cline" {
+			return inventoryEndpoint{}, false
+		}
+		kind = "streamable-http"
 	case "", "remote":
-		return "remote", true
+		kind = "remote"
 	case "http", "sse", "streamable-http":
-		return kind, true
+	default:
+		return inventoryEndpoint{}, false
 	}
-	return "", false
+	return inventoryEndpoint{kind: kind, remote: parsed}, true
+}
+
+func parseServerURL(addr string) *url.URL {
+	parsed, err := url.Parse(addr)
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil
+	}
+	return parsed
+}
+
+func validArguments(value any) bool {
+	args, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, arg := range args {
+		if _, ok := arg.(string); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *InventorySource) state(f object, key string) string {

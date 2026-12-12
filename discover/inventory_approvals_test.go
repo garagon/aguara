@@ -490,12 +490,12 @@ func TestInventoryApprovalClaudePrecedenceMatrix(t *testing.T) {
 // addition or removal of an override must not be counted twice.
 func TestInventoryApprovalCodexModeMatrix(t *testing.T) {
 	modes := []string{"", "auto", "writes", "prompt", "approve"}
-	makeEntry := func(base, override string) []Declaration {
+	makeEntry := func(base, override string) InventorySource {
 		s := Declaration{Name: "docs", DefaultApprovalMode: base}
 		if override != "" {
 			s.ToolApprovalModes = map[string]string{"publish": override}
 		}
-		return []Declaration{s}
+		return InventorySource{Servers: []Declaration{s}}
 	}
 	value := func(base, override string) string {
 		if override != "" {

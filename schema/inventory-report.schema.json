@@ -83,8 +83,29 @@
               "client":{"type":"string"},
               "file":{"type":"string"},
               "server":{"type":"string"},
+              "location":{"type":"string","description":"Current report's T3 Code project ordinal, not a project identifier."},
               "before":{"type":"string"},
               "after":{"type":"string"}
+            }
+          }
+        },
+        "server_identity_changes":{
+          "type":"array",
+          "minItems":1,
+          "description":"Changed parts of a named server target in the same file and scope. No endpoint values, credentials or fingerprints.",
+          "items":{
+            "type":"object",
+            "required":["client","file","server","changed"],
+            "additionalProperties":false,
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "server":{"type":"string"},
+              "location":{"type":"string","description":"Current report's T3 Code project ordinal, not a project identifier."},
+              "changed":{
+                "type":"array","minItems":1,"uniqueItems":true,
+                "items":{"type":"string","enum":["transport","command","entrypoint","origin","path"]}
+              }
             }
           }
         },
@@ -123,7 +144,7 @@
         },
         "policies":{
           "type":"array",
-          "description":"Policy changes, not grants. For disabled_servers, counts describe different sets. saved_mcp_locations counts unmatched locations containing MCP approvals on each side.",
+          "description":"Policy changes, not grants. For disabled_servers, counts describe different sets. saved_mcp_locations and unmatched_mcp_projects count unmatched Copilot approval locations and T3 Code projects with MCP settings, respectively.",
           "items":{
             "type":"object","required":["client","file","setting","before","after"],
             "properties":{
@@ -249,7 +270,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "user, project or a response-local ordinal for Claude (local-N) or Copilot (location-N)."
+          "description": "user, project or a response-local ordinal for Claude (local-N), Copilot (location-N) or T3 Code (project-N)."
         },
         "servers": {
           "type": "array",
@@ -278,7 +299,7 @@
         },
         "server_overrides": {
           "type": "object",
-          "description": "OpenCode enabled flags without endpoint declarations, by name. Not evidence that these servers exist.",
+          "description": "OpenCode or T3 Code enabled flags without endpoint declarations, by name. Not evidence that these servers exist.",
           "additionalProperties": {"type":"boolean"}
         },
         "permission_fallback": {
