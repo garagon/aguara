@@ -93,7 +93,13 @@ when a project switches `publish` from `prompt` to `approve` in Codex, adds
 it to a Cursor allowlist or changes a Claude Code rule from `ask` to `allow`.
 Even if the approvals stay the same, `docs` may now run a different package
 or connect to a different host. The report flags the change without printing
-the command or URL. [Supported agents, user settings and examples](doc/inventory.md).
+the command or URL.
+
+Check the profiles that use those servers, too. A Claude Code subagent can
+reference an existing server, a Copilot profile can select more tools and
+a Codex plugin setting can change whether a tool needs confirmation.
+Aguara shows these edits separately, without starting the agent.
+[Supported settings, Docker MCP profiles and examples](doc/inventory.md).
 
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 

@@ -16,6 +16,14 @@ them pattern rules.
 
 ### Added
 
+- Review what changed for a particular agent. `aguara inventory` now reads
+  Claude Code subagents, Copilot profiles and Codex plugin settings. It
+  distinguishes a reference to an existing MCP server from a new connection
+  and a wider tool list from permission to run tools without confirmation.
+- Check GitLab Duo, Qwen Code, Kimi Code and Goose settings. See which
+  servers a Docker MCP gateway selects, or compare two local exports with
+  `aguara inventory --docker-profile after.yaml --compare-to before.yaml`.
+  No Docker daemon or registry access is needed.
 - Check whether a familiar MCP server name still points to the same target.
   `aguara inventory --compare-to` reports changes to the transport, command,
   recognized launch target or remote destination separately from approvals.

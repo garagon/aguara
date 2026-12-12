@@ -20,6 +20,7 @@ Aguara policy. For security findings rather than an inventory, see
 Reviewing a pull request? [Compare project approvals](#compare-project-approvals)
 to see what changed before opening the checkout in your agent. For settings
 outside the repository, [compare user snapshots](#compare-user-snapshots).
+For Docker MCP Toolkit, [inspect a profile export](#docker-mcp-toolkit).
 Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
 without starting a server. A capture report never reads the project or home directory.
 
@@ -45,8 +46,9 @@ separate declarations. Disabled entries are included.
 - **Filters** record names, not the result of combining rules. In JSON, `null`
   means absent or unreadable; `[]` means explicitly empty. An auto-approval
   list is not a tool visibility filter. A selector is not a list of live tools.
-- **Privacy**: the report includes server and tool identifiers. Review them
-  before sharing. It omits command lines, URLs, headers, environment values,
+- **Privacy**: the report includes server, tool and plugin identifiers,
+  selectors and relative filenames, including agent profile names. Review
+  them before sharing. It omits commands, URLs, headers, environment values,
   other permission strings and absolute project paths. Unsupported server labels
   become `[withheld]`; unreadable filters are not reported as empty.
 - **Partial results**: exit 2 means a failure or an incomplete report. Check
@@ -67,10 +69,18 @@ The client label identifies a format, not an installed application.
 | Format | User | Project | What to look for |
 |---|---|---|---|
 | [Codex](https://developers.openai.com/codex/config-reference/) | `.codex/config.toml` | `.codex/config.toml` | `mcp_servers`, state, enabled and disabled tools, default and per-tool approval modes |
+| [Codex plugins](https://developers.openai.com/plugins/build/plugins) | Plugin overrides in `.codex/config.toml` | Same overrides; `plugin.json` or `.codex-plugin/plugin.json` at the selected root | [Plugin-specific settings, bundled servers and registered app references](#codex-plugins) |
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `.claude.json`, `.claude/settings.json` | `.mcp.json`, `.claude/settings.json`, `.claude/settings.local.json` | User and project-local declarations; [MCP permission selectors](https://code.claude.com/docs/en/permissions) under allow, ask and deny |
+| [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) | `.claude/agents/*.md` | Same as user | Server references, inline servers and MCP selectors in `tools` and `disallowedTools` |
 | [Cursor / Grok editor](https://docs.grok.com/build/agents-window/reference/permissions) | `.cursor/mcp.json`, `.cursor/permissions.json` | Same as user | Shared format, reported once as `cursor`. Server declarations and `mcpAllowlist`. |
 | [Grok terminal](https://docs.grok.com/build/settings/reference) | `.grok/config.toml` | `.grok/config.toml` | `mcp_servers`, enabled state and MCP selectors under `[permission]` |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) | `.copilot/mcp-config.json`, `.copilot/permissions-config.json` or its [legacy filename](#compare-user-snapshots) | `.github/mcp.json`, `.mcp.json` | Saved user approvals by location. `tools` is a Copilot filter only. Shared `.mcp.json` is reported once as `shared-mcp`. |
+| [Copilot custom agents](https://docs.github.com/en/copilot/reference/custom-agents-configuration) | `.copilot/agents/*.md` | `.github/agents/*.md` | Profile tool selectors and inline `mcp-servers`. Excludes VS Code-only profiles. |
+| [GitLab Duo](https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_clients/) | `.gitlab/duo/mcp.json` | `.gitlab/duo/mcp.json` | Server transports and `approvedTools`, keeping named tools separate from blanket approval |
+| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) | `.qwen/settings.json` | Same as user | Server selection patterns, tool filters and conditional `trust` |
+| [Kimi Code](https://www.kimi.com/en/help/kimi-code/cli-mcp) | `.kimi-code/mcp.json` | Same as user | Server declarations, project overrides, deferred loading and tool filters |
+| [Goose](https://goose-docs.ai/docs/guides/config-files/) | `.config/goose/config.yaml` and `permission.yaml` in that directory | | External stdio and streaming HTTP extensions, available tools and explicit user decisions |
+| [Docker MCP Toolkit](#docker-mcp-toolkit) | `.docker/mcp/registry.yaml`, `.docker/mcp/tools.yaml` | Gateway arguments in supported server declarations | Registry selections, tool lists and explicit profile exports |
 | [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | | `.vscode/mcp.json` | Editor-managed `servers`; forwarding to Copilot is not assumed |
 | [Devin CLI and Desktop local](https://docs.devin.ai/cli/extensibility/mcp/configuration) | `.config/devin/mcp_config.json` and `config.json` in the same directory | `.devin/mcp_config.json`, `.devin/config.json` and their `.local.json` variants | Server state, disabled tools and MCP permission rules. No cloud sessions. |
 | [Google Antigravity](https://antigravity.google/docs/mcp/) | `.gemini/config/mcp_config.json`, `.gemini/antigravity-cli/settings.json` | `.agents/mcp_config.json` | Server state, tool filters and user-level [CLI permission rules](https://antigravity.google/docs/permissions/) |
@@ -91,11 +101,72 @@ them to a running server.
 Cline extension storage is `globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
 under the standard VS Code user directory: `Library/Application Support/Code/User`
 on macOS, `.config/Code/User` on Linux or `AppData/Roaming/Code/User` on Windows.
-On Windows the default Devin path starts with `AppData/Roaming/devin/`.
+On Windows, user settings for Devin, GitLab Duo and Goose start with
+`AppData/Roaming/devin/`, `AppData/Roaming/GitLab/duo/` and
+`AppData/Roaming/Block/goose/config/`, respectively.
 
-Custom profiles, environment overrides, managed policies, plugin-provided
-servers, cloud-only settings and live calls are outside this report. Use
+Nonstandard paths, environment overrides, managed policies, cloud-only
+settings and live calls are outside this report. Use
 `discover` for its [separate list of machine configurations](mcp.md).
+
+### Agent profiles
+
+If `.claude/agents/review.md` lists `mcpServers: [docs]`, the subagent refers
+to a server defined elsewhere. The report records `docs` under `selections`,
+not as a second server. A connection defined inline counts as a declaration.
+For Copilot, a change from `docs/read` to `docs/*` widens a selector. It
+does not prove that `docs` offers more tools or that any call was approved.
+An extension can also use a slash-qualified name. To count an inline
+`mcp-servers` entry, Aguara looks for a transport and a `tools` list.
+Local servers also need an `args` list, even if it is empty.
+
+Only the leading YAML frontmatter is read for settings. Examples in the
+body do not count. The profile's `tools` selection includes only qualified
+names and `*`, so `[]` can also mean a list containing only built-in tools.
+An omitted field stays absent. The report keeps relative filenames, not
+the agent's description or instructions.
+
+Each listed directory is read one level deep, up to 256 directory entries,
+32 Markdown files, 128 KiB per file and 1 MiB total. An incomplete directory
+listing prevents comparison of that directory. A malformed individual file
+only excludes that file. YAML aliases and duplicate keys are not accepted.
+
+### Codex plugins
+
+Compare `.codex/config.toml` to see whether a particular plugin now
+pre-approves a tool. The plugin key, such as `docs@local`, keeps the
+overrides separate from a server with the same name in another plugin.
+Settings alone do not imply installation.
+
+To inspect the package itself, point `aguara inventory ./my-plugin` at
+its root. Portable plugins use the Agent Plugins 1.0.0 schemas in `plugin.json`
+and `mcp.json`. Legacy manifests can define servers inline or refer to
+`.mcp.json`. A shared `mcpServers` map is counted once. Registered app
+references in `.app.json` are reported by name; an ID change is shown
+without disclosing either ID. Aguara never follows arbitrary manifest paths
+or searches marketplaces and install caches.
+
+### Docker MCP Toolkit
+
+An agent can start one `docker mcp gateway run` process for several servers.
+The report shows explicit `--servers` and `--tools` selections and whether
+the gateway requests a profile or all servers. It does not read files named
+in arguments. User registry entries and tool lists are separate selections,
+not additional server declarations.
+
+If you have [exported a profile](https://docs.docker.com/reference/cli/docker/mcp/profile/export/),
+inspect it on its own or compare two exports with the same ID:
+
+```bash
+aguara inventory --docker-profile after.yaml
+aguara inventory --docker-profile after.yaml --compare-to before.json
+```
+
+The command reads only those version 1 exports. It uses `snapshot.server.name`
+to match image, registry and remote entries. Without a name it shows
+`[unresolved]` and withholds the comparison. Duplicate names or different
+profile IDs also prevent a diff. No Docker daemon, credential store or
+network connection is needed.
 
 ## Compare project approvals
 
@@ -138,6 +209,8 @@ declarations. Include local files consistently on both sides.
   [points to a different target](#same-name-different-target).
 - **Tool filters** track which names a client lists or excludes. For
   example, adding `archive` to Copilot's `tools` does not approve a call.
+- **Selections** record references and lists in their original scope,
+  such as the servers selected by a subagent or a Docker gateway.
 - **Policy settings** include a CodeRabbit usage change or a different
   set of excluded servers, even if the count stays the same. The report
   never lists CodeRabbit's private server labels.
@@ -160,11 +233,14 @@ review; it does not prove compromise or authenticate the running server.
 
 | JSON field in `changed` | What changed |
 |---|---|
-| `transport` | Local process vs remote URL, or explicitly declared SSE vs HTTP. An unspecified remote transport is not assumed to be SSE. |
+| `transport` | Local process vs remote URL, or a change among explicit HTTP, SSE and WebSocket transports. Unspecified remote transport is not assumed to be SSE. |
 | `command` | The literal executable. Aguara does not resolve `PATH` or follow symlinks. |
 | `entrypoint` | A recognized package or version with `npx` or `uvx`, a Node script, or a Python script or module under the same launcher. |
 | `origin` | Scheme, host or non-default port. Host case and default port spellings are normalized. |
 | `path` | URL path, keeping escaped separators distinct. Credential-shaped segments are masked. |
+| `profile` | The Docker gateway selected a different named profile. |
+| `image` | The image reference changed for a server in a Docker profile. |
+| `source` | The Docker entry changed source type or registry location. |
 
 Only compare a name within one file and scope. Servers explicitly disabled
 on both sides are skipped. A literal `mcp-remote` URL, directly or under
@@ -176,6 +252,18 @@ different program or service behind the same declaration.
 
 ### How clients differ
 
+- **GitLab Duo**: `approvedTools: true` covers current and future tools.
+  A list approves named tools only. A list containing `"*"` is ambiguous:
+  Aguara marks it incomplete rather than claiming blanket approval.
+- **Qwen Code**: `trust: true` only skips confirmation in a trusted
+  workspace. The report preserves `mcp.allowed` and `mcp.excluded` patterns
+  separately from each server's `includeTools` and `excludeTools`.
+- **Kimi Code**: a project entry can change `enabled`, `deferred` or tool
+  lists without declaring a connection. These overrides are listed under
+  `inherited`. The command does not consult the user's connection.
+- **Goose**: extension availability and user approvals are independent.
+  Only explicit `extension__tool` entries under `user` in `permission.yaml`
+  are compared. Generated `smart_approve` decisions are excluded.
 - **[Codex](https://developers.openai.com/codex/config-reference/)**:
   `.codex/config.toml`, by MCP server name. An explicit per-tool mode takes
   precedence over the declared server default. Adding the same mode twice
@@ -277,7 +365,7 @@ comparison.
 
 In JSON, `sources` describes current settings and `approval_diff.baseline_files`
 lists earlier relative filenames. `changes`, `filters`, `servers` and the optional
-`server_identity_changes` and `policies` arrays describe separate kinds of
+`server_identity_changes`, `selections` and `policies` arrays describe separate kinds of
 changes. Order and duplicates in name lists do not affect the result.
 
 Changes alone exit 0. If a file cannot be read or interpreted in either

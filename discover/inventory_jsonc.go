@@ -5,7 +5,7 @@ import "bytes"
 // inventoryJSONC operates on a private read buffer. Replace comments
 // with whitespace instead of joining adjacent tokens. Only remove commas
 // outside strings when the next token actually closes a nonempty container.
-func inventoryJSONC(b []byte) []byte {
+func inventoryJSONC(b []byte, allowTrailingCommas bool) []byte {
 	var prev byte
 	comma := -1
 	for i := 0; i < len(b); i++ {
@@ -49,7 +49,7 @@ func inventoryJSONC(b []byte) []byte {
 				return nil
 			}
 		case '}', ']':
-			if comma >= 0 {
+			if allowTrailingCommas && comma >= 0 {
 				b[comma] = ' '
 			}
 		}

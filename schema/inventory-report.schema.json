@@ -26,7 +26,7 @@
     },
     "scope": {
       "type": "string",
-      "description": "user, project or capture"
+      "description": "user, project, docker-profile or capture"
     },
     "partial": {
       "type": "boolean",
@@ -66,6 +66,37 @@
     }
   },
   "definitions": {
+    "nullableNames": {
+      "type": ["array","null"], "uniqueItems":true, "items":{"type":"string"}
+    },
+    "inherited": {
+      "type":"object", "required":["allow","deny"],
+      "properties":{
+        "enabled":{"type":"boolean"},
+        "deferred":{"type":"boolean"},
+        "allow":{"$ref":"#/definitions/nullableNames"},
+        "deny":{"$ref":"#/definitions/nullableNames"}
+      }
+    },
+    "plugin": {
+      "type":"object",
+      "properties":{
+        "enabled":{"type":"boolean"},
+        "overrides":{
+          "type":"object",
+          "additionalProperties":{
+            "type":"object","required":["allow","deny"],
+            "properties":{
+              "enabled":{"type":"boolean"},
+              "allow":{"$ref":"#/definitions/nullableNames"},
+              "deny":{"$ref":"#/definitions/nullableNames"},
+              "default_approval_mode":{"type":"string"},
+              "tool_approval_modes":{"type":"object","additionalProperties":{"type":"string"}}
+            }
+          }
+        }
+      }
+    },
     "fileList": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}},
     "settingsChanges": {
       "type":"object",
@@ -104,7 +135,7 @@
               "location":{"type":"string","description":"Current report's T3 Code project ordinal, not a project identifier."},
               "changed":{
                 "type":"array","minItems":1,"uniqueItems":true,
-                "items":{"type":"string","enum":["transport","command","entrypoint","origin","path"]}
+                "items":{"type":"string","enum":["transport","command","entrypoint","origin","path","profile","image","source"]}
               }
             }
           }
@@ -120,7 +151,7 @@
               "server":{"type":"string"},
               "tool":{"type":"string","description":"Omitted for a Codex server default."},
               "selector":{"type":"string","description":"Client-specific MCP selector, not a list of matching tools."},
-              "location":{"type":"string","description":"Current report's private Copilot location ordinal. Not a stable identifier."},
+              "location":{"type":"string","description":"A Copilot location ordinal in this report or a Codex plugin key."},
               "before":{"type":"string","description":"Earlier mode or action; unspecified if none was declared."},
               "after":{"type":"string","description":"Current mode or action; unspecified if none was declared."}
             }
@@ -139,6 +170,20 @@
               "filter":{"type":"string"},
               "before":{"type":["array","null"],"items":{"type":"string"}},
               "after":{"type":["array","null"],"items":{"type":"string"}}
+            }
+          }
+        },
+        "selections":{
+          "type":"array",
+          "description":"Server selectors, references or scoped tool lists. Never evidence of approvals or active connections.",
+          "items":{
+            "type":"object","required":["client","file","setting","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "setting":{"type":"string"},
+              "before":{"$ref":"#/definitions/nullableNames"},
+              "after":{"$ref":"#/definitions/nullableNames"}
             }
           }
         },
@@ -266,11 +311,11 @@
         },
         "file": {
           "type": "string",
-          "description": "Fixed path relative to the selected root."
+          "description": "Relative configuration path, profile path, or the fixed label docker-profile for an explicit export."
         },
         "scope": {
           "type": "string",
-          "description": "user, project or a response-local ordinal for Claude (local-N), Copilot (location-N) or T3 Code (project-N)."
+          "description": "user, project, docker-profile or a response-local ordinal for Claude (local-N), Copilot (location-N) or T3 Code (project-N)."
         },
         "servers": {
           "type": "array",
@@ -301,6 +346,19 @@
           "type": "object",
           "description": "OpenCode or T3 Code enabled flags without endpoint declarations, by name. Not evidence that these servers exist.",
           "additionalProperties": {"type":"boolean"}
+        },
+        "inherited": {
+          "type":"object","description":"Project overrides of a Kimi connection defined elsewhere.",
+          "additionalProperties":{"$ref":"#/definitions/inherited"}
+        },
+        "plugins": {
+          "type":"object","description":"Codex plugin settings. No installation or connection is implied.",
+          "additionalProperties":{"$ref":"#/definitions/plugin"}
+        },
+        "plugin_mcp_file":{"type":"string","enum":[".mcp.json","mcp.json"]},
+        "selections": {
+          "type":"object","description":"Scoped references and filters. No effective access is implied.",
+          "additionalProperties":{"$ref":"#/definitions/names"}
         },
         "permission_fallback": {
           "type": "string",
@@ -358,9 +416,12 @@
           },
           "description": "Explicit names only. Null means absent or unreadable, not an empty list or grant."
         },
+        "deferred":{"type":"boolean","description":"Explicit Kimi deferred tool loading preference."},
+        "docker_gateway":{"type":"string","enum":["configured","profile","servers","all"]},
+        "docker_source":{"type":"string","enum":["image","registry","remote"]},
         "default_approval_mode": {
           "type": "string",
-          "description": "Default MCP approval mode declared by Codex for this server."
+          "description": "Codex default, GitLab Duo approve_all or Qwen trust_if_workspace_trusted. Not an effective grant."
         },
         "tool_approval_modes": {
           "type": "object",

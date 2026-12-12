@@ -27,6 +27,22 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 	}
 	var root object
 	switch s.Client {
+	case "claude-subagent", "copilot-profile":
+		s.readProfile(ctx, data)
+		return nil
+	case "goose":
+		f := s.yamlSettings(ctx, data)
+		if path.Base(s.File) == "permission.yaml" {
+			s.goosePermissions(s.section(f, "user"))
+		} else {
+			s.readMap(f, "extensions")
+		}
+		return nil
+	case "docker-mcp":
+		if len(bytes.TrimSpace(data)) != 0 {
+			s.dockerSettings(s.yamlSettings(ctx, data))
+		}
+		return nil
 	case "coderabbit":
 		s.parsePolicy(data)
 		return nil
@@ -36,16 +52,20 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 			return nil
 		}
 		s.readMap(root, "mcp_servers")
+		if s.Client == "codex" {
+			s.pluginSettings(s.section(root, "plugins"))
+		}
 		if s.Client == "grok" {
 			s.grokPermissions(s.section(root, "permission"))
 		}
 		return nil
 	default:
-		if s.Client == "t3-code" {
+		if s.Client == "t3-code" || s.Client == "qwen-code" {
 			data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 		}
 		if s.allowsJSONC() {
-			data = inventoryJSONC(data)
+			// Qwen strips comments but parses the rest as strict JSON.
+			data = inventoryJSONC(data, s.Client != "qwen-code")
 		}
 		// Reject duplicates in both modes: the last duplicate key could
 		// otherwise replace a deny rule in the ordinary inventory.
@@ -58,6 +78,9 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 	}
 
 	switch s.Client {
+	case "qwen-code":
+		s.readMap(root, "mcpServers")
+		s.qwenSelectors(s.section(root, "mcp"))
 	case "amp":
 		// This is a literal dotted key, not a nested map.
 		s.readMap(root, "amp.mcpServers")
@@ -145,7 +168,7 @@ func (s *InventorySource) allowsJSONC() bool {
 	switch s.Client {
 	case "copilot-cli":
 		return !isCopilotPermissions(s.File)
-	case "shared-mcp", "vscode", "devin", "opencode", "t3-code":
+	case "shared-mcp", "vscode", "devin", "opencode", "t3-code", "qwen-code":
 		return true
 	case "cursor":
 		return s.File == ".cursor/permissions.json"
@@ -264,6 +287,15 @@ func (s *InventorySource) readMap(root object, key string) {
 			s.issue("invalid_server")
 			continue
 		}
+		if s.Client == "goose" {
+			switch fields["type"] {
+			case "platform", "builtin", "frontend", "inline_python":
+				continue
+			}
+		}
+		if s.Client == "kimi-code" && s.Scope == "project" && s.inheritedKimi(name, fields) {
+			continue
+		}
 		// Only legacy OpenCode and T3 project overrides can toggle
 		// an inherited declaration without defining a new endpoint.
 		canToggle := s.Client == "opencode" && key == "mcp" && name != "timeout" ||
@@ -293,28 +325,30 @@ func (s *InventorySource) readMap(root object, key string) {
 			s.identities[name] = endpoint.identity()
 		}
 		entry := Declaration{Name: name, Transport: endpoint.kind, State: "unspecified"}
+		if name != "[withheld]" && endpoint.kind == "stdio" {
+			s.gateway(&entry, endpoint)
+		}
 		switch s.Client {
+		case "gitlab-duo":
+			s.duoApprovals(fields, &entry)
+		case "qwen-code":
+			entry.Allow = s.names(fields, "includeTools")
+			entry.Deny = s.names(fields, "excludeTools")
+			if trust := s.optionalBool(fields, "trust"); trust != nil && *trust {
+				entry.DefaultApprovalMode = "trust_if_workspace_trusted"
+			}
+		case "kimi-code":
+			entry.State = s.state(fields, "enabled")
+			entry.Deferred = s.optionalBool(fields, "deferred")
+			entry.Allow = s.names(fields, "enabledTools")
+			entry.Deny = s.names(fields, "disabledTools")
+		case "goose":
+			entry.State = s.state(fields, "enabled")
+			entry.Allow = s.names(fields, "available_tools")
 		case "codex", "grok", "t3-code":
 			entry.State = s.state(fields, "enabled")
 			if s.Client == "codex" {
-				entry.Allow = s.names(fields, "enabled_tools")
-				entry.Deny = s.names(fields, "disabled_tools")
-				entry.DefaultApprovalMode = s.approvalMode(fields, "default_tools_approval_mode")
-				tools := s.section(fields, "tools")
-				for _, name := range sortedKeys(tools) {
-					mode := s.approvalMode(s.section(tools, name), "approval_mode")
-					if mode == "" {
-						continue
-					}
-					if !safeLabel(name) {
-						s.issue("label_withheld")
-						continue
-					}
-					if entry.ToolApprovalModes == nil {
-						entry.ToolApprovalModes = make(map[string]string)
-					}
-					entry.ToolApprovalModes[name] = mode
-				}
+				s.codexTools(fields, &entry)
 			}
 		case "kiro", "cline", "devin", "antigravity", "factory-droid":
 			entry.State = s.state(fields, "disabled")
@@ -327,7 +361,7 @@ func (s *InventorySource) readMap(root object, key string) {
 			if s.Client == "kiro" || s.Client == "cline" {
 				entry.AutoApprove = s.names(fields, "autoApprove")
 			}
-		case "copilot-cli", "shared-mcp":
+		case "copilot-cli", "shared-mcp", "copilot-profile":
 			// tools in a shared .mcp.json describes Copilot CLI's filter.
 			// It does not constrain another client reading the same file.
 			entry.Allow = s.names(fields, "tools")
@@ -416,6 +450,8 @@ type inventoryEndpoint struct {
 
 func transportOf(client string, f object) (inventoryEndpoint, bool) {
 	switch client {
+	case "gitlab-duo", "qwen-code", "kimi-code", "goose", "claude-subagent", "copilot-profile", "codex-plugin":
+		return clientEndpoint(client, f)
 	case "t3-code":
 		var valid bool
 		f, valid = t3Transport(f)
@@ -566,6 +602,10 @@ func (s *InventorySource) state(f object, key string) string {
 }
 
 func (s *InventorySource) names(f object, key string) []string {
+	return s.labels(f, key, func(name string) bool { return name == "*" || safeLabel(name) })
+}
+
+func (s *InventorySource) labels(f object, key string, valid func(string) bool) []string {
 	v, present := f[key]
 	if !present {
 		return nil
@@ -578,7 +618,7 @@ func (s *InventorySource) names(f object, key string) []string {
 	out := make([]string, 0, len(names))
 	for _, item := range names {
 		name, ok := item.(string)
-		if !ok || (name != "*" && !safeLabel(name)) {
+		if !ok || !valid(name) {
 			s.issue("invalid_filter")
 			return nil
 		}

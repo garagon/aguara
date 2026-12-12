@@ -41,6 +41,14 @@ type InventorySource struct {
 	IgnoredAllowGlobs int `json:"ignored_allow_globs,omitempty"`
 	// OpenCode and T3 Code can toggle an inherited server without an endpoint.
 	ServerOverrides map[string]bool `json:"server_overrides,omitempty"`
+	// Kimi project settings can refine an inherited connection without
+	// declaring one. Keep those edits out of the server count.
+	Inherited map[string]InheritedSettings `json:"inherited,omitempty"`
+	// Selected names and patterns are not grants or resolved server lists.
+	Selections    map[string][]string       `json:"selections,omitempty"`
+	Plugins       map[string]PluginSettings `json:"plugins,omitempty"`
+	PluginMCPFile string                    `json:"plugin_mcp_file,omitempty"`
+	references    map[string][32]byte       // private app IDs and registry refs
 	// OpenCode's all-action rule applies beyond MCP.
 	PermissionFallback string `json:"permission_fallback,omitempty"`
 	// CodeRabbit's repository policy does not enumerate cloud connections.
@@ -64,6 +72,9 @@ type Declaration struct {
 	AutoApprove         []string          `json:"auto_approve"`
 	DefaultApprovalMode string            `json:"default_approval_mode,omitempty"`
 	ToolApprovalModes   map[string]string `json:"tool_approval_modes,omitempty"`
+	Deferred            *bool             `json:"deferred,omitempty"`
+	DockerGateway       string            `json:"docker_gateway,omitempty"`
+	DockerSource        string            `json:"docker_source,omitempty"`
 }
 
 type sourceSpec struct{ client, file string }
@@ -90,9 +101,14 @@ func approvalFiles(user bool) []string {
 	for _, spec := range inventoryPaths(!user) {
 		files = append(files, spec.file)
 	}
+	for _, spec := range profileDirs(user) {
+		files = append(files, spec.file+"/*.md")
+	}
 	if user {
 		// Protect both paths, including an inactive copy or a future fallback.
 		files = append(files, copilotLegacyPermissions)
+	} else {
+		files = append(files, portableManifest, legacyManifest, "mcp.json", ".app.json")
 	}
 	return files
 }
@@ -124,6 +140,9 @@ func inventoryPaths(project bool) []sourceSpec {
 			{"amp", ".amp/settings.json"},
 			{"amp", ".amp/settings.jsonc"},
 			{"coderabbit", ".coderabbit.yaml"},
+			{"gitlab-duo", ".gitlab/duo/mcp.json"},
+			{"qwen-code", ".qwen/settings.json"},
+			{"kimi-code", ".kimi-code/mcp.json"},
 		}
 	}
 	paths := []sourceSpec{
@@ -146,16 +165,22 @@ func inventoryPaths(project bool) []sourceSpec {
 		{"amp", ".config/amp/settings.json"},
 		{"amp", ".config/amp/settings.jsonc"},
 		{"t3-code", ".t3/userdata/settings.json"},
+		{"qwen-code", ".qwen/settings.json"},
+		{"kimi-code", ".kimi-code/mcp.json"},
 	}
+	duo, goose := ".gitlab/duo/mcp.json", ".config/goose/"
 	devin, editor := ".config/devin/", ".config/Code/User/"
 	switch runtime.GOOS {
 	case "darwin":
 		editor = "Library/Application Support/Code/User/"
 	case "windows":
+		duo, goose = "AppData/Roaming/GitLab/duo/mcp.json", "AppData/Roaming/Block/goose/config/"
 		devin, editor = "AppData/Roaming/devin/", "AppData/Roaming/Code/User/"
 	}
 	return append(paths, sourceSpec{"devin", devin + "mcp_config.json"}, sourceSpec{"devin", devin + "config.json"},
-		sourceSpec{"cline", editor + "globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"})
+		sourceSpec{"cline", editor + "globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"},
+		sourceSpec{"gitlab-duo", duo}, sourceSpec{"goose", goose + "config.yaml"}, sourceSpec{"goose", goose + "permission.yaml"},
+		sourceSpec{"docker-mcp", ".docker/mcp/registry.yaml"}, sourceSpec{"docker-mcp", ".docker/mcp/tools.yaml"})
 }
 
 const maxInventoryFile = 1 << 20
@@ -185,6 +210,7 @@ func (r *InventoryReport) clearComparisonKeys() {
 		r.Sources[i].savedLocations = nil
 		r.Sources[i].disabledSet = [32]byte{}
 		r.Sources[i].identities = nil
+		r.Sources[i].references = nil
 		r.Sources[i].projectKey = [32]byte{}
 	}
 }
@@ -201,6 +227,9 @@ func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, c
 			return nil, err
 		}
 		data, err := safefile.ReadRegularIn(root, spec.file, maxInventoryFile)
+		if spec.client == "shared-mcp" {
+			report.readPlugin(ctx, root, data, err, comparing)
+		}
 		// Copilot CLI consults its older file only if the JSON file is
 		// missing, never to recover from a read or parse error.
 		if spec.file == copilotPermissions && errors.Is(err, fs.ErrNotExist) && !unresolvedParent(root, spec.file) {
@@ -226,6 +255,9 @@ func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, c
 		for _, local := range locals {
 			report.add(local)
 		}
+	}
+	for _, spec := range profileDirs(scope == "user") {
+		report.readProfiles(ctx, root, spec, comparing)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

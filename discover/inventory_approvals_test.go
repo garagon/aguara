@@ -289,7 +289,7 @@ func TestInventoryApprovalBoundaries(t *testing.T) {
 	for _, pair := range [][2]string{{broken, other}, {other, broken}} {
 		r, err = InventoryApprovals(t.Context(), pair[0], pair[1])
 		require.NoError(t, err)
-		d := partialSettings(t, r, []string{codexSettings}, []string{claudeSettings, claudeLocal})
+		d := partialSettings(t, r, []string{codexSettings}, []string{claudeSettings, claudeLocal, ".claude/agents"})
 		require.Len(t, d.Changes, 1)
 		require.Equal(t, codexSettings, d.Changes[0].File)
 	}
