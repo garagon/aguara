@@ -53,7 +53,7 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 
 	switch s.Client {
 	case "copilot-cli":
-		if s.File == copilotPermissions {
+		if isCopilotPermissions(s.File) {
 			return s.copilotLocations(s.section(root, "locations"))
 		}
 		s.readMap(root, "mcpServers")
@@ -132,7 +132,7 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 func (s *InventorySource) allowsJSONC() bool {
 	switch s.Client {
 	case "copilot-cli":
-		return s.File != copilotPermissions
+		return !isCopilotPermissions(s.File)
 	case "shared-mcp", "vscode", "devin", "opencode":
 		return true
 	case "cursor":
@@ -336,7 +336,67 @@ func (s *InventorySource) approvalMode(fields object, key string) string {
 	return ""
 }
 
+// Cline CLI nests the endpoint, but disabled and autoApprove stay on the
+// server. Check the shape of private fields without adding them to reports.
+func validClineTransport(server, transport object) bool {
+	for _, k := range []string{"type", "command", "url"} {
+		if _, mixed := server[k]; mixed {
+			return false
+		}
+	}
+	if raw, set := server["remoteConfigured"]; set {
+		if _, ok := raw.(bool); !ok {
+			return false
+		}
+	}
+	var field string
+	switch transport["type"] {
+	case "stdio":
+		field = "env"
+		if raw, set := transport["cwd"]; set {
+			if _, ok := raw.(string); !ok {
+				return false
+			}
+		}
+		if raw, set := transport["args"]; set {
+			args, ok := raw.([]any)
+			if !ok {
+				return false
+			}
+			for _, arg := range args {
+				if _, ok := arg.(string); !ok {
+					return false
+				}
+			}
+		}
+	case "sse", "streamableHttp":
+		field = "headers"
+	default:
+		return false
+	}
+	if raw, set := transport[field]; set {
+		values, ok := raw.(object)
+		if !ok {
+			return false
+		}
+		for _, v := range values {
+			if _, ok := v.(string); !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func transportOf(client string, f object) (string, bool) {
+	if client == "cline" {
+		if nested, ok := f["transport"].(object); ok {
+			if !validClineTransport(f, nested) {
+				return "", false
+			}
+			f = nested
+		}
+	}
 	command, local := f["command"]
 	endpoint, remote := f["url"]
 	if client == "antigravity" {

@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"path"
@@ -107,14 +108,20 @@ func compareInventory(ctx context.Context, current, previous, scope string) (*In
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// A problem anywhere in the file invalidates both sides. In
-		// particular, an unreadable file is not an absent declaration.
-		if len(now.BaselineIssues[spec.file])+len(currentIssues[spec.file]) != 0 {
-			skipped = append(skipped, spec.file)
-			continue
-		}
 		a, b := old.sourceFor(spec), now.sourceFor(spec)
 		if a.File == "" && b.File == "" {
+			continue
+		}
+		// A Copilot migration can change the filename without changing
+		// any grants. Keep both physical paths for partial reports.
+		spec.file = cmp.Or(b.File, a.File)
+		files := []string{spec.file}
+		if a.File != "" && a.File != spec.file {
+			files = []string{a.File, spec.file}
+		}
+		// An unreadable file is not an absent declaration.
+		if len(now.BaselineIssues[a.File])+len(currentIssues[b.File]) != 0 {
+			skipped = append(skipped, files...)
 			continue
 		}
 		if !d.compareFile(spec, a, b) {
@@ -122,12 +129,12 @@ func compareInventory(ctx context.Context, current, previous, scope string) (*In
 				now.ComparisonIssues = make(map[string][]string)
 			}
 			now.ComparisonIssues[spec.file] = []string{"selector_comparison_limit"}
-			skipped = append(skipped, spec.file)
+			skipped = append(skipped, files...)
 			continue
 		}
-		compared = append(compared, spec.file)
+		compared = append(compared, files...)
 		if a.File != "" {
-			d.BaselineFiles = append(d.BaselineFiles, spec.file)
+			d.BaselineFiles = append(d.BaselineFiles, a.File)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -164,7 +171,7 @@ func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 	switch {
 	case spec.client == "opencode":
 		file.compareOpenCode(spec, a, b)
-	case spec.file == copilotPermissions:
+	case isCopilotPermissions(spec.file):
 		file.compareCopilot(spec, a.savedLocations, b.savedLocations)
 	default:
 		if !file.compareSelectors(spec, a.MCPPermissions, b.MCPPermissions) {
@@ -180,7 +187,8 @@ func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 
 func (r *InventoryReport) sourceFor(spec sourceSpec) InventorySource {
 	for _, src := range r.Sources {
-		if src.Client == spec.client && src.File == spec.file && src.Scope == r.Scope {
+		sameFile := src.File == spec.file || (spec.file == copilotPermissions && src.File == copilotLegacyPermissions)
+		if src.Client == spec.client && sameFile && src.Scope == r.Scope {
 			return src
 		}
 	}

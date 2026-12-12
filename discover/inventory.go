@@ -88,6 +88,10 @@ func approvalFiles(user bool) []string {
 	for _, spec := range inventoryPaths(!user) {
 		files = append(files, spec.file)
 	}
+	if user {
+		// Protect both paths, including an inactive copy or a future fallback.
+		files = append(files, copilotLegacyPermissions)
+	}
 	return files
 }
 
@@ -184,6 +188,12 @@ func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, c
 			return nil, err
 		}
 		data, err := safefile.ReadRegularIn(root, spec.file, maxInventoryFile)
+		// Copilot CLI consults its older file only if the JSON file is
+		// missing, never to recover from a read or parse error.
+		if spec.file == copilotPermissions && errors.Is(err, fs.ErrNotExist) && !unresolvedParent(root, spec.file) {
+			spec.file = copilotLegacyPermissions
+			data, err = safefile.ReadRegularIn(root, spec.file, maxInventoryFile)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			if !comparing || !unresolvedParent(root, spec.file) {
 				continue

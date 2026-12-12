@@ -70,7 +70,7 @@ The client label identifies a format, not an installed application.
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `.claude.json`, `.claude/settings.json` | `.mcp.json`, `.claude/settings.json`, `.claude/settings.local.json` | User and project-local declarations; [MCP permission selectors](https://code.claude.com/docs/en/permissions) under allow, ask and deny |
 | [Cursor / Grok editor](https://docs.grok.com/build/agents-window/reference/permissions) | `.cursor/mcp.json`, `.cursor/permissions.json` | Same as user | Shared format, reported once as `cursor`. Server declarations and `mcpAllowlist`. |
 | [Grok terminal](https://docs.grok.com/build/settings/reference) | `.grok/config.toml` | `.grok/config.toml` | `mcp_servers`, enabled state and MCP selectors under `[permission]` |
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) | `.copilot/mcp-config.json`, `.copilot/permissions-config.json` | `.github/mcp.json`, `.mcp.json` | Saved user approvals by location. `tools` is a Copilot filter only. Shared `.mcp.json` is reported once as `shared-mcp`. |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) | `.copilot/mcp-config.json`, `.copilot/permissions-config.json` or its [legacy filename](#compare-user-snapshots) | `.github/mcp.json`, `.mcp.json` | Saved user approvals by location. `tools` is a Copilot filter only. Shared `.mcp.json` is reported once as `shared-mcp`. |
 | [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | | `.vscode/mcp.json` | Editor-managed `servers`; forwarding to Copilot is not assumed |
 | [Devin CLI and Desktop local](https://docs.devin.ai/cli/extensibility/mcp/configuration) | `.config/devin/mcp_config.json` and `config.json` in the same directory | `.devin/mcp_config.json`, `.devin/config.json` and their `.local.json` variants | Server state, disabled tools and MCP permission rules. No cloud sessions. |
 | [Google Antigravity](https://antigravity.google/docs/mcp/) | `.gemini/config/mcp_config.json`, `.gemini/antigravity-cli/settings.json` | `.agents/mcp_config.json` | Server state, tool filters and user-level [CLI permission rules](https://antigravity.google/docs/permissions/) |
@@ -185,6 +185,9 @@ declarations. Include local files consistently on both sides.
 - **Kiro and Cline**: changes to `autoApprove` are independent of the
   server state. Kiro's `*` covers all tools. Cline matches literal names.
   A tool excluded on both sides produces no approval change.
+  Moving a Cline endpoint into the CLI's `transport` object does not change
+  approvals. Aguara reads `autoApprove` and `disabled` on the server itself,
+  not inside `transport`.
 
 ## Compare user snapshots
 
@@ -211,12 +214,17 @@ stable between reports. Antigravity CLI compares `mcp(server/tool)`,
 `mcp(server/*)` and `mcp(*)` in its explicit allow, ask and deny lists.
 
 For [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
+each snapshot uses `.copilot/permissions-config.json` if present. Only
+when that file is absent does Aguara read `.copilot/permissions-config`.
+Renaming the file alone produces no approval change. A malformed JSON
+file makes the comparison partial even if the older file is valid.
+
 `docs/*` represents an explicit `toolName: null`, not a literal star.
 Only `kind: mcp` approvals at exactly matching locations are compared.
 The location label is local to the current report; paths and their hashes
 are not exported. Locations with approvals that exist on only one side
-are counted separately. Sampling, command approvals and the legacy
-extensionless permissions file are outside the comparison.
+are counted separately. Sampling and command approvals are outside the
+comparison.
 
 ## Comparison results
 

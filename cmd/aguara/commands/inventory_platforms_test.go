@@ -58,6 +58,28 @@ func TestInventoryPlatformComparisonCLI(t *testing.T) {
 	}
 }
 
+func TestInventoryCopilotLegacyCLI(t *testing.T) {
+	const legacy = ".copilot/permissions-config"
+	const current = legacy + ".json"
+	a, b := t.TempDir(), t.TempDir()
+	writeFiles(t, a, map[string]string{legacy: `{"locations":{"/private-marker":{"tool_approvals":[]}}}`})
+	writeFiles(t, b, map[string]string{current: `{"locations":{"/private-marker":{"tool_approvals":[{"kind":"mcp","serverName":"docs","toolName":null}]}}}`})
+	args := []string{"inventory", b, "--compare-to", a, "--user-snapshots"}
+	for _, dir := range []string{a, b} {
+		requireUsageError(t, runCLI(t, append(args, "-o", filepath.Join(dir, legacy))...), "overwrite")
+	}
+	data, err := runReport(t, append(args, "--format", "json")...)
+	require.NoError(t, err)
+	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), data)
+	require.Contains(t, string(data), `"selector": "docs/*"`)
+	require.NotContains(t, string(data), "private-marker")
+	report, err := runReport(t, args...)
+	require.NoError(t, err)
+	require.Contains(t, string(report), current)
+	require.Contains(t, string(report), "docs/*: unspecified -> allow")
+	require.NotContains(t, string(report), "private-marker")
+}
+
 func TestInventoryPlatformUserSnapshotsCLI(t *testing.T) {
 	home, before, after := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)

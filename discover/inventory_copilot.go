@@ -8,7 +8,14 @@ import (
 	"strings"
 )
 
-const copilotPermissions = ".copilot/permissions-config.json"
+const (
+	copilotLegacyPermissions = ".copilot/permissions-config"
+	copilotPermissions       = copilotLegacyPermissions + ".json"
+)
+
+func isCopilotPermissions(file string) bool {
+	return file == copilotPermissions || file == copilotLegacyPermissions
+}
 
 // Paths are opaque location keys, not paths to visit. Accept snapshots
 // from another OS, but never guess a match by basename or report ordinal.
