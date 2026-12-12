@@ -92,6 +92,27 @@ func TestInventoryExtendedAgentComparisons(t *testing.T) {
 	requireIdentityFields(t, d, "transport,origin")
 }
 
+func TestInventoryExtendedAgentExplicitEmptyReferences(t *testing.T) {
+	empty := profileDoc("mcpServers: []")
+	withRef := profileDoc("mcpServers: [docs]")
+	for _, pair := range [][2]string{{empty, withRef}, {withRef, empty}} {
+		d := compareSettings(t, claudeAgent, pair[0], pair[1])
+		require.Empty(t, d.Servers)
+		require.Empty(t, d.Changes)
+		require.Len(t, d.Selections, 1)
+		require.Equal(t, "mcpServers", d.Selections[0].Setting)
+		require.NotNil(t, d.Selections[0].Before)
+		require.NotNil(t, d.Selections[0].After)
+	}
+	d := compareSettings(t, claudeAgent, profileDoc(""), empty)
+	require.Len(t, d.Selections, 1)
+	require.Nil(t, d.Selections[0].Before)
+	require.Equal(t, []string{}, d.Selections[0].After)
+	d = compareSettings(t, claudeAgent, profileDoc(""), profileDoc("mcpServers: [{wiki: {command: test}}]"))
+	require.Len(t, d.Servers, 1)
+	require.Empty(t, d.Selections, "an inline declaration does not also add a reference")
+}
+
 func TestInventoryExtendedAgentToolScope(t *testing.T) {
 	dir := t.TempDir()
 	inventoryFile(t, dir, claudeAgent, profileDoc("tools: Agent(one, mcp__nested__ignore, three), Read, mcp__real__read"))

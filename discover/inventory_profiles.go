@@ -192,6 +192,10 @@ func (s *InventorySource) claudeConnections(raw any) {
 		s.issue("invalid_section")
 		return
 	}
+	if len(entries) == 0 {
+		s.selectNames("mcpServers", []string{})
+		return
+	}
 	seen := make(map[string]bool)
 	inline := make(object)
 	var refs []string
