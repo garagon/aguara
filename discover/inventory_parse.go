@@ -60,7 +60,7 @@ func (s *InventorySource) parse(data []byte) []InventorySource {
 		s.readMap(root, "servers")
 	case "claude-code":
 		if s.File != ".claude.json" {
-			s.claudePermissions(s.section(root, "permissions"))
+			s.claudePermissions(s.section(root, "permissions"), false)
 			return nil
 		}
 		s.readMap(root, "mcpServers")
@@ -110,7 +110,7 @@ func safeLabel(name string) bool {
 // strings can enter the report, in particular no shell or file patterns.
 var claudeSelector = regexp.MustCompile(`^mcp__[a-zA-Z0-9_.*-]{1,256}$`)
 
-func (s *InventorySource) claudePermissions(permissions object) {
+func (s *InventorySource) claudePermissions(permissions object, comparing bool) {
 	for _, action := range []string{"allow", "ask", "deny"} {
 		raw, exists := permissions[action]
 		if !exists {
@@ -126,6 +126,12 @@ func (s *InventorySource) claudePermissions(permissions object) {
 			name, ok := item.(string)
 			if !ok {
 				s.issue("invalid_permissions")
+				continue
+			}
+			// A global ask or deny covers MCP tools too. Keep its literal
+			// spelling so it cannot be mistaken for an MCP-only declaration.
+			if comparing && name == "*" && action != "allow" {
+				selectors = append(selectors, name)
 				continue
 			}
 			rest, mcp := strings.CutPrefix(name, "mcp__")

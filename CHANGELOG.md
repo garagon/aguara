@@ -18,8 +18,12 @@ them pattern rules.
 
 - `aguara inventory .` shows the MCP servers a project declares and the tool
   filters or approvals it specifies. Run `aguara inventory` to review user
-  settings separately. To see what changed on a server without reconnecting,
-  compare two captured MCP tool lists with `--capture` and `--compare-to`.
+  settings separately. Compare two copies of a project with
+  `aguara inventory . --compare-to ../before` to see which Codex approval
+  modes or Claude Code MCP permission rules changed. Changes to tool
+  filters are listed separately from approvals.
+- To see what changed on a server without reconnecting, compare two captured
+  MCP tool lists with `aguara inventory --capture` and `--compare-to`.
   The comparison shows when a tool stops declaring itself read-only and
   lists equivalent annotation changes separately, such as an SDK sending
   a previously implicit default.

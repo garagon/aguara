@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,6 +23,8 @@ func init() {
 		Short:   "Review MCP settings or compare captured tool catalogs offline",
 		Long: `Read supported user configuration files, or just the project directory given.
 Report declarations and explicit tool filters, not effective permissions or calls.
+With a project directory, --compare-to reads only Codex and Claude Code tool
+settings in two copies of the same project. The argument is the earlier directory.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
 No recursive search, server startup, network access or project settings execution.
@@ -32,7 +35,7 @@ A partial inventory writes its report and exits 2.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
-	cmd.Flags().String("compare-to", "", "Compare --capture with this earlier capture")
+	cmd.Flags().String("compare-to", "", "Earlier project directory for tool approvals, or earlier capture with --capture")
 	rootCmd.AddCommand(cmd)
 }
 
@@ -68,10 +71,18 @@ func runInventory(cmd *cobra.Command, args []string) error {
 			}
 		}
 		report, err = discover.InventoryCapture(cmd.Context(), current, previous)
-	} else {
-		if cmd.Flags().Changed("compare-to") {
-			return errors.New("--compare-to requires --capture")
+	} else if cmd.Flags().Changed("compare-to") {
+		previous, _ := cmd.Flags().GetString("compare-to")
+		if dir == "" || previous == "" {
+			return errors.New("--compare-to requires --capture or two explicit project directories")
 		}
+		if flagOutput != "" {
+			if err := checkApprovalOutput(flagOutput, dir, previous); err != nil {
+				return err
+			}
+		}
+		report, err = discover.InventoryApprovals(cmd.Context(), dir, previous)
+	} else {
 		report, err = discover.Inventory(cmd.Context(), dir)
 	}
 	if err != nil {
@@ -82,6 +93,10 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		if flagFormat == "json" {
 			return output.EncodeJSONReport(w, reportHeader(nil), report)
 		}
+		if cmd.Flags().Changed("compare-to") && dir != "" {
+			_, err := io.WriteString(w, approvalText(report))
+			return err
+		}
 		_, err := io.WriteString(w, inventoryText(report))
 		return err
 	}); err != nil {
@@ -91,6 +106,95 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		return errors.New("partial inventory: review the reported issues before relying on this report")
 	}
 	return nil
+}
+
+// Also protect a setting that does not exist yet. Resolve the parent inside
+// the project root, not by following links from an untrusted checkout.
+func checkApprovalOutput(output string, dirs ...string) error {
+	parent, err := os.Stat(filepath.Dir(output))
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		for _, file := range discover.ApprovalFiles() {
+			if !strings.EqualFold(filepath.Base(output), filepath.Base(file)) {
+				continue
+			}
+			folder, statErr := root.Stat(filepath.Dir(file))
+			// If the parent escapes the root, do not write through that
+			// parent even when all we could produce is a partial report.
+			if (statErr != nil && !errors.Is(statErr, os.ErrNotExist)) ||
+				(statErr == nil && os.SameFile(folder, parent)) {
+				_ = root.Close()
+				return errors.New("output must not overwrite an input configuration")
+			}
+		}
+		_ = root.Close()
+	}
+	return nil
+}
+
+func approvalText(r *discover.InventoryReport) string {
+	var b strings.Builder
+	b.WriteString("Project MCP settings: Codex and Claude Code\n")
+	b.WriteString("Changes by file, not effective permissions or observed tool calls.\n")
+	if r.Partial {
+		b.WriteString("Comparison withheld: incomplete project settings.\n")
+		for _, file := range slices.Sorted(maps.Keys(r.BaselineIssues)) {
+			fmt.Fprintf(&b, "  Earlier  %s: %s\n", file, strings.Join(r.BaselineIssues[file], ", "))
+		}
+		for _, file := range slices.Sorted(maps.Keys(r.ComparisonIssues)) {
+			fmt.Fprintf(&b, "  Comparison  %s: %s\n", file, strings.Join(r.ComparisonIssues[file], ", "))
+		}
+		for _, s := range r.Sources {
+			if len(s.Issues) > 0 {
+				fmt.Fprintf(&b, "  Current  %s: %s\n", s.File, strings.Join(s.Issues, ", "))
+			}
+		}
+		return b.String()
+	}
+	d := r.ApprovalDiff
+	if len(d.BaselineFiles) == 0 && len(r.Sources) == 0 {
+		b.WriteString("No Codex or Claude Code project settings found in either directory.\n")
+		return b.String()
+	}
+	if len(d.Changes)+len(d.Filters)+len(d.Servers) == 0 {
+		b.WriteString("No changes to the compared approval modes, selectors, server states or tool filters.\n")
+	}
+	for _, c := range d.Changes {
+		target := c.Selector
+		if c.Server != "" {
+			target = c.Server + " / server default"
+			if c.Tool != "" {
+				target = c.Server + " / " + c.Tool
+			}
+		}
+		fmt.Fprintf(&b, "  %s  %s: %s -> %s\n", c.File, target, c.Before, c.After)
+	}
+	if len(d.Servers) != 0 {
+		b.WriteString("Codex server settings (.codex/config.toml):\n")
+		for _, s := range d.Servers {
+			fmt.Fprintf(&b, "  %s: %s -> %s\n", s.Server, s.Before, s.After)
+		}
+	}
+	if len(d.Filters) != 0 {
+		b.WriteString("Codex tool filters (.codex/config.toml), separate from approvals:\n")
+		for _, f := range d.Filters {
+			fmt.Fprintf(&b, "  %s / %s: %s -> %s\n", f.Server, f.Filter, filterText(f.Before), filterText(f.After))
+		}
+	}
+	return b.String()
+}
+
+func filterText(names []string) string {
+	if names == nil {
+		return "unspecified"
+	}
+	return "[" + strings.Join(names, ", ") + "]"
 }
 
 func inventoryText(r *discover.InventoryReport) string {

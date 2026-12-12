@@ -17,6 +17,8 @@ services or asking servers for their tools. It does not consult the project's
 Aguara policy. For security findings rather than an inventory, see
 [MCP discovery and scanning](mcp.md).
 
+Reviewing a pull request? [Compare project approvals](#compare-project-approvals)
+to see whether it changes when the agent should ask before using a tool.
 Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
 without starting a server. A capture report never reads the project or home directory.
 
@@ -87,6 +89,66 @@ On Windows the default Devin path starts with `AppData/Roaming/devin/`.
 Custom profiles, environment overrides, managed policies, plugin-provided
 servers, cloud-only settings and live calls are outside this report. Use
 `discover` for its [separate list of machine configurations](mcp.md).
+
+## Compare project approvals
+
+A documentation change can also change the approval settings for the tool
+that publishes it. Compare two local copies of the same project before
+opening the new one in your agent:
+
+```bash
+aguara inventory ./after --compare-to ./before
+aguara inventory ./after --compare-to ./before --format json
+```
+
+```text
+Project MCP settings: Codex and Claude Code
+Changes by file, not effective permissions or observed tool calls.
+  .codex/config.toml  docs / publish: prompt -> approve
+  .claude/settings.json  mcp__docs__publish: ask -> allow
+Codex tool filters (.codex/config.toml), separate from approvals:
+  docs / disabled_tools: [archive] -> []
+```
+
+Here the project now requests approval in advance for `publish`. It also
+removes `archive` from a disabled list. That second edit says nothing
+about whether `archive` requires approval. Review the settings with the
+person responsible for publishing. No tool was started to produce this report.
+
+The earlier directory must be supplied explicitly. Aguara does not retrieve
+a Git revision, check whether the two copies belong to the same repository,
+or combine them with your home directory. Only these settings are compared:
+
+- **[Codex](https://developers.openai.com/codex/config-reference/)**:
+  `.codex/config.toml`, by MCP server name. An explicit per-tool mode takes
+  precedence over the declared server default. Adding the same mode twice
+  does not produce a second change. A server disabled on both sides or a
+  tool excluded on both sides contributes no approval changes. Changes to
+  an existing server's disabled state and to tool filters are separate.
+  Names identify configuration entries, not authenticated endpoints.
+- **[Claude Code](https://code.claude.com/docs/en/permissions)**:
+  `.claude/settings.json` and `.claude/settings.local.json`, independently.
+  For MCP selectors in each file, `deny` precedes `ask`, then `allow`.
+  A simple server shorthand such as `mcp__docs` compares like
+  `mcp__docs__*`. Global `*` ask and deny rules also apply to MCP. Literal
+  names are checked against matching star patterns. For two patterns, only
+  identical selectors and covering prefixes are resolved. Aguara does not
+  enumerate a server's tools or apply the client's full policy.
+
+Order and duplicate entries in lists do not matter. `unspecified` means no
+matching setting in that file, not permission or denial. A missing file
+contributes no declarations. Include local files consistently on both sides.
+Use the ordinary inventory to inspect other clients and server declarations.
+
+In JSON, `sources` describes the current files and `approval_diff.baseline_files`
+lists the earlier relative filenames. `approval_diff.changes`
+lists mode and selector changes, `filters` lists Codex filter edits and
+`servers` records server state changes. Empty arrays mean no such change.
+Changes alone exit 0. An incomplete input on either side, duplicate JSON
+keys or an exceeded comparison budget (65,536 selector/glob pairs per file)
+means exit 2 and **no** `approval_diff`. Check `sources[].issues`,
+`baseline_issues` and `comparison_issues`. Claude settings comparisons
+also limit JSON nesting to 64 levels and 100,000 values per file.
 
 ## Compare captured catalogs
 

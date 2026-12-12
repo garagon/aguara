@@ -28,6 +28,67 @@
       "type": "boolean",
       "description": "A supported source could not be fully interpreted. Review issues before relying on the inventory."
     },
+    "baseline_issues": {
+      "type": "object",
+      "description": "Earlier project settings that could not be read, keyed by relative path. No approval comparison was made.",
+      "additionalProperties": {"$ref":"#/definitions/names"}
+    },
+    "comparison_issues": {
+      "type":"object",
+      "description":"Comparison limits reached by relative path. No approval comparison was made.",
+      "additionalProperties":{"$ref":"#/definitions/names"}
+    },
+    "approval_diff": {
+      "type":"object",
+      "description":"Only for complete comparisons of two project directories. Per-file settings, not effective access or observed calls.",
+      "required":["baseline_files", "changes", "filters", "servers"],
+      "properties":{
+        "baseline_files":{"$ref":"#/definitions/names"},
+        "servers":{
+          "type":"array",
+          "description":"Changes to the disabled state of an existing Codex server.",
+          "items":{
+            "type":"object",
+            "required":["server","before","after"],
+            "properties":{
+              "server":{"type":"string"},
+              "before":{"type":"string"},
+              "after":{"type":"string"}
+            }
+          }
+        },
+        "changes":{
+          "type":"array",
+          "items":{
+            "type":"object",
+            "required":["client","file","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "server":{"type":"string"},
+              "tool":{"type":"string","description":"Omitted for a Codex server default."},
+              "selector":{"type":"string","description":"Claude Code MCP selector, not a list of matching tools."},
+              "before":{"type":"string","description":"Earlier mode or action; unspecified if none was declared."},
+              "after":{"type":"string","description":"Current mode or action; unspecified if none was declared."}
+            }
+          }
+        },
+        "filters":{
+          "type":"array",
+          "description":"Codex tool filters in .codex/config.toml. Null means absent; [] is explicitly empty.",
+          "items":{
+            "type":"object",
+            "required":["server","filter","before","after"],
+            "properties":{
+              "server":{"type":"string"},
+              "filter":{"type":"string"},
+              "before":{"type":["array","null"],"items":{"type":"string"}},
+              "after":{"type":["array","null"],"items":{"type":"string"}}
+            }
+          }
+        }
+      }
+    },
     "advertised": {
       "description": "Only present for capture scope. Labels supplied by the caller, not independently verified. No tool use inferred.",
       "type": "object",

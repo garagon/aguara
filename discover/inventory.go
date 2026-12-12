@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 
@@ -15,10 +16,13 @@ import (
 // InventoryReport describes either file declarations or an imported
 // list of tools. Neither source proves a tool was invoked.
 type InventoryReport struct {
-	Scope      string             `json:"scope"`
-	Partial    bool               `json:"partial"`
-	Sources    []InventorySource  `json:"sources"`
-	Advertised *AdvertisedCatalog `json:"advertised,omitempty"`
+	Scope            string              `json:"scope"`
+	Partial          bool                `json:"partial"`
+	Sources          []InventorySource   `json:"sources"`
+	Advertised       *AdvertisedCatalog  `json:"advertised,omitempty"`
+	ApprovalDiff     *ApprovalDiff       `json:"approval_diff,omitempty"`
+	BaselineIssues   map[string][]string `json:"baseline_issues,omitempty"`
+	ComparisonIssues map[string][]string `json:"comparison_issues,omitempty"`
 }
 
 // InventorySource identifies an on-disk configuration, not the clients
@@ -53,12 +57,26 @@ type Declaration struct {
 
 type sourceSpec struct{ client, file string }
 
+func approvalPaths() []sourceSpec {
+	return []sourceSpec{
+		{"codex", ".codex/config.toml"},
+		{"claude-code", ".claude/settings.json"},
+		{"claude-code", ".claude/settings.local.json"},
+	}
+}
+
+// ApprovalFiles lists the relative paths read from each approval snapshot.
+func ApprovalFiles() []string {
+	var files []string
+	for _, spec := range approvalPaths() {
+		files = append(files, spec.file)
+	}
+	return files
+}
+
 func inventoryPaths(project bool) []sourceSpec {
 	if project {
-		return []sourceSpec{
-			{"codex", ".codex/config.toml"},
-			{"claude-code", ".claude/settings.json"},
-			{"claude-code", ".claude/settings.local.json"},
+		return append(approvalPaths(), []sourceSpec{
 			{"shared-mcp", ".mcp.json"},
 			{"cursor", ".cursor/mcp.json"},
 			{"grok", ".grok/config.toml"},
@@ -73,7 +91,7 @@ func inventoryPaths(project bool) []sourceSpec {
 			{"opencode", ".opencode/opencode.jsonc"},
 			{"kiro", ".kiro/settings/mcp.json"},
 			{"coderabbit", ".coderabbit.yaml"},
-		}
+		}...)
 	}
 	paths := []sourceSpec{
 		{"codex", ".codex/config.toml"},
@@ -112,19 +130,25 @@ func Inventory(ctx context.Context, project string) (*InventoryReport, error) {
 		}
 		dir, scope = home, "user"
 	}
+	return readInventory(ctx, dir, scope, inventoryPaths(project != ""), false)
+}
+
+func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, comparing bool) (*InventoryReport, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("open inventory root: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 	report := &InventoryReport{Scope: scope, Sources: []InventorySource{}}
-	for _, spec := range inventoryPaths(project != "") {
+	for _, spec := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		data, err := safefile.ReadRegularIn(root, spec.file, maxInventoryFile)
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			if !comparing || !unresolvedParent(root, spec.file) {
+				continue
+			}
 		}
 		src := InventorySource{Client: spec.client, File: spec.file, Scope: scope, Servers: []Declaration{}}
 		var locals []InventorySource
@@ -133,6 +157,14 @@ func Inventory(ctx context.Context, project string) (*InventoryReport, error) {
 			src.issue("too_large")
 		case err != nil:
 			src.issue("unreadable")
+		case comparing && spec.client == "claude-code":
+			// A duplicate key in either file could silently discard a deny.
+			settings, err := captureObject(ctx, data)
+			if err != nil {
+				src.issue("invalid_json")
+			} else {
+				src.claudePermissions(src.section(settings, "permissions"), true)
+			}
 		default:
 			locals = src.parse(data)
 		}
@@ -141,7 +173,21 @@ func Inventory(ctx context.Context, project string) (*InventoryReport, error) {
 			report.add(local)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return report, nil
+}
+
+// Comparison files are exactly one directory below the supplied root.
+// A dangling .codex or .claude link must not look like a removed file.
+func unresolvedParent(root *os.Root, file string) bool {
+	parent := filepath.Dir(file)
+	if _, err := root.Stat(parent); err == nil {
+		return false
+	}
+	_, err := root.Lstat(parent)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (r *InventoryReport) add(s InventorySource) {
