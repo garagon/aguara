@@ -87,7 +87,12 @@ aguara discover
 aguara scan --auto
 ```
 
-*Coming in the next release.* **Review changes to agent approvals.** A pull request can change who approves a tool call without touching the tool itself. With two checkouts of the same project, `aguara inventory . --compare-to ../before` shows changes such as `publish: prompt -> approve` in Codex or `ask -> allow` in Claude Code. Run `aguara inventory .` for all supported project settings, or omit the path for user settings. [Examples and limits](doc/inventory.md#compare-project-approvals).
+*Coming in the next release.* **Will your agent still ask before publishing?**
+Compare two checkouts with `aguara inventory . --compare-to ../before`. See
+when a project switches `publish` from `prompt` to `approve` in Codex, adds
+it to a Cursor allowlist or changes a Claude Code rule from `ask` to `allow`.
+The report separates those changes from adding a server or making another
+tool visible. [Supported agents, user settings and examples](doc/inventory.md).
 
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 

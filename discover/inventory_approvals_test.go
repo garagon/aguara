@@ -151,8 +151,9 @@ func TestInventoryApprovalScopeAndIdentity(t *testing.T) {
 	inventoryFile(t, before, claudeSettings, `{"permissions":{"ask":["mcp__docs__publish","Bash(private)"]}}`)
 	inventoryFile(t, after, claudeLocal, `{"permissions":{"allow":["mcp__docs__publish"]}}`)
 	inventoryFile(t, after, ".claude.json", `{"projects":{"/private":{}}}`)
-	inventoryFile(t, before, ".cursor/mcp.json", `bad`)
-	inventoryFile(t, after, ".mcp.json", `{"mcpServers":{"private":{"command":"private"}}}`)
+	// User-only settings must not affect a project comparison.
+	inventoryFile(t, before, ".cline/data/settings/cline_mcp_settings.json", `bad`)
+	inventoryFile(t, after, ".copilot/mcp-config.json", `{"mcpServers":{"private":{"command":"private"}}}`)
 	inventoryFile(t, before, codexSettings, `[mcp_servers.docs]
 command = "private"
 tools.read.approval_mode = 'prompt'
@@ -315,7 +316,7 @@ func TestInventoryApprovalClaudePrecedenceMatrix(t *testing.T) {
 				bit <<= 1
 			}
 		}
-		got, _ := indexClaude(list).action(exact)
+		got, _ := indexSelectors("claude-code", list).action(exact)
 		require.Equal(t, want, got, "mask %08b", mask)
 	}
 }
@@ -345,7 +346,7 @@ func TestInventoryApprovalCodexModeMatrix(t *testing.T) {
 			for _, a := range modes {
 				for _, b := range modes {
 					var d ApprovalDiff
-					d.codex(sourceSpec{"codex", codexSettings}, makeEntry(old, a), makeEntry(now, b))
+					d.compareServers(sourceSpec{"codex", codexSettings}, makeEntry(old, a), makeEntry(now, b))
 					n := 0
 					if old != now {
 						n++

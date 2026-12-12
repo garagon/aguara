@@ -2,10 +2,13 @@ package discover
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,9 +19,9 @@ import (
 
 type object = map[string]any
 
-// parse returns additional local scopes for Claude Code, never the
+// parse returns local scopes for Claude Code or Copilot, never the
 // project keys themselves. They can contain absolute paths or secrets.
-func (s *InventorySource) parse(data []byte) []InventorySource {
+func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool) []InventorySource {
 	var root object
 	switch s.Client {
 	case "coderabbit":
@@ -30,18 +33,43 @@ func (s *InventorySource) parse(data []byte) []InventorySource {
 			return nil
 		}
 		s.readMap(root, "mcp_servers")
+		if s.Client == "grok" {
+			s.grokPermissions(s.section(root, "permission"))
+		}
 		return nil
 	default:
-		if strings.HasSuffix(s.File, ".jsonc") || s.Client == "copilot-cli" || s.Client == "shared-mcp" || s.Client == "vscode" {
+		if s.allowsJSONC() {
 			data = inventoryJSONC(data)
 		}
-		if json.Unmarshal(data, &root) != nil || root == nil {
+		// Reject duplicates in both modes: the last duplicate key could
+		// otherwise replace a deny rule in the ordinary inventory.
+		var err error
+		root, err = captureObject(ctx, data)
+		if err != nil {
 			s.issue("invalid_json")
 			return nil
 		}
 	}
 
 	switch s.Client {
+	case "copilot-cli":
+		if s.File == copilotPermissions {
+			return s.copilotLocations(s.section(root, "locations"))
+		}
+		s.readMap(root, "mcpServers")
+	case "devin", "antigravity":
+		switch path.Base(s.File) {
+		case "config.json", "config.local.json", "settings.json":
+			s.mcpSelectors(s.section(root, "permissions"), comparing)
+		default:
+			s.readMap(root, "mcpServers")
+		}
+	case "cursor":
+		if s.File == ".cursor/permissions.json" {
+			s.cursorPermissions(root)
+		} else {
+			s.readMap(root, "mcpServers")
+		}
 	case "opencode":
 		mcp := s.section(root, "mcp")
 		// Older OpenCode configurations name servers directly under
@@ -52,6 +80,7 @@ func (s *InventorySource) parse(data []byte) []InventorySource {
 			_, url := nested["url"].(string)
 			if !cmd && !url {
 				s.readMap(mcp, "servers")
+				s.openCodePermissions(root)
 				return nil
 			}
 		}
@@ -60,7 +89,7 @@ func (s *InventorySource) parse(data []byte) []InventorySource {
 		s.readMap(root, "servers")
 	case "claude-code":
 		if s.File != ".claude.json" {
-			s.claudePermissions(s.section(root, "permissions"), false)
+			s.mcpSelectors(s.section(root, "permissions"), comparing)
 			return nil
 		}
 		s.readMap(root, "mcpServers")
@@ -84,6 +113,19 @@ func (s *InventorySource) parse(data []byte) []InventorySource {
 		s.readMap(root, "mcpServers")
 	}
 	return nil
+}
+
+func (s *InventorySource) allowsJSONC() bool {
+	switch s.Client {
+	case "copilot-cli":
+		return s.File != copilotPermissions
+	case "shared-mcp", "vscode", "devin":
+		return true
+	case "cursor":
+		return s.File == ".cursor/permissions.json"
+	default:
+		return strings.HasSuffix(s.File, ".jsonc")
+	}
 }
 
 func (s *InventorySource) section(root object, key string) object {
@@ -110,7 +152,7 @@ func safeLabel(name string) bool {
 // strings can enter the report, in particular no shell or file patterns.
 var claudeSelector = regexp.MustCompile(`^mcp__[a-zA-Z0-9_.*-]{1,256}$`)
 
-func (s *InventorySource) claudePermissions(permissions object, comparing bool) {
+func (s *InventorySource) mcpSelectors(permissions object, comparing bool) {
 	for _, action := range []string{"allow", "ask", "deny"} {
 		raw, exists := permissions[action]
 		if !exists {
@@ -121,17 +163,28 @@ func (s *InventorySource) claudePermissions(permissions object, comparing bool) 
 			s.issue("invalid_permissions")
 			continue
 		}
-		var selectors []string
 		for _, item := range items {
 			name, ok := item.(string)
 			if !ok {
 				s.issue("invalid_permissions")
 				continue
 			}
+			if s.Client == "antigravity" {
+				if target, mcp := strings.CutPrefix(name, "mcp("); mcp {
+					selector, closed := strings.CutSuffix(target, ")")
+					server, tool, ok := strings.Cut(selector, "/")
+					if !closed || (selector != "*" && (!ok || !safeLabel(server) || (tool != "*" && !safeLabel(tool)))) {
+						s.issue("unsupported_selector")
+						continue
+					}
+					s.permission(action, selector)
+				}
+				continue
+			}
 			// A global ask or deny covers MCP tools too. Keep its literal
 			// spelling so it cannot be mistaken for an MCP-only declaration.
-			if comparing && name == "*" && action != "allow" {
-				selectors = append(selectors, name)
+			if s.Client == "claude-code" && comparing && name == "*" && action != "allow" {
+				s.permission(action, name)
 				continue
 			}
 			rest, mcp := strings.CutPrefix(name, "mcp__")
@@ -139,21 +192,23 @@ func (s *InventorySource) claudePermissions(permissions object, comparing bool) 
 				continue
 			}
 			server, tool, hasTool := strings.Cut(rest, "__")
+			if s.Client == "devin" {
+				if rest != "*" && (!hasTool || !safeLabel(server) || (tool != "*" && !safeLabel(tool)) || plainHit(name)) {
+					s.issue("unsupported_selector")
+					continue
+				}
+				s.permission(action, name)
+				continue
+			}
 			if !claudeSelector.MatchString(name) || plainHit(name) || plainHit(server) || plainHit(tool) ||
 				server == "" || (hasTool && tool == "") || (action == "allow" && strings.Contains(server, "*")) {
 				s.issue("unsupported_selector")
 				continue
 			}
-			selectors = append(selectors, name)
-		}
-		if len(selectors) > 0 {
-			if s.MCPPermissions == nil {
-				s.MCPPermissions = make(map[string][]string)
-			}
-			slices.Sort(selectors)
-			s.MCPPermissions[action] = slices.Compact(selectors)
+			s.permission(action, name)
 		}
 	}
+	s.sortPermissions()
 }
 
 func (s *InventorySource) readMap(root object, key string) {
@@ -361,11 +416,22 @@ func (s *InventorySource) parsePolicy(data []byte) {
 		s.issue("invalid_policy")
 		return
 	}
+	var excluded []string
 	for _, name := range names {
 		if v, ok := name.(string); !ok || strings.TrimSpace(v) == "" {
 			s.issue("invalid_policy")
 			return
+		} else {
+			excluded = append(excluded, v)
 		}
 	}
-	s.DisabledServerCount = len(names)
+	slices.Sort(excluded)
+	excluded = slices.Compact(excluded)
+	s.DisabledServerCount = len(excluded)
+	if len(excluded) > 0 {
+		// Compare replaced labels even if the count stays the same. Never
+		// expose repository-specific names or the digest in either output.
+		encoded, _ := json.Marshal(excluded)
+		s.disabledSet = sha256.Sum256(encoded)
+	}
 }

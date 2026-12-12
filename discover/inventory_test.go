@@ -277,9 +277,12 @@ func TestInventoryPartialAndConfinement(t *testing.T) {
 	r, err = Inventory(context.Background(), root)
 	require.NoError(t, err)
 	require.True(t, r.Partial)
-	require.Len(t, r.Sources, 2)
+	var blocked []string
 	for _, s := range r.Sources {
+		blocked = append(blocked, s.File)
+		require.Empty(t, s.MCPPermissions)
 		require.Empty(t, s.Servers)
 		require.NotEmpty(t, s.Issues)
 	}
+	require.ElementsMatch(t, []string{".mcp.json", ".cursor/mcp.json", ".cursor/permissions.json"}, blocked)
 }

@@ -5,34 +5,48 @@ import (
 	"errors"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// ApprovalDiff compares two project snapshots, not runtime access. Tool
+// ApprovalDiff compares two settings snapshots, not runtime access. Tool
 // filters control exposure and are deliberately separate from approvals.
 type ApprovalDiff struct {
 	BaselineFiles []string            `json:"baseline_files"`
 	Changes       []ApprovalChange    `json:"changes"`
 	Filters       []ToolFilterChange  `json:"filters"`
 	Servers       []ServerStateChange `json:"servers"`
+	Policies      []PolicyChange      `json:"policies,omitempty"`
 }
 
-// ServerStateChange reports an explicit disable or the reversal of one
-// on the same named Codex server, independently of its approval modes.
+// PolicyChange describes an explicit policy edit, not a per-tool grant.
+type PolicyChange struct {
+	Client  string `json:"client"`
+	File    string `json:"file"`
+	Setting string `json:"setting"`
+	Before  string `json:"before"`
+	After   string `json:"after"`
+}
+
+// ServerStateChange reports a declaration added or removed, or a change
+// to a named server's disabled state, independently of tool approvals.
 type ServerStateChange struct {
+	Client string `json:"client"`
+	File   string `json:"file"`
 	Server string `json:"server"`
 	Before string `json:"before"`
 	After  string `json:"after"`
 }
 
-// ApprovalChange identifies a Codex default (no Tool), per-tool mode, or
-// Claude Code selector. An unspecified side is not a grant or a denial.
+// ApprovalChange identifies a server default, per-tool mode or MCP
+// selector. An unspecified side is not a grant or a denial.
 type ApprovalChange struct {
 	Client   string `json:"client"`
 	File     string `json:"file"`
 	Server   string `json:"server,omitempty"`
 	Tool     string `json:"tool,omitempty"`
 	Selector string `json:"selector,omitempty"`
+	Location string `json:"location,omitempty"`
 	Before   string `json:"before"`
 	After    string `json:"after"`
 }
@@ -40,25 +54,37 @@ type ApprovalChange struct {
 // ToolFilterChange preserves the distinction between an omitted filter
 // (nil) and an explicit empty list.
 type ToolFilterChange struct {
+	Client string   `json:"client"`
+	File   string   `json:"file"`
 	Server string   `json:"server"`
 	Filter string   `json:"filter"`
 	Before []string `json:"before"`
 	After  []string `json:"after"`
 }
 
-// InventoryApprovals reads only Codex and Claude Code project settings.
-// The caller supplies two directories for the same project. Do not fall
-// back to user settings or combine declarations across files.
+// InventoryApprovals compares two copies of the same project. It never
+// falls back to user settings or combines declarations across files.
 func InventoryApprovals(ctx context.Context, current, previous string) (*InventoryReport, error) {
+	return compareInventory(ctx, current, previous, "project")
+}
+
+// InventoryUserApprovals reads two explicit snapshots laid out like home
+// directories. It never looks up the current user's home.
+func InventoryUserApprovals(ctx context.Context, current, previous string) (*InventoryReport, error) {
+	return compareInventory(ctx, current, previous, "user")
+}
+
+func compareInventory(ctx context.Context, current, previous, scope string) (*InventoryReport, error) {
 	if current == "" || previous == "" {
-		return nil, errors.New("approval comparison requires two project directories")
+		return nil, errors.New("approval comparison requires two explicit directories")
 	}
-	paths := approvalPaths()
-	now, err := readInventory(ctx, current, "project", paths, true)
+	paths := approvalPaths(scope == "user")
+	now, err := readInventory(ctx, current, scope, paths, true)
 	if err != nil {
 		return nil, err
 	}
-	old, err := readInventory(ctx, previous, "project", paths, true)
+	defer now.clearComparisonKeys()
+	old, err := readInventory(ctx, previous, scope, paths, true)
 	if err != nil {
 		return nil, err
 	}
@@ -80,19 +106,29 @@ func InventoryApprovals(ctx context.Context, current, previous string) (*Invento
 		Filters: []ToolFilterChange{}, Servers: []ServerStateChange{},
 	}
 	for _, src := range old.Sources {
-		d.BaselineFiles = append(d.BaselineFiles, src.File)
+		if src.Scope == scope {
+			d.BaselineFiles = append(d.BaselineFiles, src.File)
+		}
 	}
 	for _, spec := range paths {
 		a, b := old.sourceFor(spec), now.sourceFor(spec)
-		switch spec.client {
-		case "codex":
-			d.codex(spec, a.Servers, b.Servers)
-		case "claude-code":
-			if !d.claude(spec, a.MCPPermissions, b.MCPPermissions) {
-				now.Partial = true
-				now.ComparisonIssues = map[string][]string{spec.file: {"selector_comparison_limit"}}
-				return now, nil
-			}
+		if a.File == "" && b.File == "" {
+			continue
+		}
+		d.compareServers(spec, a.Servers, b.Servers)
+		d.comparePolicy(spec, a, b)
+		if spec.client == "opencode" {
+			d.compareOpenCode(spec, a, b)
+			continue
+		}
+		if spec.file == copilotPermissions {
+			d.compareCopilot(spec, a.savedLocations, b.savedLocations)
+			continue
+		}
+		if !d.compareSelectors(spec, a.MCPPermissions, b.MCPPermissions) {
+			now.Partial = true
+			now.ComparisonIssues = map[string][]string{spec.file: {"selector_comparison_limit"}}
+			return now, nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -115,12 +151,8 @@ func (d *ApprovalDiff) change(c ApprovalChange) {
 	if c.Before == c.After {
 		return
 	}
-	if c.Before == "" {
-		c.Before = "unspecified"
-	}
-	if c.After == "" {
-		c.After = "unspecified"
-	}
+	c.Before = orUnspecified(c.Before)
+	c.After = orUnspecified(c.After)
 	d.Changes = append(d.Changes, c)
 }
 
@@ -135,7 +167,32 @@ func approvalKeys[V any](old, now map[string]V) []string {
 	return sortedKeys(keys)
 }
 
-func codexServers(entries []Declaration) map[string]Declaration {
+func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
+	add := func(setting, before, after string) {
+		d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, setting, orUnspecified(before), orUnspecified(after)})
+	}
+	if spec.client == "coderabbit" {
+		if a.Usage != b.Usage {
+			add("usage", a.Usage, b.Usage)
+		}
+		if a.disabledSet != b.disabledSet {
+			add("disabled_servers", strconv.Itoa(a.DisabledServerCount), strconv.Itoa(b.DisabledServerCount))
+		}
+	}
+	// An explicit empty editor list is not the same as no file override.
+	if spec.client == "cursor" {
+		from, to := a.MCPPermissions["allow"], b.MCPPermissions["allow"]
+		if len(from)+len(to) == 0 && (from == nil) != (to == nil) {
+			if from == nil {
+				add("mcpAllowlist", "", "[]")
+			} else {
+				add("mcpAllowlist", "[]", "")
+			}
+		}
+	}
+}
+
+func serversByName(entries []Declaration) map[string]Declaration {
 	servers := make(map[string]Declaration, len(entries))
 	for _, entry := range entries {
 		servers[entry.Name] = entry
@@ -143,23 +200,42 @@ func codexServers(entries []Declaration) map[string]Declaration {
 	return servers
 }
 
-func (d *ApprovalDiff) codex(spec sourceSpec, old, now []Declaration) {
-	before, after := codexServers(old), codexServers(now)
+func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now []Declaration) {
+	before, after := serversByName(old), serversByName(now)
 	for _, name := range approvalKeys(before, after) {
 		a, b := before[name], after[name]
-		if a.Name != "" && b.Name != "" && (a.State == "disabled") != (b.State == "disabled") {
-			d.Servers = append(d.Servers, ServerStateChange{name, a.State, b.State})
+		if a.Name == "" {
+			a.State = "absent"
+		}
+		if b.Name == "" {
+			b.State = "absent"
+		}
+		if a.Name == "" || b.Name == "" || (a.State == "disabled") != (b.State == "disabled") {
+			d.Servers = append(d.Servers, ServerStateChange{spec.client, spec.file, name, a.State, b.State})
 		}
 		if !a.comparesTools() && !b.comparesTools() {
 			continue
 		}
-		for _, f := range []ToolFilterChange{
-			{name, "enabled_tools", a.Allow, b.Allow},
-			{name, "disabled_tools", a.Deny, b.Deny},
-		} {
-			if (f.Before == nil) != (f.After == nil) || !slices.Equal(f.Before, f.After) {
-				d.Filters = append(d.Filters, f)
+		filter := func(key string, from, to []string) {
+			if (from == nil) != (to == nil) || !slices.Equal(from, to) {
+				d.Filters = append(d.Filters, ToolFilterChange{spec.client, spec.file, name, key, from, to})
 			}
+		}
+		switch spec.client {
+		case "codex":
+			filter("enabled_tools", a.Allow, b.Allow)
+			filter("disabled_tools", a.Deny, b.Deny)
+		case "kiro", "cline":
+			filter("disabledTools", a.Deny, b.Deny)
+			d.autoApprove(spec, name, a, b)
+		case "devin", "antigravity":
+			filter("enabledTools", a.Allow, b.Allow)
+			filter("disabledTools", a.Deny, b.Deny)
+		case "copilot-cli", "shared-mcp":
+			filter("tools", a.Allow, b.Allow)
+		}
+		if spec.client != "codex" {
+			continue
 		}
 		// When the allowlist is exhaustive, every tool may already have
 		// its own mode. Never report a default that applies to none of them.
@@ -180,6 +256,33 @@ func (d *ApprovalDiff) codex(spec sourceSpec, old, now []Declaration) {
 			d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name,
 				Tool: tool, Before: from, After: to})
 		}
+	}
+}
+
+func (d *ApprovalDiff) autoApprove(spec sourceSpec, name string, a, b Declaration) {
+	// Only Kiro documents "*" as all tools. Do not expand a wildcard
+	// into an invented list or report names that it already covers.
+	allowed := func(s Declaration, tool string) string {
+		_, exact := slices.BinarySearch(s.AutoApprove, tool)
+		_, all := slices.BinarySearch(s.AutoApprove, "*")
+		if exact || (all && spec.client == "kiro") {
+			return "autoApprove"
+		}
+		return ""
+	}
+	namesFor := func(s Declaration) []string {
+		if spec.client == "kiro" && slices.Contains(s.AutoApprove, "*") {
+			return []string{"*"}
+		}
+		return s.AutoApprove
+	}
+	names := slices.Concat(namesFor(a), namesFor(b))
+	slices.Sort(names)
+	for _, tool := range slices.Compact(names) {
+		if a.excludesTool(tool) && b.excludesTool(tool) {
+			continue
+		}
+		d.change(ApprovalChange{Client: spec.client, File: spec.file, Server: name, Tool: tool, Before: allowed(a, tool), After: allowed(b, tool)})
 	}
 }
 
@@ -221,27 +324,35 @@ func (s Declaration) excludesTool(tool string) bool {
 
 // A selector is compared in its own file. Never split a multi-part
 // selector into a guessed server/tool pair: server names can contain "__".
-type claudeRules struct {
+type selectorIndex struct {
+	client  string
 	actions map[string]string
 	globs   []string
 }
 
-func indexClaude(list map[string][]string) claudeRules {
-	r := claudeRules{actions: make(map[string]string)}
-	for _, action := range []string{"deny", "ask", "allow"} {
+func indexSelectors(client string, list map[string][]string) selectorIndex {
+	r := selectorIndex{client: client, actions: make(map[string]string)}
+	order := []string{"deny", "ask", "allow"}
+	if client == "devin" {
+		// Within one Devin file an equally specific allow outranks ask.
+		order = []string{"deny", "allow", "ask"}
+	}
+	for _, action := range order {
 		for _, selector := range list[action] {
 			for strings.Contains(selector, "**") {
 				selector = strings.ReplaceAll(selector, "**", "*")
 			}
-			rest := strings.TrimPrefix(selector, "mcp__")
-			switch {
-			case selector == "*":
-				selector = "mcp__*"
-			case !strings.Contains(rest, "__") && !strings.Contains(rest, "*") && !strings.HasSuffix(rest, "_"):
-				selector += "__*"
+			if client == "claude-code" {
+				rest := strings.TrimPrefix(selector, "mcp__")
+				switch {
+				case selector == "*":
+					selector = "mcp__*"
+				case !strings.Contains(rest, "__") && !strings.Contains(rest, "*") && !strings.HasSuffix(rest, "_"):
+					selector += "__*"
+				}
 			}
 			if _, exists := r.actions[selector]; exists {
-				continue // deny, then ask, then allow
+				continue
 			}
 			r.actions[selector] = action
 			if strings.Contains(selector, "*") {
@@ -252,39 +363,57 @@ func indexClaude(list map[string][]string) claudeRules {
 	return r
 }
 
+// Editor wildcards apply to the server and tool independently. For patterns
+// nested inside patterns, require a known covering prefix, not a sample match.
+func coversSelector(glob, selector string) bool {
+	if glob == selector || glob == "*" {
+		return true
+	}
+	if server, tool, ok := strings.Cut(glob, ":"); ok {
+		s, t, valid := strings.Cut(selector, ":")
+		return valid && coversSelector(server, s) && coversSelector(tool, t)
+	}
+	if strings.Contains(selector, "*") {
+		prefix, ok := strings.CutSuffix(glob, "*")
+		return ok && !strings.Contains(prefix, "*") && strings.HasPrefix(selector, prefix)
+	}
+	match, _ := path.Match(glob, selector)
+	return match
+}
+
 // The second result says whether this selector contributes independently.
 // A newly added deny for a server should not report every redundant tool.
-func (r claudeRules) action(selector string) (string, bool) {
-	action := r.actions[selector]
-	direct := action != ""
+func (r selectorIndex) action(selector string) (string, bool) {
+	direct, fallback := r.actions[selector], ""
 	for _, glob := range r.globs {
-		if glob == selector {
+		if glob == selector || !coversSelector(glob, selector) {
 			continue
 		}
 		candidate := r.actions[glob]
-		if (candidate == "allow" && (action == "ask" || action == "deny")) || (candidate == "ask" && action == "deny") {
-			continue
+		if candidate == "deny" {
+			return "deny", false
 		}
-		// Never match one pattern as if it were a literal tool. Only a
-		// covering prefix can establish precedence over another pattern.
-		if strings.Contains(selector, "*") {
-			if prefix, ok := strings.CutSuffix(glob, "*"); !ok || strings.Contains(prefix, "*") || !strings.HasPrefix(selector, prefix) {
-				continue
+		if r.client == "devin" {
+			// A server-wide rule overrides an MCP-wide rule at this
+			// level. A specific tool overrides either, except for deny.
+			if glob != "mcp__*" || fallback == "" {
+				fallback = candidate
 			}
-		} else if ok, _ := path.Match(glob, selector); !ok {
-			continue
-		}
-		action = candidate
-		direct = false
-		if action == "deny" {
-			break
+		} else if fallback != "ask" {
+			fallback = candidate
 		}
 	}
-	return action, direct
+	if direct == "" || direct == fallback || (r.client != "devin" && fallback == "ask" && direct == "allow") {
+		return fallback, false
+	}
+	return direct, true
 }
 
-func (d *ApprovalDiff) claude(spec sourceSpec, old, now map[string][]string) bool {
-	a, b := indexClaude(old), indexClaude(now)
+func (d *ApprovalDiff) compareSelectors(spec sourceSpec, old, now map[string][]string) bool {
+	if len(old)+len(now) == 0 {
+		return true
+	}
+	a, b := indexSelectors(spec.client, old), indexSelectors(spec.client, now)
 	// Bound glob matching independently of the input byte limit. An
 	// unchanged selector does not need checking against a changed wildcard:
 	// the wildcard itself is the declaration to report.

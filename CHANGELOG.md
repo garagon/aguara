@@ -16,12 +16,13 @@ them pattern rules.
 
 ### Added
 
-- `aguara inventory .` shows the MCP servers a project declares and the tool
-  filters or approvals it specifies. Run `aguara inventory` to review user
-  settings separately. Compare two copies of a project with
-  `aguara inventory . --compare-to ../before` to see which Codex approval
-  modes or Claude Code MCP permission rules changed. Changes to tool
-  filters are listed separately from approvals.
+- Review changes to MCP access before opening a project in your agent.
+  `aguara inventory . --compare-to ../before` shows which tools a project
+  now asks to run without confirmation, separately from new servers, tool
+  filters and repository policies. Run `aguara inventory .` for the project
+  or omit the path for user settings. With two saved copies of user
+  settings, add `--user-snapshots` to compare them without reading the live
+  configuration. No server starts and no tool runs.
 - To see what changed on a server without reconnecting, compare two captured
   MCP tool lists with `aguara inventory --capture` and `--compare-to`.
   The comparison shows when a tool stops declaring itself read-only and

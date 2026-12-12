@@ -18,13 +18,14 @@ import (
 
 func init() {
 	cmd := &cobra.Command{
-		Use:     "inventory [project-directory]",
+		Use:     "inventory [directory]",
 		GroupID: groupScan,
 		Short:   "Review MCP settings or compare captured tool catalogs offline",
 		Long: `Read supported user configuration files, or just the project directory given.
 Report declarations and explicit tool filters, not effective permissions or calls.
-With a project directory, --compare-to reads only Codex and Claude Code tool
-settings in two copies of the same project. The argument is the earlier directory.
+With a directory, --compare-to compares MCP approvals, filters, server
+declarations and policies across two copies of a project. Use --user-snapshots
+with two explicit home-directory copies to compare user settings instead.
 With --capture, read only the supplied tools/list capture. Add --compare-to
 to see changes from an earlier capture for the same client and access context.
 No recursive search, server startup, network access or project settings execution.
@@ -35,7 +36,8 @@ A partial inventory writes its report and exits 2.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
-	cmd.Flags().String("compare-to", "", "Earlier project directory for tool approvals, or earlier capture with --capture")
+	cmd.Flags().String("compare-to", "", "Earlier settings directory, or earlier capture with --capture")
+	cmd.Flags().Bool("user-snapshots", false, "Compare two explicit copies of user settings instead of project settings")
 	rootCmd.AddCommand(cmd)
 }
 
@@ -49,6 +51,10 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	}
 	var report *discover.InventoryReport
 	var err error
+	user, _ := cmd.Flags().GetBool("user-snapshots")
+	if user && (cmd.Flags().Changed("capture") || !cmd.Flags().Changed("compare-to") || dir == "") {
+		return errors.New("--user-snapshots requires two explicit directories and cannot be combined with --capture")
+	}
 	if cmd.Flags().Changed("capture") {
 		current, _ := cmd.Flags().GetString("capture")
 		if dir != "" || current == "" {
@@ -74,15 +80,31 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	} else if cmd.Flags().Changed("compare-to") {
 		previous, _ := cmd.Flags().GetString("compare-to")
 		if dir == "" || previous == "" {
-			return errors.New("--compare-to requires --capture or two explicit project directories")
+			return errors.New("--compare-to requires --capture or two explicit directories")
 		}
 		if flagOutput != "" {
-			if err := checkApprovalOutput(flagOutput, dir, previous); err != nil {
+			if err := checkInventoryOutput(flagOutput, user, dir, previous); err != nil {
 				return err
 			}
 		}
-		report, err = discover.InventoryApprovals(cmd.Context(), dir, previous)
+		if user {
+			report, err = discover.InventoryUserApprovals(cmd.Context(), dir, previous)
+		} else {
+			report, err = discover.InventoryApprovals(cmd.Context(), dir, previous)
+		}
 	} else {
+		if flagOutput != "" {
+			root := dir
+			if dir == "" {
+				root, err = os.UserHomeDir()
+				if err != nil || root == "" {
+					return errors.New("cannot locate the user's home directory")
+				}
+			}
+			if err := checkInventoryOutput(flagOutput, dir == "", root); err != nil {
+				return err
+			}
+		}
 		report, err = discover.Inventory(cmd.Context(), dir)
 	}
 	if err != nil {
@@ -110,17 +132,21 @@ func runInventory(cmd *cobra.Command, args []string) error {
 
 // Also protect a setting that does not exist yet. Resolve the parent inside
 // the project root, not by following links from an untrusted checkout.
-func checkApprovalOutput(output string, dirs ...string) error {
+func checkInventoryOutput(output string, user bool, dirs ...string) error {
 	parent, err := os.Stat(filepath.Dir(output))
 	if err != nil {
 		return err
+	}
+	files := discover.ApprovalFiles()
+	if user {
+		files = discover.UserApprovalFiles()
 	}
 	for _, dir := range dirs {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
 			return err
 		}
-		for _, file := range discover.ApprovalFiles() {
+		for _, file := range files {
 			if !strings.EqualFold(filepath.Base(output), filepath.Base(file)) {
 				continue
 			}
@@ -140,10 +166,10 @@ func checkApprovalOutput(output string, dirs ...string) error {
 
 func approvalText(r *discover.InventoryReport) string {
 	var b strings.Builder
-	b.WriteString("Project MCP settings: Codex and Claude Code\n")
+	fmt.Fprintf(&b, "MCP settings (%s)\n", r.Scope)
 	b.WriteString("Changes by file, not effective permissions or observed tool calls.\n")
 	if r.Partial {
-		b.WriteString("Comparison withheld: incomplete project settings.\n")
+		b.WriteString("Comparison withheld: incomplete settings.\n")
 		for _, file := range slices.Sorted(maps.Keys(r.BaselineIssues)) {
 			fmt.Fprintf(&b, "  Earlier  %s: %s\n", file, strings.Join(r.BaselineIssues[file], ", "))
 		}
@@ -159,35 +185,98 @@ func approvalText(r *discover.InventoryReport) string {
 	}
 	d := r.ApprovalDiff
 	if len(d.BaselineFiles) == 0 && len(r.Sources) == 0 {
-		b.WriteString("No Codex or Claude Code project settings found in either directory.\n")
+		fmt.Fprintf(&b, "No supported %s settings found in either directory.\n", r.Scope)
 		return b.String()
 	}
-	if len(d.Changes)+len(d.Filters)+len(d.Servers) == 0 {
-		b.WriteString("No changes to the compared approval modes, selectors, server states or tool filters.\n")
+	if len(d.Changes)+len(d.Filters)+len(d.Servers)+len(d.Policies) == 0 {
+		b.WriteString("No changes to the compared approvals, filters, server declarations or policies.\n")
+	}
+	if len(d.Changes) > 0 {
+		b.WriteString("Tool approvals:\n")
 	}
 	for _, c := range d.Changes {
 		target := c.Selector
+		if c.Location != "" {
+			target = c.Location + "  " + target
+		}
 		if c.Server != "" {
 			target = c.Server + " / server default"
 			if c.Tool != "" {
 				target = c.Server + " / " + c.Tool
 			}
 		}
-		fmt.Fprintf(&b, "  %s  %s: %s -> %s\n", c.File, target, c.Before, c.After)
+		fmt.Fprintf(&b, "  %s  %s  %s: %s -> %s\n", inventoryClient(c.Client), c.File, target, c.Before, c.After)
 	}
 	if len(d.Servers) != 0 {
-		b.WriteString("Codex server settings (.codex/config.toml):\n")
+		b.WriteString("Server declarations:\n")
 		for _, s := range d.Servers {
-			fmt.Fprintf(&b, "  %s: %s -> %s\n", s.Server, s.Before, s.After)
+			fmt.Fprintf(&b, "  %s  %s  %s: ", inventoryClient(s.Client), s.File, s.Server)
+			switch {
+			case s.Before == "absent":
+				fmt.Fprintf(&b, "added (state: %s)\n", s.After)
+			case s.After == "absent":
+				fmt.Fprintf(&b, "removed (was: %s)\n", s.Before)
+			default:
+				fmt.Fprintf(&b, "%s -> %s\n", s.Before, s.After)
+			}
 		}
 	}
 	if len(d.Filters) != 0 {
-		b.WriteString("Codex tool filters (.codex/config.toml), separate from approvals:\n")
+		b.WriteString("Tool filters (not approvals):\n")
 		for _, f := range d.Filters {
-			fmt.Fprintf(&b, "  %s / %s: %s -> %s\n", f.Server, f.Filter, filterText(f.Before), filterText(f.After))
+			client := inventoryClient(f.Client)
+			if f.Client == "shared-mcp" {
+				client = "Copilot CLI filter (shared file)"
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s / %s: %s -> %s\n", client, f.File, f.Server, f.Filter, filterText(f.Before), filterText(f.After))
+		}
+	}
+	if len(d.Policies) > 0 {
+		b.WriteString("Policy settings:\n")
+		for _, p := range d.Policies {
+			fmt.Fprintf(&b, "  %s  %s  %s: ", inventoryClient(p.Client), p.File, p.Setting)
+			if p.Setting == "saved_mcp_locations" {
+				fmt.Fprintf(&b, "unmatched locations with approvals (earlier: %s, current: %s)\n", p.Before, p.After)
+			} else if p.Setting == "disabled_servers" && p.Before == p.After {
+				fmt.Fprintf(&b, "excluded servers changed (count unchanged: %s)\n", p.After)
+			} else {
+				fmt.Fprintf(&b, "%s -> %s\n", p.Before, p.After)
+			}
 		}
 	}
 	return b.String()
+}
+
+func inventoryClient(client string) string {
+	switch client {
+	case "codex":
+		return "Codex"
+	case "claude-code":
+		return "Claude Code"
+	case "cursor":
+		return "Cursor / Grok"
+	case "grok":
+		return "Grok Terminal"
+	case "copilot-cli":
+		return "Copilot CLI"
+	case "shared-mcp":
+		return "Shared MCP"
+	case "vscode":
+		return "VS Code"
+	case "kiro":
+		return "Kiro"
+	case "cline":
+		return "Cline"
+	case "devin":
+		return "Devin"
+	case "antigravity":
+		return "Antigravity"
+	case "opencode":
+		return "OpenCode"
+	case "coderabbit":
+		return "CodeRabbit"
+	}
+	return client
 }
 
 func filterText(names []string) string {
@@ -236,9 +325,16 @@ func inventoryText(r *discover.InventoryReport) string {
 		if s.Client == "cursor" {
 			b.WriteString("  Shared format (Cursor / Grok). No client attribution.\n")
 		}
+		if s.PermissionFallback != "" {
+			fmt.Fprintf(&b, "  Global permission fallback: %s\n", s.PermissionFallback)
+		}
 		for _, action := range []string{"allow", "ask", "deny"} {
-			if selectors := s.MCPPermissions[action]; len(selectors) > 0 {
-				fmt.Fprintf(&b, "  MCP %s: %s\n", action, strings.Join(selectors, ", "))
+			if selectors := s.MCPPermissions[action]; selectors != nil {
+				value := strings.Join(selectors, ", ")
+				if len(selectors) == 0 {
+					value = "[]"
+				}
+				fmt.Fprintf(&b, "  MCP %s: %s\n", action, value)
 			}
 		}
 		for _, entry := range s.Servers {

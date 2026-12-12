@@ -34,11 +34,15 @@ type InventorySource struct {
 	Scope   string        `json:"scope"`
 	Servers []Declaration `json:"servers"`
 	Issues  []string      `json:"issues,omitempty"`
-	// Claude Code selectors are independent of any one declaration.
+	// MCP selectors retain the syntax of their source format.
 	MCPPermissions map[string][]string `json:"mcp_permissions,omitempty"`
+	// OpenCode's all-action rule applies beyond MCP.
+	PermissionFallback string `json:"permission_fallback,omitempty"`
 	// CodeRabbit's repository policy does not enumerate cloud connections.
-	Usage               string `json:"usage,omitempty"`
-	DisabledServerCount int    `json:"disabled_server_count,omitempty"`
+	Usage               string   `json:"usage,omitempty"`
+	DisabledServerCount int      `json:"disabled_server_count,omitempty"`
+	disabledSet         [32]byte // local equality check only, never exported
+	savedLocations      []savedLocation
 }
 
 // Declaration records only the server label, transport and explicit
@@ -57,18 +61,26 @@ type Declaration struct {
 
 type sourceSpec struct{ client, file string }
 
-func approvalPaths() []sourceSpec {
-	return []sourceSpec{
-		{"codex", ".codex/config.toml"},
-		{"claude-code", ".claude/settings.json"},
-		{"claude-code", ".claude/settings.local.json"},
-	}
+func approvalPaths(user bool) []sourceSpec {
+	paths := inventoryPaths(!user)
+	// Local project ordinals in .claude.json cannot be correlated safely.
+	return slices.DeleteFunc(paths, func(s sourceSpec) bool { return s.file == ".claude.json" })
 }
 
-// ApprovalFiles lists the relative paths read from each approval snapshot.
+// ApprovalFiles lists relative paths protected when writing a project diff.
 func ApprovalFiles() []string {
+	return approvalFiles(false)
+}
+
+// UserApprovalFiles also protects .claude.json from output, even though
+// its local project ordinals are deliberately excluded from comparisons.
+func UserApprovalFiles() []string {
+	return approvalFiles(true)
+}
+
+func approvalFiles(user bool) []string {
 	var files []string
-	for _, spec := range approvalPaths() {
+	for _, spec := range inventoryPaths(!user) {
 		files = append(files, spec.file)
 	}
 	return files
@@ -76,14 +88,20 @@ func ApprovalFiles() []string {
 
 func inventoryPaths(project bool) []sourceSpec {
 	if project {
-		return append(approvalPaths(), []sourceSpec{
+		return []sourceSpec{
+			{"codex", ".codex/config.toml"},
+			{"claude-code", ".claude/settings.json"},
+			{"claude-code", ".claude/settings.local.json"},
 			{"shared-mcp", ".mcp.json"},
 			{"cursor", ".cursor/mcp.json"},
+			{"cursor", ".cursor/permissions.json"},
 			{"grok", ".grok/config.toml"},
 			{"copilot-cli", ".github/mcp.json"},
 			{"vscode", ".vscode/mcp.json"},
 			{"devin", ".devin/mcp_config.json"},
 			{"devin", ".devin/mcp_config.local.json"},
+			{"devin", ".devin/config.json"},
+			{"devin", ".devin/config.local.json"},
 			{"antigravity", ".agents/mcp_config.json"},
 			{"opencode", "opencode.json"},
 			{"opencode", "opencode.jsonc"},
@@ -91,29 +109,33 @@ func inventoryPaths(project bool) []sourceSpec {
 			{"opencode", ".opencode/opencode.jsonc"},
 			{"kiro", ".kiro/settings/mcp.json"},
 			{"coderabbit", ".coderabbit.yaml"},
-		}...)
+		}
 	}
 	paths := []sourceSpec{
 		{"codex", ".codex/config.toml"},
 		{"claude-code", ".claude.json"},
 		{"claude-code", ".claude/settings.json"},
 		{"cursor", ".cursor/mcp.json"},
+		{"cursor", ".cursor/permissions.json"},
 		{"grok", ".grok/config.toml"},
 		{"copilot-cli", ".copilot/mcp-config.json"},
+		{"copilot-cli", copilotPermissions},
 		{"antigravity", ".gemini/config/mcp_config.json"},
+		{"antigravity", ".gemini/antigravity-cli/settings.json"},
 		{"opencode", ".config/opencode/opencode.json"},
 		{"opencode", ".config/opencode/opencode.jsonc"},
 		{"cline", ".cline/data/settings/cline_mcp_settings.json"},
 		{"kiro", ".kiro/settings/mcp.json"},
 	}
-	devin, editor := ".config/devin/mcp_config.json", ".config/Code/User/"
+	devin, editor := ".config/devin/", ".config/Code/User/"
 	switch runtime.GOOS {
 	case "darwin":
 		editor = "Library/Application Support/Code/User/"
 	case "windows":
-		devin, editor = "AppData/Roaming/devin/mcp_config.json", "AppData/Roaming/Code/User/"
+		devin, editor = "AppData/Roaming/devin/", "AppData/Roaming/Code/User/"
 	}
-	return append(paths, sourceSpec{"devin", devin}, sourceSpec{"cline", editor + "globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"})
+	return append(paths, sourceSpec{"devin", devin + "mcp_config.json"}, sourceSpec{"devin", devin + "config.json"},
+		sourceSpec{"cline", editor + "globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"})
 }
 
 const maxInventoryFile = 1 << 20
@@ -130,7 +152,19 @@ func Inventory(ctx context.Context, project string) (*InventoryReport, error) {
 		}
 		dir, scope = home, "user"
 	}
-	return readInventory(ctx, dir, scope, inventoryPaths(project != ""), false)
+	r, err := readInventory(ctx, dir, scope, inventoryPaths(project != ""), false)
+	if r != nil {
+		r.clearComparisonKeys()
+	}
+	return r, err
+}
+
+// Discard private equality keys even from in-memory reports and debug output.
+func (r *InventoryReport) clearComparisonKeys() {
+	for i := range r.Sources {
+		r.Sources[i].savedLocations = nil
+		r.Sources[i].disabledSet = [32]byte{}
+	}
 }
 
 func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, comparing bool) (*InventoryReport, error) {
@@ -157,16 +191,8 @@ func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, c
 			src.issue("too_large")
 		case err != nil:
 			src.issue("unreadable")
-		case comparing && spec.client == "claude-code":
-			// A duplicate key in either file could silently discard a deny.
-			settings, err := captureObject(ctx, data)
-			if err != nil {
-				src.issue("invalid_json")
-			} else {
-				src.claudePermissions(src.section(settings, "permissions"), true)
-			}
 		default:
-			locals = src.parse(data)
+			locals = src.parse(ctx, data, comparing)
 		}
 		report.add(src)
 		for _, local := range locals {
@@ -179,15 +205,17 @@ func readInventory(ctx context.Context, dir, scope string, paths []sourceSpec, c
 	return report, nil
 }
 
-// Comparison files are exactly one directory below the supplied root.
-// A dangling .codex or .claude link must not look like a removed file.
+// A dangling link at any depth must not look like a removed file.
 func unresolvedParent(root *os.Root, file string) bool {
-	parent := filepath.Dir(file)
-	if _, err := root.Stat(parent); err == nil {
-		return false
+	for parent := filepath.Dir(file); parent != "."; parent = filepath.Dir(parent) {
+		if _, err := root.Stat(parent); err == nil {
+			return false
+		}
+		if _, err := root.Lstat(parent); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
 	}
-	_, err := root.Lstat(parent)
-	return !errors.Is(err, fs.ErrNotExist)
+	return false
 }
 
 func (r *InventoryReport) add(s InventorySource) {

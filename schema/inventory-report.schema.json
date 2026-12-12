@@ -30,7 +30,7 @@
     },
     "baseline_issues": {
       "type": "object",
-      "description": "Earlier project settings that could not be read, keyed by relative path. No approval comparison was made.",
+      "description": "Earlier settings that could not be read, keyed by relative path. No approval comparison was made.",
       "additionalProperties": {"$ref":"#/definitions/names"}
     },
     "comparison_issues": {
@@ -40,17 +40,19 @@
     },
     "approval_diff": {
       "type":"object",
-      "description":"Only for complete comparisons of two project directories. Per-file settings, not effective access or observed calls.",
+      "description":"Only for complete comparisons of project or user snapshots. Per-file settings, not effective access or observed calls.",
       "required":["baseline_files", "changes", "filters", "servers"],
       "properties":{
         "baseline_files":{"$ref":"#/definitions/names"},
         "servers":{
           "type":"array",
-          "description":"Changes to the disabled state of an existing Codex server.",
+          "description":"Changes in declared server presence (absent on one side) or disabled state, by client and settings file.",
           "items":{
             "type":"object",
-            "required":["server","before","after"],
+            "required":["client","file","server","before","after"],
             "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
               "server":{"type":"string"},
               "before":{"type":"string"},
               "after":{"type":"string"}
@@ -67,7 +69,8 @@
               "file":{"type":"string"},
               "server":{"type":"string"},
               "tool":{"type":"string","description":"Omitted for a Codex server default."},
-              "selector":{"type":"string","description":"Claude Code MCP selector, not a list of matching tools."},
+              "selector":{"type":"string","description":"Client-specific MCP selector, not a list of matching tools."},
+              "location":{"type":"string","description":"Current report's private Copilot location ordinal. Not a stable identifier."},
               "before":{"type":"string","description":"Earlier mode or action; unspecified if none was declared."},
               "after":{"type":"string","description":"Current mode or action; unspecified if none was declared."}
             }
@@ -75,15 +78,31 @@
         },
         "filters":{
           "type":"array",
-          "description":"Codex tool filters in .codex/config.toml. Null means absent; [] is explicitly empty.",
+          "description":"Per-server tool filters, not approvals. Null means absent; [] is explicitly empty. In a shared .mcp.json, tools is a Copilot CLI filter only.",
           "items":{
             "type":"object",
-            "required":["server","filter","before","after"],
+            "required":["client","file","server","filter","before","after"],
             "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
               "server":{"type":"string"},
               "filter":{"type":"string"},
               "before":{"type":["array","null"],"items":{"type":"string"}},
               "after":{"type":["array","null"],"items":{"type":"string"}}
+            }
+          }
+        },
+        "policies":{
+          "type":"array",
+          "description":"Policy changes, not grants. For disabled_servers, counts describe different sets. saved_mcp_locations counts unmatched locations containing MCP approvals on each side.",
+          "items":{
+            "type":"object","required":["client","file","setting","before","after"],
+            "properties":{
+              "client":{"type":"string"},
+              "file":{"type":"string"},
+              "setting":{"type":"string"},
+              "before":{"type":"string"},
+              "after":{"type":"string"}
             }
           }
         }
@@ -201,7 +220,7 @@
       "properties": {
         "client": {
           "type": "string",
-          "description": "Source format, not an installation. shared-mcp is a .mcp.json (Claude Code or Copilot CLI); cursor is the .cursor/mcp.json format also read by Grok."
+          "description": "Source format, not an installation. shared-mcp is a .mcp.json (Claude Code or Copilot CLI); cursor denotes the .cursor formats also read by Grok."
         },
         "file": {
           "type": "string",
@@ -209,7 +228,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "user, project or a response-local Claude project ordinal (local-N)."
+          "description": "user, project or a response-local ordinal for Claude (local-N) or Copilot (location-N)."
         },
         "servers": {
           "type": "array",
@@ -225,11 +244,16 @@
         },
         "mcp_permissions": {
           "type": "object",
-          "description": "Claude Code MCP selectors grouped by allow, ask and deny, not effective permissions.",
+          "description": "Client-specific MCP selectors grouped by allow, ask and deny, not effective permissions.",
           "additionalProperties": {
             "type": "array",
             "items": { "type": "string" }
           }
+        },
+        "permission_fallback": {
+          "type": "string",
+          "description": "Explicit all-action fallback for OpenCode, not a per-tool MCP approval.",
+          "enum": ["allow", "ask", "deny"]
         },
         "usage": {
           "type": "string",
