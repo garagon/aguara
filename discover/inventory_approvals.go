@@ -13,11 +13,12 @@ import (
 // ApprovalDiff compares two settings snapshots, not runtime access. Tool
 // filters control exposure and are deliberately separate from approvals.
 type ApprovalDiff struct {
-	BaselineFiles []string            `json:"baseline_files"`
-	Changes       []ApprovalChange    `json:"changes"`
-	Filters       []ToolFilterChange  `json:"filters"`
-	Servers       []ServerStateChange `json:"servers"`
-	Policies      []PolicyChange      `json:"policies,omitempty"`
+	BaselineFiles         []string               `json:"baseline_files"`
+	Changes               []ApprovalChange       `json:"changes"`
+	Filters               []ToolFilterChange     `json:"filters"`
+	Servers               []ServerStateChange    `json:"servers"`
+	ServerIdentityChanges []ServerIdentityChange `json:"server_identity_changes,omitempty"`
+	Policies              []PolicyChange         `json:"policies,omitempty"`
 }
 
 // PartialApprovalDiff contains changes only for files that could be
@@ -40,11 +41,22 @@ type PolicyChange struct {
 // ServerStateChange reports a declaration added or removed, or a change
 // to a named server's disabled state, independently of tool approvals.
 type ServerStateChange struct {
-	Client string `json:"client"`
-	File   string `json:"file"`
-	Server string `json:"server"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	Client   string `json:"client"`
+	File     string `json:"file"`
+	Server   string `json:"server"`
+	Location string `json:"location,omitempty"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
+
+// ServerIdentityChange identifies which parts of a named declaration
+// changed. Neither endpoint values nor reusable fingerprints are returned.
+type ServerIdentityChange struct {
+	Client   string   `json:"client"`
+	File     string   `json:"file"`
+	Server   string   `json:"server"`
+	Location string   `json:"location,omitempty"`
+	Changed  []string `json:"changed"`
 }
 
 // ApprovalChange identifies a server default, per-tool mode or MCP
@@ -132,6 +144,9 @@ func compareInventory(ctx context.Context, current, previous, scope string) (*In
 			skipped = append(skipped, files...)
 			continue
 		}
+		if spec.client == "t3-code" {
+			d.compareT3Projects(spec, old.Sources, now.Sources)
+		}
 		compared = append(compared, files...)
 		if a.File != "" {
 			d.BaselineFiles = append(d.BaselineFiles, a.File)
@@ -164,9 +179,9 @@ func (r *InventoryReport) issuesByFile() map[string][]string {
 
 func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 	// The selector budget can run out after producing some changes.
-	// Commit all four kinds of changes together or none of them.
+	// Commit all changes together or none of them.
 	var file ApprovalDiff
-	file.compareServers(spec, a.Servers, b.Servers)
+	file.compareServers(spec, a, b)
 	file.comparePolicy(spec, a, b)
 	switch {
 	case spec.client == "opencode":
@@ -181,6 +196,7 @@ func (d *ApprovalDiff) compareFile(spec sourceSpec, a, b InventorySource) bool {
 	d.Changes = append(d.Changes, file.Changes...)
 	d.Filters = append(d.Filters, file.Filters...)
 	d.Servers = append(d.Servers, file.Servers...)
+	d.ServerIdentityChanges = append(d.ServerIdentityChanges, file.ServerIdentityChanges...)
 	d.Policies = append(d.Policies, file.Policies...)
 	return true
 }
@@ -219,7 +235,11 @@ func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
 	add := func(setting, before, after string) {
 		d.Policies = append(d.Policies, PolicyChange{spec.client, spec.file, setting, orUnspecified(before), orUnspecified(after)})
 	}
-	if spec.client == "opencode" {
+	if spec.client == "opencode" || spec.client == "t3-code" {
+		prefix := "mcp"
+		if spec.client == "t3-code" {
+			prefix = b.Scope + ".mcpServers"
+		}
 		override := func(v bool, present bool) string {
 			if !present {
 				return ""
@@ -230,7 +250,7 @@ func (d *ApprovalDiff) comparePolicy(spec sourceSpec, a, b InventorySource) {
 			from, wasSet := a.ServerOverrides[name]
 			to, isSet := b.ServerOverrides[name]
 			if from != to || wasSet != isSet {
-				add("mcp["+name+"].enabled", override(from, wasSet), override(to, isSet))
+				add(prefix+"["+name+"].enabled", override(from, wasSet), override(to, isSet))
 			}
 		}
 	}
@@ -263,8 +283,12 @@ func serversByName(entries []Declaration) map[string]Declaration {
 	return servers
 }
 
-func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now []Declaration) {
-	before, after := serversByName(old), serversByName(now)
+func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource) {
+	before, after := serversByName(old.Servers), serversByName(now.Servers)
+	location := ""
+	if now.projectKey != [32]byte{} {
+		location = now.Scope
+	}
 	for _, name := range approvalKeys(before, after) {
 		a, b := before[name], after[name]
 		if a.Name == "" {
@@ -274,10 +298,18 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now []Declaration) {
 			b.State = "absent"
 		}
 		if a.Name == "" || b.Name == "" || (a.State == "disabled") != (b.State == "disabled") {
-			d.Servers = append(d.Servers, ServerStateChange{spec.client, spec.file, name, a.State, b.State})
+			d.Servers = append(d.Servers, ServerStateChange{Client: spec.client, File: spec.file,
+				Server: name, Location: location, Before: a.State, After: b.State})
 		}
 		if !a.comparesTools() && !b.comparesTools() {
 			continue
+		}
+		if a.Name != "" && b.Name != "" {
+			changed := identityChanges(a.Transport, b.Transport, old.identities[name], now.identities[name])
+			if len(changed) > 0 {
+				d.ServerIdentityChanges = append(d.ServerIdentityChanges, ServerIdentityChange{
+					Client: spec.client, File: spec.file, Server: name, Location: location, Changed: changed})
+			}
 		}
 		filter := func(key string, from, to []string) {
 			if (from == nil) != (to == nil) || !slices.Equal(from, to) {
@@ -291,7 +323,7 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now []Declaration) {
 		case "kiro", "cline":
 			filter("disabledTools", a.Deny, b.Deny)
 			d.autoApprove(spec, name, a, b)
-		case "devin", "antigravity":
+		case "devin", "antigravity", "factory-droid":
 			filter("enabledTools", a.Allow, b.Allow)
 			filter("disabledTools", a.Deny, b.Deny)
 		case "copilot-cli", "shared-mcp":

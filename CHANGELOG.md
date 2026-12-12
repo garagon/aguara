@@ -16,6 +16,11 @@ them pattern rules.
 
 ### Added
 
+- Check whether a familiar MCP server name still points to the same target.
+  `aguara inventory --compare-to` reports changes to the transport, command,
+  recognized launch target or remote destination separately from approvals.
+  It keeps commands and URLs out of the report. Inventory also reads T3 Code
+  settings and project overrides, Factory Droid, Warp and Amp configurations.
 - Review changes to MCP access before opening a project in your agent.
   `aguara inventory . --compare-to ../before` shows which tools a project
   now asks to run without confirmation, separately from new servers, tool

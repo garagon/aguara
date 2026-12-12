@@ -28,7 +28,7 @@ type InventoryReport struct {
 
 // InventorySource identifies an on-disk configuration, not the clients
 // that might load it. A shared .mcp.json appears once. Local project
-// ordinals in a Claude user file are private to this report.
+// ordinals in user settings are private to this report.
 type InventorySource struct {
 	Client  string        `json:"client"`
 	File    string        `json:"file"`
@@ -39,7 +39,7 @@ type InventorySource struct {
 	MCPPermissions map[string][]string `json:"mcp_permissions,omitempty"`
 	// Claude Code skips allow globs that do not name a literal MCP server.
 	IgnoredAllowGlobs int `json:"ignored_allow_globs,omitempty"`
-	// OpenCode can toggle an inherited server without declaring an endpoint.
+	// OpenCode and T3 Code can toggle an inherited server without an endpoint.
 	ServerOverrides map[string]bool `json:"server_overrides,omitempty"`
 	// OpenCode's all-action rule applies beyond MCP.
 	PermissionFallback string `json:"permission_fallback,omitempty"`
@@ -48,6 +48,8 @@ type InventorySource struct {
 	DisabledServerCount int      `json:"disabled_server_count,omitempty"`
 	disabledSet         [32]byte // local equality check only, never exported
 	savedLocations      []savedLocation
+	identities          map[string]serverIdentity
+	projectKey          [32]byte
 }
 
 // Declaration records only the server label, transport and explicit
@@ -117,6 +119,10 @@ func inventoryPaths(project bool) []sourceSpec {
 			{"opencode", ".opencode/opencode.json"},
 			{"opencode", ".opencode/opencode.jsonc"},
 			{"kiro", ".kiro/settings/mcp.json"},
+			{"factory-droid", ".factory/mcp.json"},
+			{"warp", ".warp/.mcp.json"},
+			{"amp", ".amp/settings.json"},
+			{"amp", ".amp/settings.jsonc"},
 			{"coderabbit", ".coderabbit.yaml"},
 		}
 	}
@@ -135,6 +141,11 @@ func inventoryPaths(project bool) []sourceSpec {
 		{"opencode", ".config/opencode/opencode.jsonc"},
 		{"cline", ".cline/data/settings/cline_mcp_settings.json"},
 		{"kiro", ".kiro/settings/mcp.json"},
+		{"factory-droid", ".factory/mcp.json"},
+		{"warp", ".warp/.mcp.json"},
+		{"amp", ".config/amp/settings.json"},
+		{"amp", ".config/amp/settings.jsonc"},
+		{"t3-code", ".t3/userdata/settings.json"},
 	}
 	devin, editor := ".config/devin/", ".config/Code/User/"
 	switch runtime.GOOS {
@@ -173,6 +184,8 @@ func (r *InventoryReport) clearComparisonKeys() {
 	for i := range r.Sources {
 		r.Sources[i].savedLocations = nil
 		r.Sources[i].disabledSet = [32]byte{}
+		r.Sources[i].identities = nil
+		r.Sources[i].projectKey = [32]byte{}
 	}
 }
 

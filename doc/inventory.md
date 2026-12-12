@@ -1,8 +1,8 @@
 # Agent inventory
 
 *Coming in the next release.* Use this before opening a repository in an agent.
-For example, a repository can point an agent at a new MCP server or request
-automatic approval for a tool on a server you already know.
+A repository can keep the name `docs` and its tool approvals while changing
+the package your agent starts or the service that receives requests.
 
 ```bash
 aguara inventory .                     # this directory's project settings only
@@ -77,6 +77,10 @@ The client label identifies a format, not an installed application.
 | [OpenCode](https://opencode.ai/docs/mcp-servers/) | `.config/opencode/opencode.json` or `.jsonc` | `opencode.json` or `.jsonc` in the root or `.opencode/` | Direct `mcp` entries with `enabled`, or v2 `mcp.servers` with `disabled` and [ordered permissions](https://opencode.ai/docs/permissions/) |
 | [Cline](https://docs.cline.bot/mcp/mcp-overview) | `.cline/data/settings/cline_mcp_settings.json`, VS Code extension storage | | Disabled state and auto-approvals |
 | [Kiro](https://kiro.dev/docs/mcp/configuration/) | `.kiro/settings/mcp.json` | `.kiro/settings/mcp.json` | Disabled state, disabled tools and auto-approvals, not CLI agent profiles |
+| [T3 Code](https://t3.codes/docs/tools) | `.t3/userdata/settings.json` | Overrides inside the user file only | Environment servers, project replacements and enabled flags. No copies attributed to individual agents. |
+| [Factory Droid](https://docs.factory.com/harness/mcp) | `.factory/mcp.json` | Same as user | Local commands, HTTP or SSE endpoints, disabled state and `enabledTools`/`disabledTools` filters. No ancestor search or organization policy. |
+| [Warp](https://docs.warp.dev/agents/capabilities/mcp/) | `.warp/.mcp.json` | Same as user | Warp's own declarations. Optional imports from other agents are not counted again. |
+| [Amp](https://ampcode.com/docs/customize/mcp) | `.config/amp/settings.json` or `settings.jsonc` | `.amp/settings.json` or `settings.jsonc` | Literal `amp.mcpServers` key. No skill bundles or managed remote connections. |
 | [CodeRabbit v2](https://docs.coderabbit.ai/reference/configuration) | | `.coderabbit.yaml` | Repository policy only: `knowledge_base.mcp.usage` and the number of disabled labels. No cloud connections inferred. |
 
 Claude Code stores local projects in a user file. The user report gives those
@@ -129,12 +133,46 @@ declarations. Include local files consistently on both sides.
 - **Tool approvals** show a change to a mode, selector or auto-approval.
   `unspecified` means no matching declaration in that file, not a denial.
 - **Server declarations** show additions, removals and changes to disabled
-  state. Editing a command, URL or token is outside this comparison.
+  state.
+- **Server identity changes** show when a name present on both sides
+  [points to a different target](#same-name-different-target).
 - **Tool filters** track which names a client lists or excludes. For
   example, adding `archive` to Copilot's `tools` does not approve a call.
 - **Policy settings** include a CodeRabbit usage change or a different
   set of excluded servers, even if the count stays the same. The report
   never lists CodeRabbit's private server labels.
+
+### Same name, different target
+
+Suppose `docs` in `.mcp.json` moves to a different host, and `search` in
+`.cursor/mcp.json` starts a different package with `npx`. Even with no
+approval changes, the comparison shows:
+
+```text
+Server identity changes:
+  Shared MCP  .mcp.json  docs: origin
+  Cursor / Grok  .cursor/mcp.json  search: entry point
+```
+
+Review the corresponding lines in the two files. The report names the
+changed parts, never the old or new values or hashes. A change calls for
+review; it does not prove compromise or authenticate the running server.
+
+| JSON field in `changed` | What changed |
+|---|---|
+| `transport` | Local process vs remote URL, or explicitly declared SSE vs HTTP. An unspecified remote transport is not assumed to be SSE. |
+| `command` | The literal executable. Aguara does not resolve `PATH` or follow symlinks. |
+| `entrypoint` | A recognized package or version with `npx` or `uvx`, a Node script, or a Python script or module under the same launcher. |
+| `origin` | Scheme, host or non-default port. Host case and default port spellings are normalized. |
+| `path` | URL path, keeping escaped separators distinct. Credential-shaped segments are masked. |
+
+Only compare a name within one file and scope. Servers explicitly disabled
+on both sides are skipped. A literal `mcp-remote` URL, directly or under
+`npx`, is compared like a remote endpoint. Other arguments, shell fragments,
+headers, environment values, URL user information, queries and fragments
+are outside the comparison. Unknown launcher options and variable references
+can leave the target unresolved. An unchanged report cannot rule out a
+different program or service behind the same declaration.
 
 ### How clients differ
 
@@ -213,6 +251,15 @@ Both directories are required. No fallback to your live home directory.
 stable between reports. Antigravity CLI compares `mcp(server/tool)`,
 `mcp(server/*)` and `mcp(*)` in its explicit allow, ask and deny lists.
 
+For T3 Code, a server in `projectSettingsOverrides` can replace an environment
+server. An `enabled` flag alone is a toggle, not another server. The report
+keeps both levels separate. It matches projects only by identical private
+keys, labels them `project-1`, `project-2` and so on in the current snapshot,
+and reports counts for unmatched projects with MCP settings. A new project
+that happens to occupy an old ordinal is not a server identity change.
+The project IDs, secrets and settings of the underlying providers are not
+included in that source.
+
 For [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
 each snapshot uses `.copilot/permissions-config.json` if present. Only
 when that file is absent does Aguara read `.copilot/permissions-config`.
@@ -230,8 +277,8 @@ comparison.
 
 In JSON, `sources` describes current settings and `approval_diff.baseline_files`
 lists earlier relative filenames. `changes`, `filters`, `servers` and the optional
-`policies` array describe separate kinds of changes. Order and duplicates in
-name lists do not affect the result.
+`server_identity_changes` and `policies` arrays describe separate kinds of
+changes. Order and duplicates in name lists do not affect the result.
 
 Changes alone exit 0. If a file cannot be read or interpreted in either
 snapshot, Aguara skips that file on **both** sides. It still compares other
