@@ -1,6 +1,7 @@
 package types
 
 import (
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -147,9 +148,12 @@ func (p *RedactionPlan) Apply(findings []Finding) {
 				break
 			}
 		}
+		// A .npmrc context window can copy unrelated registry credentials
+		// or comments into another rule's report. Keep the line locations.
+		npmrc := len(f.Context) > 0 && path.Base(slashPath(f.FilePath)) == ".npmrc"
 		for j := range f.Context {
 			cl := &f.Context[j]
-			if p.lines[redactionLine{f.FilePath, cl.Line}] || rangeOverlap(p.keys[f.FilePath], cl.Line, cl.Line) || rangeOverlap(p.matches[f.FilePath], cl.Line, cl.Line) {
+			if npmrc || p.lines[redactionLine{f.FilePath, cl.Line}] || rangeOverlap(p.keys[f.FilePath], cl.Line, cl.Line) || rangeOverlap(p.matches[f.FilePath], cl.Line, cl.Line) {
 				cl.Content = RedactedPlaceholder
 			}
 		}
