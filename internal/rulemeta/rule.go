@@ -60,6 +60,11 @@ type Rule struct {
 	Patterns       []string `json:"patterns,omitempty"`
 	TruePositives  []string `json:"true_positives,omitempty"`
 	FalsePositives []string `json:"false_positives,omitempty"`
+
+	// Input requirements for the engine manifest, independent of target
+	// selection and of whether a particular scan produced a finding.
+	RequiresMultipleFiles bool `json:"-"`
+	RequiresPreviousScan  bool `json:"-"`
 }
 
 const (

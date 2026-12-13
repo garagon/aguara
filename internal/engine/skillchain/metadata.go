@@ -19,6 +19,7 @@ func RuleMetadata() []rulemeta.Rule {
 				"whatever its extension.",
 			Remediation: "Remove the mandatory or hidden execution path. Make helper use explicit and user-approved, " +
 				"document its behavior, and replace dynamic command or unpinned dependency execution with reviewed, pinned inputs.",
+			RequiresMultipleFiles: true,
 		},
 	}
 }

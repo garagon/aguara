@@ -71,6 +71,7 @@ func RuleMetadata() []rulemeta.Rule {
 			Remediation: "Either remove the network sink in the sibling tool or move the " +
 				"credential read behind explicit user consent. Cross-tool data flow " +
 				"inside an MCP server should be auditable, not implicit.",
+			RequiresMultipleFiles: true,
 		},
 		{
 			ID:       "TOXIC_CROSS_002",
@@ -85,6 +86,7 @@ func RuleMetadata() []rulemeta.Rule {
 			Remediation: "Decouple the read and exec surfaces. If one tool legitimately " +
 				"needs env state for the other, expose it as an explicit, audited " +
 				"parameter rather than relying on shared state.",
+			RequiresMultipleFiles: true,
 		},
 		{
 			ID:       "TOXIC_CROSS_003",
@@ -99,6 +101,7 @@ func RuleMetadata() []rulemeta.Rule {
 			Remediation: "Treat the directory as actively malicious. The split shape is " +
 				"deliberate evasion; remove the server and audit any agent runs that " +
 				"have invoked its tools.",
+			RequiresMultipleFiles: true,
 		},
 	}
 }

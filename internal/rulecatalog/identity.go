@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	"github.com/garagon/aguara/internal/rulemeta"
 	"github.com/garagon/aguara/internal/rules"
 	"github.com/garagon/aguara/internal/types"
 )
@@ -49,6 +50,13 @@ const digestVersion = "aguara-catalog-digest/v1"
 // removed and severity overrides applied. The digest is stable across runs
 // and platforms for the same rule set.
 func (r *Resolution) Identity() types.CatalogInfo {
+	_, info := r.CatalogWithIdentity()
+	return info
+}
+
+// CatalogWithIdentity returns the exact sorted entries used to compute the
+// digest, so callers can inspect their metadata without rebuilding the catalog.
+func (r *Resolution) CatalogWithIdentity() ([]rulemeta.Rule, types.CatalogInfo) {
 	catalog := r.Catalog("")
 	compiled := make(map[string]*rules.CompiledRule, len(r.Compiled))
 	for _, c := range r.Compiled {
@@ -94,7 +102,7 @@ func (r *Resolution) Identity() types.CatalogInfo {
 	data, _ := json.Marshal(doc)
 	h.Write(data)
 	info.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
-	return info
+	return catalog, info
 }
 
 func projectPattern(p rules.CompiledPattern) digestPattern {

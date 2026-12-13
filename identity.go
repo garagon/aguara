@@ -25,9 +25,13 @@ const modulePath = "github.com/garagon/aguara"
 // is Aguara itself. Version is "dev" when the build information does not
 // record one, as in `go run` or test binaries.
 func ToolIdentity() ToolInfo {
+	bi, _ := debug.ReadBuildInfo()
+	return toolIdentity(bi)
+}
+
+func toolIdentity(bi *debug.BuildInfo) ToolInfo {
 	info := ToolInfo{Name: "aguara", Version: "dev"}
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
+	if bi == nil {
 		return info
 	}
 	if bi.Main.Path == modulePath {
@@ -45,9 +49,11 @@ func ToolIdentity() ToolInfo {
 		if dep.Path != modulePath {
 			continue
 		}
-		if dep.Replace != nil && dep.Replace.Version != "" {
-			info.Version = dep.Replace.Version
-		} else if dep.Version != "" {
+		// A local replacement does not run the release named in go.mod.
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if dep.Version != "" && dep.Version != "(devel)" {
 			info.Version = dep.Version
 		}
 		break

@@ -101,6 +101,33 @@ func main() {
 
 `Scan` accepts a file or directory; `ScanContent` accepts content directly without loading a file. `ListRules` and `ExplainRule` expose the catalog. Pin the Go module version in your application. Consumers can call the engine during a live workflow, but interception, authorization, session policy, and enforcement remain the consumer's responsibility. [AGENTS.md](../AGENTS.md#go-api) documents the options, the reusable `Scanner`, configuration errors and incomplete-scan errors.
 
+### Engine manifest
+
+*Coming in the next release.* A browser can scan a skill and its helper
+separately and miss a risk that a directory scan would find. To explain that
+difference, read the [engine manifest](../schema/engine-manifest.schema.json)
+when you load a scanner or change its configuration.
+
+In Go, `scanner.Manifest()` uses the scanner's resolved rules. Without a
+scanner, call `manifest, err := aguara.Manifest(opts...)`. In a browser,
+`JSON.parse(aguaraEngineManifest())` reads the built-in catalog. No scan is
+needed. The manifest has its own schema version; ignore unknown fields in 1.x.
+
+- Compare `tool` and `catalog` to check the engine build and effective rule
+  set. The catalog digest is not a binary signature. It does not cover analyzer
+  code, input requirements or the caller's policy.
+- `requirements.multiple_files` lists rule IDs that need related files in one
+  scan. Repeated `ScanContent` calls do not combine files.
+- `requirements.previous_scan` lists IDs that need history for the same target.
+  `state_configured` says a state directory was supplied, not that history
+  exists. Browser scans have no saved state.
+- `config_problem_count` counts problems skipped with `WithLenientConfig`.
+  The manifest omits paths and error text.
+
+`catalog.detections` counts available rules. A scan's `rules_loaded` counts
+loaded pattern rules. Neither counts the checks that ran on a given file:
+the filename and content still determine which rules apply.
+
 ## Aguara MCP
 
 [Aguara MCP](https://github.com/garagon/mcp-aguara) is a separate integration that exposes scanning tools to agents. Aguara itself does not require an MCP server, hosted account, or model provider.

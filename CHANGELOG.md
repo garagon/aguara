@@ -16,6 +16,10 @@ them pattern rules.
 
 ### Added
 
+- Compare the rule catalog in a Go service with the one in a browser.
+  `Scanner.Manifest()` and `aguaraEngineManifest()` identify the loaded
+  engine and list checks that need related files or a previous scan.
+  The [manifest](doc/output.md#engine-manifest) is separate from scan results.
 - Review changes to MCP prompts and remote skills even when your agent's
   settings stay the same. `aguara inventory --capture` shows which prompts
   the server listed and which it returned. It checks supplied skill files
@@ -115,6 +119,10 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- In WASM, `aguaraVersion()` now returns the engine version or `dev` instead
+  of `"wasm"`. [Builds without VCS metadata](cmd/wasm/README.md#report-the-loaded-engine)
+  can supply a version and commit together. In Go, a local `replace` now
+  reports `dev` instead of the version it replaced.
 - If `PROMPT_INJECTION_008` previously quoted a privacy reminder instead of
   the secrecy instruction that followed it, the corrected evidence changes
   the finding's fingerprint. A baseline may flag that instruction for review
