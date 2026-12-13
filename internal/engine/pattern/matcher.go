@@ -115,9 +115,12 @@ func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanne
 // matches in rule order. With prefilter set, skip patterns whose
 // prerequisites are absent and reuse any verified match offsets;
 // without it every pattern runs, which tests use as the reference. A
-// non-nil keep restricts the matches to hits it accepts: a match_mode: any
-// hit must be accepted, and a match_mode: all match needs one accepted hit.
-func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRule, keys []string, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, keep func(matchHit) bool, prefilter bool) ([]ruleMatch, error) {
+// non-nil blob restricts the matches to those with decoded evidence.
+func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRule, keys []string, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, blob *decodedSpan, prefilter bool) ([]ruleMatch, error) {
+	var keep func(matchHit) bool
+	if blob != nil {
+		keep = blob.touches
+	}
 	var candidatePatterns map[string]uint64
 	var acHitRules map[string]bool
 	if prefilter {
@@ -166,7 +169,7 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 
 		switch rule.MatchMode {
 		case rules.MatchAny:
-			matches = append(matches, m.matchAnySelected(ctx, rule, patternMask, content, lowerContent, lines, target, keep)...)
+			matches = append(matches, m.matchAnySelected(ctx, rule, patternMask, content, lowerContent, lines, target, blob)...)
 		case rules.MatchAll:
 			if rm, ok := m.matchAll(ctx, rule, content, lowerContent, lines, keep); ok {
 				matches = append(matches, rm)
@@ -348,8 +351,9 @@ func fileMatchesAnyGlob(globs []string, relPath, base string) bool {
 
 // matchAnySelected matches a match_mode: any rule. When ctx is done it
 // stops before the next pattern; matchText then returns the context's error.
-func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule, patternMask uint64, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, keep func(matchHit) bool) []ruleMatch {
+func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule, patternMask uint64, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, blob *decodedSpan) []ruleMatch {
 	var matches []ruleMatch
+	var reads [][]matchHit
 	// Deduplicate findings by line to avoid reporting the same line from
 	// multiple patterns. Track which lines already have a finding.
 	seenLines := make(map[int]bool)
@@ -367,7 +371,15 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 		if usesPrivilegeWordView(rule, pat) {
 			patternContent = privilegeWordContent(target, content)
 		}
-		hits := matchPattern(pat, patternContent, lowerContent, lines)
+		var hits []matchHit
+		if rule.ID == "SC-EX-001" && pat.Regex != nil && pat.Regex.SubexpIndex("credential_path") >= 0 {
+			if reads == nil {
+				reads = credentialReads(ctx, content, rule.Patterns, patternMask, blob)
+			}
+			hits = reads[patternIndex]
+		} else {
+			hits = matchPattern(pat, patternContent, lowerContent, lines)
+		}
 		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
 			hits = secrecyHits(pat.Regex, content, hits)
 		}
@@ -375,7 +387,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			hitPatterns++
 		}
 		for _, hit := range hits {
-			if keep != nil && !keep(hit) {
+			if blob != nil && !blob.touches(hit) {
 				continue
 			}
 			if seenLines[hit.line] {

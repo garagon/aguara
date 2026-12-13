@@ -108,6 +108,9 @@ them pattern rules.
 
 ### Fixed
 
+- `SC-EX-001` now points to the Python call that opens or reads a credential
+  file. Building a path, checking whether it exists or writing to it no
+  longer counts as a read. Reads inside a log or print call still count.
 - A custom expression that spells a literal with a hexadecimal escape or
   matches a Unicode case variant such as long s is no longer skipped
   because the literal prefilter read it differently from Go's regexp engine.
@@ -129,6 +132,9 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- `SC-EX-001` now identifies the read operation and credential path marker
+  instead of quoting the surrounding Python code. A baseline made with
+  the previous evidence may report the same read as new once.
 - A baseline recorded with an inline `.npmrc` comment may flag that setting
   once more. Further edits to the comment alone do not change the policy
   finding's fingerprint.
