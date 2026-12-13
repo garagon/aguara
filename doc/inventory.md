@@ -23,6 +23,7 @@ outside the repository, [compare user snapshots](#compare-user-snapshots).
 For Docker MCP Toolkit, [inspect a profile export](#docker-mcp-toolkit).
 Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
 without starting a server. A capture report never reads the project or home directory.
+For a recorded session, [review which tools the client requested](#review-recorded-requests).
 
 ## Reading the report
 
@@ -497,3 +498,125 @@ exchange have different meanings.
   Limits per file: 2 MiB, 512 messages, depth 64, 100,000 JSON values.
   Only one serial listing is supported, not multiplexed traffic. This is
   not a full protocol or JSON Schema validator.
+
+## Review recorded requests
+
+The server lists `publish`. Did the client ask it to publish anything?
+Try the [sample call export](examples/mcp-calls.json) with the
+[listing](examples/mcp-after.json) from the same five-minute window:
+
+```bash
+aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-after.json
+```
+
+```text
+Requests: 3  Distinct tools: 2
+  archive (1)  RPC errors: 1
+  search (2)  returned: 2
+
+Tool list at 2026-12-02T09:00:00Z
+  Listed and requested: search
+  Listed without a request: publish
+  Requested but not listed: archive
+```
+
+Here the client requested `search` twice. It also tried `archive`, a name
+missing from the supplied list. That request returned an RPC error. Check
+the client's tool selection before assuming the server accepted a call or
+that anyone bypassed an approval. There was no `publish` request **in this
+window**. The report says nothing about other sessions.
+
+Omit `--capture` to count requests without a listing. Use `--format json`
+for `observed.tools` and, when comparable, `observed.catalog`. This mode reads
+only the named files. It does not instrument your agent, start a server,
+collect logs, evaluate permissions or read a project configuration.
+
+### Exporting from a client
+
+Use a trusted client or a test harness to produce the
+[version 1 input format](../schema/mcp-calls.schema.json). This is an Aguara
+format, not a file MCP clients write by default. Export only the metadata
+below, at the source. Never supply transcripts, raw RPC logs, prompts,
+arguments, returned content, URLs, headers, tokens or session handles.
+Extra fields are rejected. Use non-sensitive labels: tool names, context
+labels and window boundaries **are** in the report. Connection numbers,
+request IDs and individual event times are not.
+
+1. Use one client, endpoint and authorization context per file. Set
+   `version: 1`, `client`, `server`, `scope` and `access_profile` as in the
+   [capture format](#capture-format). Set `transport` to `stdio` or
+   `streamable-http`. For MCP 2026-07-28 include
+   `"protocol_version": "2026-07-28"`. Omit it for a legacy listing.
+2. Supply `started_at` and `ended_at` and an ordered `events` array. Use
+   RFC 3339 times with a zone and up to nine fractional digits. Times must
+   not decrease and must fall inside the window, including its boundaries.
+   Set `complete` to `true` only when all relevant calls, replies and tool
+   list changes were recorded. Use `false` for gaps or uncertainty.
+3. Record a `tools/call` event with `at` and `tool` when the client sends
+   the request. A local proposal or a rejected approval that never reached
+   the wire is not a request. Record a `response` with `at` and `outcome`
+   when the server replies. Use the same `connection` and `id` on both.
+4. Assign each connection a positive local integer. Use a non-secret
+   request ID unique within that connection for this export. Remap reused
+   wire IDs at the source when pairing is known. Integer `1` and string
+   `"1"` are distinct. Use plain decimal integers within the JavaScript
+   safe range or a string ID following the label rules. For a retry use
+   a new ID. Each attempt counts separately.
+5. Include `{"type":"notifications/tools/list_changed","at":"..."}` for
+   a list change. This does not count as a call.
+
+For example, in a client you control, collect metadata as each request
+is sent. Keep the returned callback with that request, even when replies
+arrive out of order. Pass it only the classification from the table below,
+never the reply itself:
+
+```js
+const events = [];
+let sequence = 0;
+function onCallSent(connection, tool) {
+  const id = ++sequence;
+  events.push({type: "tools/call", at: new Date().toISOString(), connection, id, tool});
+  return outcome => {
+    events.push({type: "response", at: new Date().toISOString(), connection, id, outcome});
+  };
+}
+function onListChanged() {
+  events.push({type: "notifications/tools/list_changed", at: new Date().toISOString()});
+}
+```
+
+Start with a fresh collector for each window. Put `events` in the envelope
+shown in the [example](examples/mcp-calls.json) and set the context and
+timestamps to those of your own session.
+
+| Server reply | Exported `outcome` |
+|---|---|
+| JSON-RPC error | `rpc_error` |
+| [More input required](https://modelcontextprotocol.io/specification/2026-07-28/basic#resulttype) | `input_required` |
+| [Task created](https://modelcontextprotocol.io/extensions/tasks/overview), not its eventual result | `task_created` |
+| Completed [tool result](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) with `isError: true` | `tool_error` |
+| Completed tool result with no reported tool error | `returned` |
+
+Do not guess an outcome for an unknown response. Leave the request
+unanswered and mark the window incomplete. A tool that returns a security
+finding can still have returned normally. A normal response does not prove
+that an external change took place.
+
+### When a comparison is withheld
+
+Aguara compares names only if the context labels, transport and protocol
+match, the listing was captured inside the window no later than the first
+request, and neither input is partial. A list-change notification also
+withholds the comparison. The client supplies the context and timestamps;
+Aguara cannot verify the source or recover missing events.
+
+An unanswered request counts as an attempt. A response without a request
+is excluded. On conflicting or reused IDs, all events for that connection
+and ID are excluded, including an earlier apparent match. Other requests
+remain visible. Check `observed.excluded_events` and `observed.issues`.
+`observed.catalog_withheld: true` distinguishes a skipped comparison from
+a report that had no listing to compare.
+Gaps or a withheld comparison produce a partial report and exit 2, not
+an empty comparison. A malformed export fails before writing a report.
+Each input must be a regular file up to 2 MiB. The call export accepts
+at most 4,096 events and the same JSON depth and value limits as a capture.

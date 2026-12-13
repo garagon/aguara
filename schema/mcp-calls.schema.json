@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/mcp-calls.schema.json",
+  "title": "Aguara minimized MCP call export, version 1",
+  "description": "Input for aguara inventory --calls. One client, endpoint and authorization context per file. Supply only non-secret labels and local correlation IDs. Raw MCP messages are not supported.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version","client","scope","server","access_profile","transport","started_at","ended_at","complete","events"],
+  "properties": {
+    "version": {"enum":[1]},
+    "client": {"$ref":"#/definitions/label"},
+    "scope": {"$ref":"#/definitions/label"},
+    "server": {"$ref":"#/definitions/label"},
+    "access_profile": {"$ref":"#/definitions/label"},
+    "transport": {"enum":["stdio","streamable-http"]},
+    "protocol_version": {"enum":["2026-07-28"]},
+    "started_at": {"$ref":"#/definitions/instant"},
+    "ended_at": {"$ref":"#/definitions/instant"},
+    "complete": {"type":"boolean","description":"Exporter reports no gaps in this window, including tool-list changes."},
+    "events": {
+      "type":"array","maxItems":4096,
+      "items":{"oneOf":[{"$ref":"#/definitions/request"},{"$ref":"#/definitions/response"},{"$ref":"#/definitions/changed"}]}
+    }
+  },
+  "definitions": {
+    "label":{"type":"string","pattern":"^[a-zA-Z0-9_.-]{1,128}$"},
+    "instant":{"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"},
+    "connection":{"type":"integer","minimum":1,"maximum":9007199254740991,"description":"Export-local ordinal. Never a session handle."},
+    "id":{"oneOf":[{"$ref":"#/definitions/label"},{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}]},
+    "request":{
+      "type":"object","additionalProperties":false,
+      "required":["type","at","connection","id","tool"],
+      "properties":{
+        "type":{"enum":["tools/call"]},
+        "at":{"$ref":"#/definitions/instant"},
+        "connection":{"$ref":"#/definitions/connection"},
+        "id":{"$ref":"#/definitions/id"},
+        "tool":{"$ref":"#/definitions/label"}
+      }
+    },
+    "response":{
+      "type":"object","additionalProperties":false,
+      "required":["type","at","connection","id","outcome"],
+      "properties":{
+        "type":{"enum":["response"]},
+        "at":{"$ref":"#/definitions/instant"},
+        "connection":{"$ref":"#/definitions/connection"},
+        "id":{"$ref":"#/definitions/id"},
+        "outcome":{"enum":["returned","tool_error","rpc_error","input_required","task_created"]}
+      }
+    },
+    "changed":{
+      "type":"object","additionalProperties":false,
+      "required":["type","at"],
+      "properties":{
+        "type":{"enum":["notifications/tools/list_changed"]},
+        "at":{"$ref":"#/definitions/instant"}
+      }
+    }
+  }
+}

@@ -87,7 +87,8 @@ aguara discover
 aguara scan --auto
 ```
 
-*Coming in the next release.* **Will your agent still ask before publishing?**
+**Review MCP access and activity** *(coming in the next release).* Will your
+agent still ask before publishing?
 Compare two checkouts with `aguara inventory . --compare-to ../before`. See
 when a project switches `publish` from `prompt` to `approve` in Codex, adds
 it to a Cursor allowlist or changes a Claude Code rule from `ask` to `allow`.
@@ -100,6 +101,11 @@ reference an existing server, a Copilot profile can select more tools and
 a Codex plugin setting can change whether a tool needs confirmation.
 Aguara shows these edits separately, without starting the agent.
 [Supported settings, Docker MCP profiles and examples](doc/inventory.md).
+
+To check whether the agent actually requested `publish`, run
+`aguara inventory --calls calls.json` on a [minimized call export](doc/inventory.md#review-recorded-requests).
+It shows request counts and errors per tool. Add `--capture tools.json` to
+compare those names with the server's list for the same window.
 
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 
