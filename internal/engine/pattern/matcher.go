@@ -369,6 +369,9 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			patternContent = privilegeWordContent(target, content)
 		}
 		hits := matchPattern(pat, patternContent, lowerContent, lines)
+		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
+			hits = secrecyHits(pat.Regex, content, hits)
+		}
 		if len(hits) > 0 {
 			hitPatterns++
 		}
