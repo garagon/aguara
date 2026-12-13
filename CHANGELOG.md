@@ -16,6 +16,12 @@ them pattern rules.
 
 ### Added
 
+- Review changes to MCP prompts and remote skills even when your agent's
+  settings stay the same. `aguara inventory --capture` shows which prompts
+  the server listed and which it returned. It checks supplied skill files
+  against the server's manifest and reports how many matched. Use
+  `--compare-to` to see changes between listings without printing the
+  instructions, arguments or file contents.
 - Check which MCP tools a client requested during a recorded session.
   `aguara inventory --calls calls.json` reads a local export of request
   metadata, without arguments or response bodies. It separates tool errors,

@@ -1,6 +1,6 @@
 <h1 align="center">Aguara</h1>
-<p align="center"><strong>Check a repository before you, or your agent, trust it.</strong></p>
-<p align="center">A local security scanner for agent skills and instructions, MCP and agent settings, CI workflows, and dependencies.</p>
+<p align="center"><strong>Check a project before you install dependencies or give an AI agent access.</strong></p>
+<p align="center">A local security scanner for agent skills and instructions, MCP settings, CI workflows and software dependencies.</p>
 
 <p align="center">
   <a href="https://github.com/garagon/aguara/actions/workflows/ci.yml"><img src="https://github.com/garagon/aguara/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -10,11 +10,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/garagon/aguara" alt="License"></a>
 </p>
 
-Cloning a project brings more than its source code. Its dependencies can run install scripts, its agent settings can pre-approve shell commands or start MCP servers, and its instruction files can tell a coding agent to read your credentials or run a script nobody reviewed.
+A pull request can change what your coding agent is allowed to run. A dependency can run an install script before you start the application. Aguara checks the files behind those decisions and points you to the package or line to review.
 
-Aguara reads those files without running anything and tells you what needs a decision: a dependency pinned to a known malicious release, an instruction to read your SSH keys or cloud credentials, a hook that downloads and runs a script. Each finding names the package, or the file and line. Run it before you install dependencies, before an agent works in a repository or loads a skill, and on every pull request. No account, configuration or AI agent is needed.
-
-**Runs locally and offline, and the same input gives the same findings. No LLM, no telemetry, nothing uploaded, and none of the inspected code is executed.**
+**Scans run offline without executing the code you inspect.** No account, LLM or telemetry.
 
 ## Quick Start
 
@@ -87,25 +85,18 @@ aguara discover
 aguara scan --auto
 ```
 
-**Review MCP access and activity** *(coming in the next release).* Will your
-agent still ask before publishing?
-Compare two checkouts with `aguara inventory . --compare-to ../before`. See
-when a project switches `publish` from `prompt` to `approve` in Codex, adds
-it to a Cursor allowlist or changes a Claude Code rule from `ask` to `allow`.
-Even if the approvals stay the same, `docs` may now run a different package
-or connect to a different host. The report flags the change without printing
-the command or URL.
+**Review MCP access and activity** *(next release).* A server can change the
+instructions it sends even when your project settings stay the same.
 
-Check the profiles that use those servers, too. A Claude Code subagent can
-reference an existing server, a Copilot profile can select more tools and
-a Codex plugin setting can change whether a tool needs confirmation.
-Aguara shows these edits separately, without starting the agent.
-[Supported settings, Docker MCP profiles and examples](doc/inventory.md).
+| Question | Command |
+|---|---|
+| Did the project change the approval rule for `publish` or point to a different server? | `aguara inventory . --compare-to ../before` |
+| Did the server change a tool, prompt or remote skill in its listing? | `aguara inventory --capture after.json --compare-to before.json` |
+| Did the client actually request `publish`? | `aguara inventory --calls calls.json` |
 
-To check whether the agent actually requested `publish`, run
-`aguara inventory --calls calls.json` on a [minimized call export](doc/inventory.md#review-recorded-requests).
-It shows request counts and errors per tool. Add `--capture tools.json` to
-compare those names with the server's list for the same window.
+Use [local exports](doc/inventory.md) for listings and requests. Aguara can
+check a captured `SKILL.md` against the server's manifest without contacting
+the server. A matching file does not tell you whether the agent used it.
 
 **Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
 
@@ -124,10 +115,9 @@ compare those names with the server's list for the same window.
 
 ## Installation
 
-```bash
-# Install script: verifies the archive checksum, installs to ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh | VERSION=v0.30.0 sh
+For the install script, see [Quick Start](#quick-start). Other options:
 
+```bash
 # Homebrew
 brew install garagon/tap/aguara
 
@@ -149,6 +139,7 @@ Release binaries for Linux, macOS and Windows are on the [Releases page](https:/
 | [Scanning content](doc/scanning.md) | What is scanned, piped content, project policy |
 | [CI and automation](doc/ci.md) | Gates, exit codes, baselines, the Action, hooks |
 | [MCP discovery](doc/mcp.md) | `discover`, `scan --auto` and redaction |
+| [Agent inventory](doc/inventory.md) | Server identity, approvals, tool and instruction captures, recorded requests |
 | [Reports and integrations](doc/output.md) | JSON, SARIF, Markdown, the Go library |
 | [Configuration](doc/configuration.md) | `.aguara.yml`, ignore patterns, custom rules, overrides |
 | [Installing and verifying](doc/install.md) | Install options, development builds, signatures |

@@ -132,25 +132,36 @@ func (r *InventoryReport) readProfiles(ctx context.Context, root *os.Root, dir s
 
 // Ignore prose, fenced examples and later horizontal rules. YAML is
 // parsed only between a leading delimiter and its matching closing line.
-func (s *InventorySource) readProfile(ctx context.Context, data []byte) {
+func frontmatterHeader(data []byte, limit int) ([]byte, bool) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	first, body, ok := bytes.Cut(data, []byte("\n"))
 	if !ok || strings.TrimRight(string(first), "\r\t ") != "---" {
-		return
+		return nil, false
 	}
-	var fields object
 	offset := 0
 	for line := range bytes.Lines(body) {
-		if strings.TrimRight(string(line), "\r\n\t ") == "---" {
-			fields = s.yamlSettings(ctx, body[:offset])
+		if len(first)+1+offset+len(line) > limit {
 			break
+		}
+		if strings.TrimRight(string(line), "\r\n\t ") == "---" {
+			return body[:offset], true
 		}
 		offset += len(line)
 	}
+	return nil, true
+}
+
+func (s *InventorySource) readProfile(ctx context.Context, data []byte) {
+	header, started := frontmatterHeader(data, len(data))
+	if !started {
+		return
+	}
+	if header == nil {
+		s.issue("invalid_frontmatter")
+		return
+	}
+	fields := s.yamlSettings(ctx, header)
 	if fields == nil {
-		if len(s.Issues) == 0 {
-			s.issue("invalid_frontmatter")
-		}
 		return
 	}
 	claude := s.Client == "claude-subagent"

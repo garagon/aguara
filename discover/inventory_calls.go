@@ -279,6 +279,9 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 }
 
 func (w *callWindowReader) compare(c *capture) {
+	if c.instructions != nil {
+		w.issue("catalog_kind_mismatch")
+	}
 	if len(c.Issues) > 0 {
 		w.issue("partial_catalog")
 	}

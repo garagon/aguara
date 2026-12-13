@@ -20,6 +20,8 @@ The installed binary's catalog is authoritative for that binary.
 | Scan piped content (a tool description, a file about to be written) | `aguara scan - --stdin-filename SKILL.md` |
 | Check dependencies against malicious-package intelligence | `aguara check .` |
 | Combine content and dependency checks | `aguara audit .` |
+| Compare [MCP settings](doc/inventory.md) between checkouts | `aguara inventory . --compare-to ../before` |
+| Review a local MCP tool, prompt or skill capture | `aguara inventory --capture capture.json` |
 | Produce machine-readable audit results | `aguara audit . --format json` |
 | Gate a change in CI | `aguara audit . --ci` |
 | Gate on the audit decision | `aguara audit . --fail-on-decision review` |

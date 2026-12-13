@@ -1,0 +1,45 @@
+{
+  "client": "demo-client",
+  "server": "docs-prod",
+  "scope": "docs-team",
+  "access_profile": "reviewer",
+  "transport": "streamable-http",
+  "captured_at": "2026-12-02T09:00:00Z",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "prompts/list",
+      "params": {
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "demo",
+            "version": "1"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {}
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "resultType": "complete",
+        "ttlMs": 60000,
+        "cacheScope": "private",
+        "prompts": [
+          {
+            "name": "review",
+            "arguments": [
+              {
+                "name": "topic",
+                "required": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

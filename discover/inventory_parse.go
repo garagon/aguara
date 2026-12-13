@@ -189,8 +189,8 @@ func (s *InventorySource) section(root object, key string) object {
 	return out
 }
 
-// Server and tool identifiers are the only user-controlled strings in
-// the report. Do not echo paths, command lines, endpoint URLs or parser errors.
+// Only short, non-secret labels belong in the report. Do not echo paths,
+// command lines, endpoint URLs, instruction content or parser errors.
 var inventoryLabel = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
 func safeLabel(name string) bool {

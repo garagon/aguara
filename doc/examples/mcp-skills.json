@@ -1,0 +1,95 @@
+{
+  "client": "demo-client",
+  "server": "docs-prod",
+  "scope": "docs-team",
+  "access_profile": "reviewer",
+  "transport": "streamable-http",
+  "captured_at": "2026-12-02T09:00:00Z",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "skills/list",
+      "params": {
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "demo",
+            "version": "1"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {}
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "resultType": "complete",
+        "ttlMs": 60000,
+        "cacheScope": "private",
+        "skills": [
+          {
+            "uri": "skill://review/SKILL.md",
+            "frontmatter": {
+              "name": "review",
+              "description": "Review the release notes."
+            },
+            "resources": [
+              {
+                "uri": "skill://review/SKILL.md",
+                "size": 80,
+                "digest": "sha256:71ef9811e19b4b89114f9d25a96a3053de2ec56cdca23a72faa8f6dcb85cb566"
+              },
+              {
+                "uri": "skill://review/notes.md",
+                "size": 26,
+                "digest": "sha256:4412b28bd9bc8046b72ae50e2fa33d0c67700a3388d93acce86900c19ae718d4"
+              }
+            ]
+          },
+          {
+            "uri": "skill://summary/SKILL.md",
+            "frontmatter": {
+              "name": "summary",
+              "description": "Summarize today's release."
+            },
+            "resources": "dynamic"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "resources/read",
+      "params": {
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "demo",
+            "version": "1"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {}
+        },
+        "uri": "skill://review/SKILL.md"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "resultType": "complete",
+        "ttlMs": 60000,
+        "cacheScope": "private",
+        "contents": [
+          {
+            "uri": "skill://review/SKILL.md",
+            "mimeType": "text/markdown",
+            "text": "---\nname: review\ndescription: Review the release notes.\n---\nRead the checklist.\n"
+          }
+        ]
+      }
+    }
+  ]
+}
