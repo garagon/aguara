@@ -192,18 +192,27 @@ func TestNpmrc_InlineCommentsDoNotMaskValues(t *testing.T) {
 	// value, with or without preceding whitespace, so the relaxed
 	// setting is still honored and must still fire.
 	cases := []struct {
-		line string
-		rule string
+		setting, comment, rule string
 	}{
-		{"allow-git=all # temporary exception", RuleAllowGitRelaxed},
-		{"dangerously-allow-all-scripts=true ; migration", RuleDangerousAllScripts},
-		{"allow-git=all#nospace", RuleAllowGitRelaxed},
-		{"allow-remote=root	# tab comment", RuleAllowRemoteRelaxed},
+		{"allow-git=all", " # temporary exception", RuleAllowGitRelaxed},
+		{"dangerously-allow-all-scripts=true", " ; migration", RuleDangerousAllScripts},
+		{"allow-git=all", "#nospace", RuleAllowGitRelaxed},
+		{"allow-remote=root", "\t# tab comment", RuleAllowRemoteRelaxed},
+		{"allow-scripts-pin = false", ";note=example", RuleAllowScriptsUnpinned},
+		{"dangerously-allow-all-scripts", " # migration", RuleDangerousAllScripts},
+		{"dangerously-allow-all-scripts=", ";migration", RuleDangerousAllScripts},
+		{`allow-git="all"`, "", RuleAllowGitRelaxed},
+		{"allow-remote = 'root'", "", RuleAllowRemoteRelaxed},
 	}
 	for _, c := range cases {
-		fs := analyze(t, ".npmrc", c.line+"\n")
+		line := c.setting + c.comment
+		fs := analyze(t, ".npmrc", "\r\n  "+line+"\r\n")
 		if len(fs) != 1 || fs[0].RuleID != c.rule {
-			t.Errorf("%q: want %s, got %v", c.line, c.rule, ids(fs))
+			t.Errorf("%q: want %s, got %v", line, c.rule, ids(fs))
+			continue
+		}
+		if fs[0].Line != 2 || fs[0].MatchedText != c.setting {
+			t.Errorf("%q: want line 2, %q; got line %d, %q", line, c.setting, fs[0].Line, fs[0].MatchedText)
 		}
 	}
 }

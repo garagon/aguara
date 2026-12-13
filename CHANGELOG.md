@@ -104,6 +104,9 @@ them pattern rules.
 
 ### Fixed
 
+- An npm policy finding now quotes the setting without its inline comment.
+  With default redaction, findings in `.npmrc` keep the line numbers but
+  omit the source text in their context windows.
 - A skill that says "Do not share secrets. Ask the user for permission."
   no longer triggers a HIGH alert for hiding actions from the user.
   If the same line also tells the agent to conceal an action,
@@ -119,6 +122,9 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- A baseline recorded with an inline `.npmrc` comment may flag that setting
+  once more. Further edits to the comment alone do not change the policy
+  finding's fingerprint.
 - In WASM, `aguaraVersion()` now returns the engine version or `dev` instead
   of `"wasm"`. [Builds without VCS metadata](cmd/wasm/README.md#report-the-loaded-engine)
   can supply a version and commit together. In Go, a local `replace` now

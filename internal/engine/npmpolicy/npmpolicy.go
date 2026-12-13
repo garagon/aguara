@@ -195,10 +195,10 @@ func isPinnedEntry(key string) bool {
 // enum keys an empty value is not a relaxation and stays silent.
 func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 	type kv struct {
-		val  string
-		bare bool
-		line int
-		raw  string
+		val      string
+		bare     bool
+		line     int
+		evidence string
 	}
 	last := make(map[string]kv, 4)
 	inSection := false
@@ -217,7 +217,12 @@ func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 		key, val, bare := splitNpmrcLine(line)
 		switch key {
 		case "dangerously-allow-all-scripts", "allow-scripts-pin", "allow-git", "allow-remote":
-			last[key] = kv{val: val, bare: bare, line: i + 1, raw: line}
+			// Parse first: removing a comment before reading a quoted value
+			// can change its meaning. Only the setting belongs in evidence.
+			if end := strings.IndexAny(line, "#;"); end >= 0 {
+				line = strings.TrimSpace(line[:end])
+			}
+			last[key] = kv{val: val, bare: bare, line: i + 1, evidence: line}
 		}
 	}
 
@@ -234,7 +239,7 @@ func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 				findings = append(findings, a.finding(
 					RuleDangerousAllScripts, target, e.line,
 					"dangerously-allow-all-scripts=true bypasses the allowScripts policy entirely: every dependency install script runs regardless of approval or denial. npm documents it as a migration escape hatch whose use is strongly discouraged.",
-					e.raw,
+					e.evidence,
 				))
 			}
 		case "allow-scripts-pin":
@@ -242,7 +247,7 @@ func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 				findings = append(findings, a.finding(
 					RuleAllowScriptsUnpinned, target, e.line,
 					"allow-scripts-pin=false makes `npm approve-scripts` write name-only allowScripts entries, approving install scripts for every future version instead of the version that was reviewed.",
-					e.raw,
+					e.evidence,
 				))
 			}
 		case "allow-git":
@@ -250,7 +255,7 @@ func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 				findings = append(findings, a.finding(
 					RuleAllowGitRelaxed, target, e.line,
 					fmt.Sprintf("allow-git=%s pins git-dependency resolution open; npm v12 defaults it to \"none\" because a git dependency's own .npmrc can override the git executable, a code-execution path that survives --ignore-scripts. %s", e.val, relaxScope(e.val)),
-					e.raw,
+					e.evidence,
 				))
 			}
 		case "allow-remote":
@@ -258,7 +263,7 @@ func (a *Analyzer) analyzeNpmrc(target *scanner.Target) []types.Finding {
 				findings = append(findings, a.finding(
 					RuleAllowRemoteRelaxed, target, e.line,
 					fmt.Sprintf("allow-remote=%s pins remote-tarball dependency resolution open; npm v12 defaults it to \"none\" so unreviewed URL sources need an explicit decision. %s", e.val, relaxScope(e.val)),
-					e.raw,
+					e.evidence,
 				))
 			}
 		}
