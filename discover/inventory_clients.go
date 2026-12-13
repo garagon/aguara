@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"io"
 	"net/url"
 	"regexp"
@@ -253,6 +254,10 @@ func clientEndpoint(client string, f object) (inventoryEndpoint, bool) {
 // Decode one document without expanding aliases or accepting duplicate
 // keys. Duplicate YAML keys can replace a server or filter silently.
 func (s *InventorySource) yamlSettings(ctx context.Context, data []byte) object {
+	return s.yamlObject(ctx, data, false)
+}
+
+func (s *InventorySource) yamlObject(ctx context.Context, data []byte, exactNumbers bool) object {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var doc, extra yaml.Node
 	if decoder.Decode(&doc) != nil || len(doc.Content) != 1 || decoder.Decode(&extra) != io.EOF {
@@ -302,6 +307,14 @@ func (s *InventorySource) yamlSettings(ctx context.Context, data []byte) object 
 			case "!!str":
 				return n.Value, true
 			case "!!bool", "!!int", "!!float", "!!timestamp", "!!null":
+				// Keep JSON-compatible decimals intact when comparing a skill
+				// header with the values in an MCP response.
+				if exactNumbers && (n.ShortTag() == "!!int" || n.ShortTag() == "!!float") {
+					if !json.Valid([]byte(n.Value)) {
+						return nil, false
+					}
+					return json.Number(n.Value), true
+				}
 				var value any
 				if n.Decode(&value) == nil {
 					return value, true

@@ -21,8 +21,9 @@ Reviewing a pull request? [Compare project approvals](#compare-project-approvals
 to see what changed before opening the checkout in your agent. For settings
 outside the repository, [compare user snapshots](#compare-user-snapshots).
 For Docker MCP Toolkit, [inspect a profile export](#docker-mcp-toolkit).
-Already have a recording of the tool list? [Compare captured catalogs](#compare-captured-catalogs)
-without starting a server. A capture report never reads the project or home directory.
+With a local export, compare [tool catalogs](#compare-captured-catalogs) or
+[prompts and remote skills](#review-prompts-and-remote-skills). These modes
+read only the files you supply.
 For a recorded session, [review which tools the client requested](#review-recorded-requests).
 
 ## Reading the report
@@ -453,17 +454,17 @@ exposing its contents. Invalid standard hint types make the capture partial.
 
 ### Capture format
 
-Use a trusted client or test harness to export one ordered listing. Aguara
+Use a trusted client or test harness to export one family per file. Aguara
 does not start a client, collect traffic, fetch schemas, load apps or cache
-results. Do not feed it connection logs, tool calls, credentials or prompts.
-Store any original captures privately; schemas and metadata may be sensitive.
+results. Do not pass raw logs, tool calls, credentials or user input.
+Keep captures private: even schemas and metadata can be sensitive.
 
 | Field | Required content |
 |---|---|
 | `client`, `server`, `scope`, `access_profile` | Four non-secret labels chosen by the exporter, each 1-128 ASCII letters, digits, dots, hyphens or underscores. Use a stable, distinct server identifier per endpoint, not just its display name. Change the access profile when authorization changes. Never use a token. |
-| `captured_at` | RFC 3339 timestamp of the listing. |
+| `captured_at` | RFC 3339 timestamp of the capture. |
 | `transport` | Optional: `stdio` or `streamable-http`. Omit if unknown. |
-| `messages` | JSON-RPC 2.0 messages in order. Optional `server/discover` pair first, then one `tools/list` request and response per page. Keep matching IDs, pagination and any `notifications/tools/list_changed` in the window. |
+| `messages` | Serial JSON-RPC 2.0 pairs. Optional `server/discover` first, then one request and response per page. Keep IDs, cursors and list change notifications. For tools use `tools/list`; for prompts and skills see below. |
 
 The exporter supplies the context. Matching labels do not authenticate a
 server or prove the access profile is accurate. A tool name identifies a
@@ -498,6 +499,66 @@ exchange have different meanings.
   Limits per file: 2 MiB, 512 messages, depth 64, 100,000 JSON values.
   Only one serial listing is supported, not multiplexed traffic. This is
   not a full protocol or JSON Schema validator.
+
+## Review prompts and remote skills
+
+The server behind a familiar tool can also supply instructions. To see what
+it listed, what the client received and which files match the listing, try
+the [prompt](examples/mcp-prompts.json) and [skill](examples/mcp-skills.json)
+captures from the repository root:
+
+```bash
+aguara inventory --capture doc/examples/mcp-prompts.json
+aguara inventory --capture doc/examples/mcp-skills.json
+```
+
+The `review` prompt declares one required argument. The server also lists a
+`review` skill with two files. Only `SKILL.md` was captured and it matched,
+so the report says `1/2 files match the manifest`. The `summary` skill is dynamic:
+the server gave no file digests. None of this establishes that the agent
+used the instructions or that they are safe.
+
+Use the [capture format](#capture-format) with one of these sequences:
+
+- **[Prompts](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts).**
+  Export `prompts/list` pages, `prompts/get` exchanges or both, listings
+  first. Omit `arguments` and `inputResponses` from get requests. Replace
+  text or media data in returned messages with empty strings, keeping
+  their structure. A successful get
+  records the name once, separately from the listing. It needs no cache
+  hints. Older, unversioned prompt captures are supported.
+- **[Skills](https://modelcontextprotocol.io/extensions/skills/overview).**
+  Use MCP 2026-07-28. If present, discovery must declare `resources` and
+  `io.modelcontextprotocol/skills`. Export `skills/list` pages or a direct
+  `skills/get` by URI. After a listing you may include lookups. Include
+  `resources/read` pairs only for files already identified by these entries,
+  one file per reply. Never substitute redacted bytes for the originals:
+  omit the read entirely if you cannot include its contents safely.
+
+For each static file, Aguara compares the byte count and SHA-256 of the text
+or decoded blob with the manifest. For `SKILL.md` it also compares the YAML
+header with the advertised fields. Dynamic entries support only this header
+check (`frontmatter_only`). A mismatch can mean the server changed between
+requests. A match proves consistency with this capture, not authenticity.
+The limits are 512 files and 16 MiB declared per skill, 64 KiB per header
+and [2 MiB per capture](#capture-format). No URI is opened. Use non-secret
+ASCII labels. Skill names must follow the [Agent Skills format](https://agentskills.io/specification).
+Header numbers use JSON syntax. The reader accepts hierarchical resource
+URIs without credentials, queries or fragments.
+
+**Compare listings** with `--capture after.json --compare-to before.json`.
+Only completed page sequences of the same kind and context are compared.
+The JSON `instructions.diff` identifies changed prompt descriptions and
+arguments, or changed skill URIs, frontmatter and manifests. Order alone
+does not matter. The report omits URIs, digests, descriptions, argument
+names and message bodies. Names and context labels remain visible.
+
+Changes apply to the listings, not to everything available on the server:
+a skill may still be accessible by URI. Lookups and reads do not add or
+remove entries in a comparison. Same-named skills with different URIs
+stay distinct. Ambiguous labels, incomplete captures or failed checks
+produce a partial report (exit 2) without a diff. Use `--calls` only
+with a tool catalog.
 
 ## Review recorded requests
 

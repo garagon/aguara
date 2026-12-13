@@ -20,14 +20,14 @@ func init() {
 	cmd := &cobra.Command{
 		Use:     "inventory [directory]",
 		GroupID: groupScan,
-		Short:   "Review MCP settings, advertised tools and recorded requests offline",
+		Short:   "Review MCP settings, tools, prompts, skills and recorded requests offline",
 		Long: `Read supported user configuration files, or just the project directory given.
 Settings show declarations and filters, not effective permissions or calls.
 With a directory, --compare-to checks for changes to MCP approvals, filters,
 server targets and policies across two copies of a project. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
-With --capture, read only the supplied tools/list capture. Add --compare-to
-to see changes from an earlier capture for the same client and access context.
+With --capture, inspect one local export of tools, prompts or remote skills.
+Add --compare-to to compare listings for the same client and access context.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
@@ -41,10 +41,10 @@ compare in full.`,
 	}
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
-	cmd.Flags().String("capture", "", "Read a local tools/list capture instead of configuration files")
+	cmd.Flags().String("capture", "", "Read a local MCP tool, prompt or skill capture")
 	cmd.Flags().String("calls", "", "Read a minimized MCP call export, optionally alongside --capture")
 	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
-	cmd.Flags().String("compare-to", "", "Earlier settings directory, tool capture or Docker MCP profile export")
+	cmd.Flags().String("compare-to", "", "Earlier settings directory, MCP capture or Docker MCP profile export")
 	cmd.Flags().Bool("user-snapshots", false, "Compare two explicit copies of user settings instead of project settings")
 	rootCmd.AddCommand(cmd)
 }
@@ -501,6 +501,9 @@ func inventoryText(r *discover.InventoryReport) string {
 	if r.Advertised != nil {
 		return advertisedText(r.Advertised)
 	}
+	if r.Instructions != nil {
+		return instructionText(r.Instructions)
+	}
 	var b strings.Builder
 	count := 0
 	for _, s := range r.Sources {
@@ -646,6 +649,8 @@ func callIssueText(code string) string {
 		return "The protocol versions do not match."
 	case "partial_catalog":
 		return "The supplied tool list is incomplete."
+	case "catalog_kind_mismatch":
+		return "Compare tool requests with a tools/list capture, not a prompt or skill capture."
 	case "catalog_time_uncertain":
 		return "Use a capture timestamp with a valid UTC offset and at most nine fractional digits."
 	case "catalog_outside_window":
@@ -657,6 +662,68 @@ func callIssueText(code string) string {
 	}
 }
 
+func instructionText(c *discover.InstructionCatalog) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "MCP %s", c.Kind)
+	if len(c.Issues) > 0 {
+		b.WriteString(" (partial report)")
+	}
+	b.WriteByte('\n')
+	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
+	if c.Pages == 0 {
+		b.WriteString("No listing in this capture.\n")
+	} else if len(c.Issues) == 0 {
+		listed := len(c.Prompts)
+		for _, s := range c.Skills {
+			if s.Listed {
+				listed++
+			}
+		}
+		if listed == 0 {
+			b.WriteString("Listed: 0\n")
+		}
+	}
+	if c.Kind == "prompts" {
+		for _, p := range c.Prompts {
+			fmt.Fprintf(&b, "  Listed: %s  Arguments: %d (%d required)\n", p.Name, p.Arguments, p.Required)
+		}
+		for _, name := range c.ReceivedPrompts {
+			fmt.Fprintf(&b, "  Received: %s\n", name)
+		}
+		if len(c.ReceivedPrompts) > 0 {
+			b.WriteString("Receipt does not prove the agent followed the prompt.\n")
+		}
+	} else {
+		for _, s := range c.Skills {
+			source := "Direct lookup"
+			if s.Listed {
+				source = "Listed"
+			}
+			fmt.Fprintf(&b, "  %s: %s  SKILL.md %s", source, s.Name, strings.ReplaceAll(s.EntryStatus, "_", " "))
+			if s.Dynamic {
+				b.WriteString(" (dynamic, no digests)\n")
+			} else {
+				fmt.Fprintf(&b, "  %d/%d files match the manifest\n", s.VerifiedFiles, s.DeclaredFiles)
+			}
+		}
+		if len(c.Skills) > 0 {
+			b.WriteString("A match does not establish safety or activation.\n")
+		}
+	}
+	return catalogText(&b, c.Diff, c.Issues, strings.TrimSuffix(c.Kind, "s"))
+}
+
+func writeCaptureContext(b *strings.Builder, client, server, scope, profile, at string, pages int, protocol, transport string) {
+	fmt.Fprintf(b, "%s / %s  scope: %s  access profile: %s\n", client, server, scope, profile)
+	fmt.Fprintf(b, "Captured: %s  pages: %d\n", at, pages)
+	if protocol != "" {
+		fmt.Fprintf(b, "MCP: %s\n", protocol)
+	}
+	if transport != "" {
+		fmt.Fprintf(b, "Transport: %s\n", transport)
+	}
+}
+
 func advertisedText(c *discover.AdvertisedCatalog) string {
 	var b strings.Builder
 	status := ""
@@ -664,14 +731,7 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 		status = " (partial report)"
 	}
 	fmt.Fprintf(&b, "Advertised MCP tools%s: %d\n", status, len(c.Tools))
-	fmt.Fprintf(&b, "%s / %s  scope: %s  access profile: %s\n", c.Client, c.Server, c.Scope, c.AccessProfile)
-	fmt.Fprintf(&b, "Captured: %s  pages: %d\n", c.CapturedAt, c.Pages)
-	if c.ProtocolVersion != "" {
-		fmt.Fprintf(&b, "MCP: %s\n", c.ProtocolVersion)
-	}
-	if c.Transport != "" {
-		fmt.Fprintf(&b, "Transport: %s\n", c.Transport)
-	}
+	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
 	if len(c.Capabilities) > 0 {
 		fmt.Fprintf(&b, "Capabilities: %s\n", strings.Join(c.Capabilities, ", "))
 	}
@@ -699,33 +759,37 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 			b.WriteByte('\n')
 		}
 	}
-	if d := c.Diff; d != nil {
-		fmt.Fprintf(&b, "\nCompared with %s\n", d.ComparedTo)
+	return catalogText(&b, c.Diff, c.Issues, "tool")
+}
+
+func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, kind string) string {
+	if d != nil {
+		fmt.Fprintf(b, "\nCompared with %s\n", d.ComparedTo)
 		if len(d.Added)+len(d.Removed)+len(d.Changed) == 0 {
 			if len(d.EquivalentAnnotations) > 0 {
 				b.WriteString("  Only the representation of tool annotations changed.\n")
 			} else {
-				b.WriteString("  No changes to the compared tool fields.\n")
+				fmt.Fprintf(b, "  No changes to the compared %s fields.\n", kind)
 			}
 		}
 		for _, name := range d.Added {
-			fmt.Fprintf(&b, "  Added: %s\n", name)
+			fmt.Fprintf(b, "  Added: %s\n", name)
 		}
 		for _, name := range d.Removed {
-			fmt.Fprintf(&b, "  Removed: %s\n", name)
+			fmt.Fprintf(b, "  Removed: %s\n", name)
 		}
 		for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
-			fmt.Fprintf(&b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+			fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
 			for _, change := range d.HintChanges[name] {
-				fmt.Fprintf(&b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
+				fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
 			}
 		}
 		if len(d.EquivalentAnnotations) > 0 {
-			fmt.Fprintf(&b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
+			fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
 		}
 	}
-	for _, issue := range c.Issues {
-		fmt.Fprintf(&b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
+	for _, issue := range issues {
+		fmt.Fprintf(b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
 	}
 	return b.String()
 }

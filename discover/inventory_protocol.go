@@ -99,7 +99,7 @@ func (c *capture) readDiscovery(result object) bool {
 			c.Capabilities = append(c.Capabilities, key)
 		}
 	}
-	if !slices.Contains(c.Capabilities, "tools") {
+	if c.kind() != "skills" && !slices.Contains(c.Capabilities, c.kind()) {
 		c.issue("capability_mismatch")
 	}
 	extensions, _ := caps["extensions"].(object)
@@ -108,7 +108,8 @@ func (c *capture) readDiscovery(result object) bool {
 			c.Extensions = append(c.Extensions, name)
 		}
 	}
-	if slices.Contains(c.Extensions, "skills") && !slices.Contains(c.Capabilities, "resources") {
+	skills := slices.Contains(c.Extensions, "skills")
+	if (c.kind() == "skills" && !skills) || (skills && !slices.Contains(c.Capabilities, "resources")) {
 		c.issue("capability_mismatch")
 	}
 	return true

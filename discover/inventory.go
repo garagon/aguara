@@ -13,13 +13,14 @@ import (
 	"github.com/garagon/aguara/internal/safefile"
 )
 
-// InventoryReport keeps declared settings, advertised tools and observed
-// requests separate. Only an explicit call export supplies request evidence.
+// InventoryReport keeps declarations, tools, instructions and recorded
+// tool requests separate. Only a call export supplies request evidence.
 type InventoryReport struct {
 	Scope               string               `json:"scope"`
 	Partial             bool                 `json:"partial"`
 	Sources             []InventorySource    `json:"sources"`
 	Advertised          *AdvertisedCatalog   `json:"advertised,omitempty"`
+	Instructions        *InstructionCatalog  `json:"instructions,omitempty"`
 	Observed            *ObservedCalls       `json:"observed,omitempty"`
 	ApprovalDiff        *ApprovalDiff        `json:"approval_diff,omitempty"`
 	PartialApprovalDiff *PartialApprovalDiff `json:"partial_approval_diff,omitempty"`

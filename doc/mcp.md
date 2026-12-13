@@ -1,6 +1,6 @@
 # MCP Discovery
 
-*Coming in the next release.* To see tool filters, approvals and MCP declarations separately for a project or user, see [Agent inventory](inventory.md). Its coverage is distinct from `discover` and `scan --auto`.
+*Coming in the next release.* To compare settings or review exported tools, prompts, remote skills and tool requests offline, see [Agent inventory](inventory.md). Its coverage is distinct from `discover` and `scan --auto`.
 
 This guide covers `aguara discover` and `aguara scan --auto`: finding the MCP servers configured on your machine, scanning their configurations, and what discovery redacts. Read it when you want to review the tools your agents already load, not a project you are about to clone. Back to the [README](../README.md); related guides: [Scanning content](scanning.md) and [Reports and integrations](output.md).
 

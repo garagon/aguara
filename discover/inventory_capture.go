@@ -34,7 +34,7 @@ type AdvertisedCatalog struct {
 	Diff             *CatalogDiff                `json:"diff,omitempty"`
 }
 
-// CatalogDiff compares complete captures with matching context labels.
+// CatalogDiff compares complete listings of one kind with matching context labels.
 // Changed lists field names only, never the original descriptions or schemas.
 // EquivalentAnnotations preserves structural differences that do not change
 // the meaning of MCP's standard hints, separately from reviewable changes.
@@ -62,6 +62,7 @@ type capture struct {
 	// Check the original precision before joining a listing to a call window.
 	rawTimestamp string
 	tools        map[string]toolFingerprint
+	instructions *instructionReader
 }
 
 func (c *capture) issue(code string) {
@@ -70,9 +71,10 @@ func (c *capture) issue(code string) {
 	}
 }
 
-// InventoryCapture imports one local capture without consulting installed
-// clients. An optional earlier capture enables a same-context comparison.
-// A partial report retains the verified prefix but never reports a diff.
+// InventoryCapture reads one local export without consulting installed clients.
+// Tools populate Advertised; prompts and remote skills populate Instructions.
+// An earlier listing can be compared only within the same family and context.
+// Partial reports never contain a diff.
 func InventoryCapture(ctx context.Context, path, previous string) (*InventoryReport, error) {
 	current, err := loadCapture(ctx, path)
 	if err != nil {
@@ -85,10 +87,29 @@ func InventoryCapture(ctx context.Context, path, previous string) (*InventoryRep
 		}
 		current.compare(old)
 	}
-	return &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(current.Issues) > 0, Advertised: &current.AdvertisedCatalog}, nil
+	report := &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(current.Issues) > 0}
+	if current.instructions != nil {
+		report.Instructions = current.instructionReport()
+	} else {
+		report.Advertised = &current.AdvertisedCatalog
+	}
+	return report, nil
 }
 
 func (c *capture) compare(old *capture) {
+	if c.kind() != old.kind() {
+		c.issue("catalog_kind_mismatch")
+	}
+	if c.instructions != nil {
+		if c.Pages == 0 || old.Pages == 0 {
+			c.issue("listing_required")
+		}
+		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
+			if _, ok := callInstant(ts); !ok {
+				c.issue("catalog_time_uncertain")
+			}
+		}
+	}
 	if len(old.Issues) > 0 {
 		c.issue("partial_baseline")
 	}
@@ -105,29 +126,45 @@ func (c *capture) compare(old *capture) {
 		return
 	}
 	d := &CatalogDiff{ComparedTo: old.CapturedAt, Added: []string{}, Removed: []string{}, Changed: map[string][]string{}}
-	for _, name := range c.Tools {
-		prev, ok := old.tools[name]
+	c.Diff = d
+	switch c.kind() {
+	case "prompts":
+		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
+	case "skills":
+		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), skillChanges)
+	default:
+		compareEntries(d, c.tools, old.tools, d.toolChanges)
+	}
+}
+
+func compareEntries[V any](d *CatalogDiff, now, old map[string]V, changes func(string, V, V) []string) {
+	for _, name := range sortedKeys(now) {
+		prev, ok := old[name]
 		if !ok {
 			d.Added = append(d.Added, name)
-			continue
-		}
-		now := c.tools[name]
-		for i, field := range catalogFields {
-			changed := prev.fields[i] != now.fields[i]
-			if field == "annotations" {
-				changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
-			}
-			if changed {
-				d.Changed[name] = append(d.Changed[name], field)
-			}
+		} else if fields := changes(name, now[name], prev); len(fields) > 0 {
+			d.Changed[name] = fields
 		}
 	}
-	for _, name := range old.Tools {
-		if _, exists := c.tools[name]; !exists {
+	for _, name := range sortedKeys(old) {
+		if _, exists := now[name]; !exists {
 			d.Removed = append(d.Removed, name)
 		}
 	}
-	c.Diff = d
+}
+
+func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []string {
+	var fields []string
+	for i, field := range catalogFields {
+		changed := prev.fields[i] != now.fields[i]
+		if field == "annotations" {
+			changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
+		}
+		if changed {
+			fields = append(fields, field)
+		}
+	}
+	return fields
 }
 
 func loadCapture(ctx context.Context, path string) (*capture, error) {
@@ -166,9 +203,9 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	c.CapturedAt = c.at.UTC().Format(time.RFC3339Nano)
 	messages, ok := root["messages"].([]any)
 	if !ok || len(messages) == 0 || len(messages) > 512 {
-		return nil, errors.New("expected 1 to 512 messages from one tools/list exchange")
+		return nil, errors.New("expected 1 to 512 messages from one MCP capture")
 	}
-	c.readMessages(messages)
+	c.readMessages(ctx, messages)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -177,61 +214,71 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	return c, nil
 }
 
-// Only accept a single ordered chain of request/response pairs. A response
-// does not identify its method, so a result with a tools key alone is not
-// sufficient. A cursor is an opaque string; "" and absence are distinct.
-func (c *capture) readMessages(messages []any) {
-	var pending any
+func (c *capture) kind() string {
+	if c.instructions != nil {
+		return c.instructions.kind
+	}
+	return "tools"
+}
+
+// Only request methods select the reader. A response alone cannot identify
+// its method. An optional discovery pair must advertise the selected family.
+func (c *capture) readMessages(ctx context.Context, messages []any) {
+	first, _ := messages[0].(object)
+	if first["method"] == "server/discover" && len(messages) > 2 {
+		first, _ = messages[2].(object)
+	}
+	switch first["method"] {
+	case "prompts/list", "prompts/get":
+		c.instructions = newInstructionReader("prompts")
+	case "skills/list", "skills/get", "resources/read":
+		c.instructions = newInstructionReader("skills")
+	}
+
+	kind := c.kind()
 	var cursor any
 	seen := map[string]bool{}
-	discovering := false
-	for i, raw := range messages {
-		m, _ := raw.(object)
-		if m["jsonrpc"] != "2.0" {
+	reading := false
+	for i := 0; i < len(messages); i += 2 {
+		if ctx.Err() != nil {
+			return
+		}
+		m, _ := messages[i].(object)
+		method, _ := m["method"].(string)
+		discovery := i == 0 && method == "server/discover"
+		switch {
+		case m["jsonrpc"] != "2.0":
+			c.issue("unexpected_message")
+			return
+		case method == "notifications/"+kind+"/list_changed":
+			c.issue("list_changed")
+			return
+		case discovery, method == kind+"/list" && !reading && (c.Pages == 0 || cursor != nil):
+			// One optional discovery pair, then exactly one chain of pages.
+		case c.instructions != nil && (method == kind+"/get" || method == "resources/read" && kind == "skills"):
+			if cursor != nil {
+				c.issue("missing_page")
+				return
+			}
+			reading = true
+		default:
 			c.issue("unexpected_message")
 			return
 		}
-		if m["method"] == "notifications/tools/list_changed" {
-			c.issue("list_changed")
+		params, ok := c.request(m, cursor, i == 0, discovery)
+		if !ok {
 			return
 		}
-		_, hasMethod := m["method"]
-		_, hasError := m["error"]
-		_, hasResult := m["result"]
-		if pending == nil {
-			discovering = i == 0 && m["method"] == "server/discover"
-			if c.Pages > 0 && cursor == nil || (!discovering && m["method"] != "tools/list") || hasResult || hasError {
-				c.issue("unexpected_message")
-				return
-			}
-			switch m["id"].(type) {
-			case string, json.Number:
-				pending = m["id"]
-			default:
-				c.issue("invalid_request")
-				return
-			}
-			params, ok := m["params"].(object)
-			if _, present := m["params"]; present && !ok {
-				c.issue("invalid_request")
-				return
-			}
-			if params["cursor"] != cursor {
-				c.issue("cursor_mismatch")
-				return
-			}
-			if !c.readProtocol(params, i == 0, discovering) {
-				return
-			}
-			continue
-		}
-		result, _ := m["result"].(object)
-		if hasMethod || hasError || m["id"] != pending || result == nil {
-			c.issue("invalid_response")
+		if i+1 >= len(messages) {
+			c.issue("missing_response")
 			return
 		}
-		pending = nil
-		if discovering {
+		resp, _ := messages[i+1].(object)
+		result := c.response(resp, m["id"])
+		if result == nil {
+			return
+		}
+		if discovery {
 			if !c.readDiscovery(result) {
 				return
 			}
@@ -240,24 +287,33 @@ func (c *capture) readMessages(messages []any) {
 		if !c.complete(result) {
 			return
 		}
-		tools, ok := result["tools"].([]any)
-		if !ok {
+		if reading {
+			if method != "prompts/get" && !c.checkCache(result) {
+				return
+			}
+			if code := c.instructions.receive(ctx, method, params, result); code != "" {
+				c.issue(code)
+			}
+			continue
+		}
+		items, valid := result[kind].([]any)
+		if !valid {
 			c.issue("invalid_response")
 			return
 		}
-		if c.ProtocolVersion == currentMCP {
-			cache, ok := cachePolicy(result)
-			if !ok {
-				c.issue("invalid_cache_metadata")
-				return
-			}
-			c.PageCache = append(c.PageCache, cache)
+		if !c.checkCache(result) {
+			return
 		}
 		c.Pages++
-		for _, item := range tools {
+		for _, item := range items {
 			fields, _ := item.(object)
-			c.addTool(fields)
+			if c.instructions == nil {
+				c.addTool(fields)
+			} else if code := c.instructions.add(fields); code != "" {
+				c.issue(code)
+			}
 		}
+		// Empty-string cursors still require a following page.
 		cursor = result["nextCursor"]
 		if cursor != nil {
 			token, ok := cursor.(string)
@@ -270,13 +326,89 @@ func (c *capture) readMessages(messages []any) {
 				return
 			}
 			seen[token] = true
+		} else if _, set := result["nextCursor"]; set && c.instructions != nil {
+			c.issue("invalid_cursor")
+			return
 		}
 	}
-	if pending != nil {
-		c.issue("missing_response")
-	} else if cursor != nil || c.Pages == 0 {
+	if cursor != nil || c.Pages == 0 && !reading {
 		c.issue("missing_page")
 	}
+}
+
+func (c *capture) response(resp object, id any) object {
+	result, valid := resp["result"].(object)
+	_, hasMethod := resp["method"]
+	_, hasError := resp["error"]
+	switch {
+	case resp["jsonrpc"] != "2.0":
+		c.issue("unexpected_message")
+	case resp["method"] == "notifications/"+c.kind()+"/list_changed":
+		c.issue("list_changed")
+	case hasMethod || resp["id"] != id:
+		c.issue("invalid_response")
+	case hasError && !valid && c.instructions != nil:
+		c.issue("rpc_error")
+	case hasError || !valid:
+		c.issue("invalid_response")
+	default:
+		return result
+	}
+	return nil
+}
+
+func (c *capture) checkCache(result object) bool {
+	if c.ProtocolVersion == "" {
+		return true
+	}
+	cache, ok := cachePolicy(result)
+	if !ok {
+		c.issue("invalid_cache_metadata")
+		return false
+	}
+	if c.instructions == nil {
+		c.PageCache = append(c.PageCache, cache)
+	}
+	return true
+}
+
+func (c *capture) request(m object, cursor any, first, discovery bool) (object, bool) {
+	_, hasError := m["error"]
+	_, hasResult := m["result"]
+	if hasError || hasResult {
+		c.issue("unexpected_message")
+		return nil, false
+	}
+	switch id := m["id"].(type) {
+	case string:
+	case json.Number:
+		if c.instructions != nil {
+			if _, err := id.Int64(); err != nil {
+				c.issue("invalid_request")
+				return nil, false
+			}
+		}
+	default:
+		c.issue("invalid_request")
+		return nil, false
+	}
+	params, ok := m["params"].(object)
+	if _, present := m["params"]; present && !ok {
+		c.issue("invalid_request")
+		return nil, false
+	}
+	if token, exists := params["cursor"]; token != cursor || exists && token == nil && c.instructions != nil {
+		c.issue("cursor_mismatch")
+		return nil, false
+	}
+	if !c.readProtocol(params, first, discovery) {
+		return nil, false
+	}
+	if c.kind() == "skills" && c.ProtocolVersion != currentMCP {
+		c.issue("unsupported_protocol")
+		return nil, false
+	}
+	return params, true
 }
 
 func (c *capture) addTool(fields object) {
