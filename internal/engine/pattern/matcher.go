@@ -112,8 +112,8 @@ func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanne
 }
 
 // matchText runs the applicable rules over one text and returns their
-// matches in rule order. With prefilter set, the keyword and contains
-// automatons skip rules whose required literals do not occur in the text;
+// matches in rule order. With prefilter set, skip patterns whose
+// prerequisites are absent and reuse any verified match offsets;
 // without it every pattern runs, which tests use as the reference. A
 // non-nil keep restricts the matches to hits it accepts: a match_mode: any
 // hit must be accepted, and a match_mode: all match needs one accepted hit.
@@ -121,11 +121,9 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 	var candidatePatterns map[string]uint64
 	var acHitRules map[string]bool
 	if prefilter {
-		// Pre-filter: run keyword AC to find which rules could possibly
-		// match. Rules whose required literal substrings don't appear are
-		// skipped entirely. The pass stops with the context's error.
+		// Test only patterns applicable to this input, including decoded text.
 		var err error
-		candidatePatterns, err = m.pf.candidatePatternMasksContext(ctx, lowerContent.text)
+		candidatePatterns, err = m.pf.candidates(ctx, lowerContent, applicable)
 		if err != nil {
 			return nil, err
 		}
@@ -357,6 +355,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 	seenLines := make(map[int]bool)
 	// Count how many distinct patterns produced at least one hit (for dynamic confidence)
 	hitPatterns := 0
+	var blockedLine, blockedEnd int
 	for patternIndex, pat := range rule.Patterns {
 		if patternIndex < 64 && patternMask&(uint64(1)<<patternIndex) == 0 {
 			continue
@@ -365,7 +364,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			break
 		}
 		patternContent := content
-		if rule.ID == "SUPPLY_007" && pat.Type == rules.PatternRegex && pat.Value == privilegeWordPattern {
+		if usesPrivilegeWordView(rule, pat) {
 			patternContent = privilegeWordContent(target, content)
 		}
 		hits := matchPattern(pat, patternContent, lowerContent, lines)
@@ -382,7 +381,12 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			if seenLines[hit.line] {
 				continue
 			}
+			// A repeated hit on exactly the same lines has the same exclusions.
+			if hit.line == blockedLine && hit.endLine == blockedEnd {
+				continue
+			}
 			if isExcluded(rule.ExcludePatterns, lines, hit) {
+				blockedLine, blockedEnd = hit.line, hit.endLine
 				continue
 			}
 			seenLines[hit.line] = true
@@ -496,8 +500,15 @@ func excludeHits(excludes []rules.CompiledExclude, lines []string, hits []matchH
 		return hits
 	}
 	kept := make([]matchHit, 0, len(hits))
-	for _, hit := range hits {
-		if !isExcluded(excludes, lines, hit) {
+	var prev matchHit
+	var excluded bool
+	for i, hit := range hits {
+		// Exclusions depend only on the line interval, not on the column.
+		if i == 0 || prev.line != hit.line || prev.endLine != hit.endLine {
+			excluded = isExcluded(excludes, lines, hit)
+			prev = hit
+		}
+		if !excluded {
 			kept = append(kept, hit)
 		}
 	}
@@ -538,6 +549,10 @@ func isExcluded(excludes []rules.CompiledExclude, lines []string, hit matchHit) 
 	return false
 }
 
+func usesPrivilegeWordView(rule *rules.CompiledRule, pat rules.CompiledPattern) bool {
+	return rule.ID == "SUPPLY_007" && pat.Type == rules.PatternRegex && pat.Value == privilegeWordPattern
+}
+
 func matchPattern(pat rules.CompiledPattern, content string, lowerContent *lowercaseContent, lines []string) []matchHit {
 	var hits []matchHit
 	// Both matchers return ordered source offsets; count each prefix byte once.
@@ -552,7 +567,10 @@ func matchPattern(pat rules.CompiledPattern, content string, lowerContent *lower
 		if pat.Regex == nil {
 			return nil
 		}
-		locs := pat.Regex.FindAllStringIndex(content, -1)
+		locs := lowerContent.exact[pat.Regex]
+		if locs == nil || lowerContent.source != content {
+			locs = pat.Regex.FindAllStringIndex(content, -1)
+		}
 		for _, loc := range locs {
 			line := lineAt(loc[0])
 			matched := content[loc[0]:loc[1]]

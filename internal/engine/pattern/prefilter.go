@@ -1,586 +1,398 @@
 package pattern
 
 import (
+	"cmp"
 	"context"
+	"regexp"
+	"regexp/syntax"
+	"slices"
 	"strings"
-
-	ahocorasick "github.com/petar-dambovaliev/aho-corasick"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/garagon/aguara/internal/rules"
 )
 
-// minKeywordLen is the shortest literal substring worth indexing.
-// 4 chars avoids common 3-letter words ("all", "run", "any", "the", "key")
-// that appear in most content and produce poor pre-filter selectivity.
-const minKeywordLen = 4
-
-// prefilter uses Aho-Corasick to quickly identify which rules could possibly
-// match before running expensive regex evaluation. For each rule it extracts
-// literal substrings that must appear in any matching text, indexes them in
-// a single AC automaton, and at match time returns only candidate rules
-// whose keywords were found.
-//
-// Keywords are deduplicated: if multiple rules share the same keyword (e.g.
-// "ignore"), a single AC pattern maps to all of those rule IDs.
-//
-// Overlapping matches are required at query time: when one rule extracts
-// "bash" as a keyword and another extracts "bashrc", content "bashrc" must
-// route to rules keyed by both literals. Non-overlapping iteration would
-// report only one of them and silently drop the other rule set from the
-// candidate map.
+// The prefilter only rejects impossible matches. It first checks required
+// literals. For sparse starts in large files it can also finish the exact
+// regexp search; all other cases use the ordinary whole-input matcher.
 type prefilter struct {
-	ac             *ahocorasick.AhoCorasick
-	refs           [][]patternRef  // AC pattern index -> rule/pattern bit references
-	noKeywordRules map[string]bool // rules without extractable keywords (always run)
-	unconditional  map[string]uint64
-	allPatterns    map[string]uint64
-	matchModes     map[string]rules.MatchMode
-	unfiltered     map[string]bool
+	words       []string
+	plans       map[*rules.CompiledRule][]patternPlan
+	allPatterns map[string]uint64
+	unfiltered  map[string]bool
 }
 
-type patternRef struct {
-	ruleID string
-	mask   uint64
+type patternPlan struct {
+	required *requirement
+	original *regexp.Regexp
+	probe    func() *regexp.Regexp
+	starts   []int
 }
 
-// buildPrefilter creates a keyword-based pre-filter from compiled rules.
-//
-// A pattern that produces zero extractable literals (either because all its
-// literals are below minKeywordLen, or because some alternation branch has no
-// literal evidence) is treated as "always passes the prefilter". The
-// downstream effect depends on the rule's match_mode:
-//   - MatchAny: matching via any pattern is enough, so if any pattern has no
-//     usable literal evidence the rule must be marked noKeyword (always run).
-//     Otherwise the indexed union of all patterns' literals filters the rule
-//     correctly.
-//   - MatchAll: every pattern must match, so a pattern with no literal
-//     evidence does not constrain anything but the remaining patterns'
-//     literals still apply (content lacking those literals cannot satisfy
-//     match_mode: all). Only when *every* pattern is unfilterable does the
-//     rule fall back to noKeyword.
-func buildPrefilter(compiled []*rules.CompiledRule) *prefilter {
-	// Collect keywords per rule, deduplicating across rules.
-	kwToRules := make(map[string]map[string]uint64) // keyword -> rule ID -> pattern bits
-	noKeyword := make(map[string]bool)
-	unconditional := make(map[string]uint64)
-	allPatterns := make(map[string]uint64)
-	matchModes := make(map[string]rules.MatchMode)
-	unfiltered := make(map[string]bool)
+const nonASCIILiteral = -1
 
-	for _, rule := range compiled {
-		matchModes[rule.ID] = rule.MatchMode
-		if len(rule.Patterns) > 64 {
-			// The bitset fast path is deliberately bounded. No built-in rule
-			// reaches this limit; custom rules that do remain fully scanned.
-			unfiltered[rule.ID] = true
-			allPatterns[rule.ID] = ^uint64(0)
-			noKeyword[rule.ID] = true
-			continue
+type requirement struct {
+	keyword  int
+	any      bool
+	children []*requirement
+}
+
+func (r *requirement) possible(s *searchState) bool {
+	if len(r.children) == 0 {
+		if r.keyword == nonASCIILiteral {
+			return s.nonASCII
 		}
-		if len(rule.Patterns) == 64 {
-			allPatterns[rule.ID] = ^uint64(0)
-		} else {
-			allPatterns[rule.ID] = (uint64(1) << len(rule.Patterns)) - 1
+		return s.first(r.keyword) >= 0
+	}
+	for _, c := range r.children {
+		if c.possible(s) == r.any {
+			return r.any
 		}
-		forceNoKeyword := false
-		ruleHasKeyword := false
-		for patternIndex, pat := range rule.Patterns {
-			var kws []string
-			switch pat.Type {
-			case rules.PatternContains:
-				if len(pat.Value) >= minKeywordLen {
-					kws = []string{pat.Value} // already lowercased
-				}
-			case rules.PatternRegex:
-				kws = extractKeywords(pat.Value)
-			}
-			if len(kws) == 0 {
-				unconditional[rule.ID] |= uint64(1) << patternIndex
-				// Pattern provides no usable literal evidence. Under MatchAny
-				// the rule could match via this pattern without any of the
-				// other patterns' keywords appearing, so we must give up on
-				// filtering it. Under MatchAll the other patterns' keywords
-				// remain reliable filters.
-				if rule.MatchMode == rules.MatchAny {
-					forceNoKeyword = true
+	}
+	return !r.any
+}
+
+type keywordIndex map[string]int
+
+func (kw keywordIndex) add(s string) int {
+	if i, ok := kw[s]; ok {
+		return i
+	}
+	i := len(kw)
+	kw[s] = i
+	return i
+}
+
+// Restrict the index to ASCII literals; non-ASCII portions can have
+// multiple case-fold equivalents that do not lower to the same rune.
+func asciiLiteral(re *syntax.Regexp) string {
+	if len(re.Rune) < 2 {
+		return ""
+	}
+	for _, r := range re.Rune {
+		if r >= utf8.RuneSelf {
+			return ""
+		}
+	}
+	return strings.ToLower(string(re.Rune))
+}
+
+// Parse the same language as regexp.Compile. An optional subtree has no
+// prerequisites. In a sequence its siblings still constrain the match;
+// in an alternation even one unconstrained branch makes the union free.
+func (kw keywordIndex) required(re *syntax.Regexp) *requirement {
+	switch re.Op {
+	case syntax.OpLiteral:
+		if s := asciiLiteral(re); s != "" {
+			return &requirement{keyword: kw.add(s)}
+		}
+	case syntax.OpCharClass:
+		if len(re.Rune) > 0 && re.Rune[0] >= utf8.RuneSelf {
+			return &requirement{keyword: nonASCIILiteral}
+		}
+	case syntax.OpCapture, syntax.OpPlus:
+		return kw.required(re.Sub[0])
+	case syntax.OpRepeat:
+		if re.Min > 0 {
+			return kw.required(re.Sub[0])
+		}
+	case syntax.OpConcat, syntax.OpAlternate:
+		alt := re.Op == syntax.OpAlternate
+		var children []*requirement
+		for _, sub := range re.Sub {
+			node := kw.required(sub)
+			if node == nil {
+				if alt {
+					return nil
 				}
 				continue
 			}
-			for _, kw := range kws {
-				if kwToRules[kw] == nil {
-					kwToRules[kw] = make(map[string]uint64)
-				}
-				kwToRules[kw][rule.ID] |= uint64(1) << patternIndex
-				ruleHasKeyword = true
-			}
+			children = append(children, node)
 		}
-		if forceNoKeyword || !ruleHasKeyword {
-			noKeyword[rule.ID] = true
+		switch len(children) {
+		case 0:
+			return nil
+		case 1:
+			return children[0]
 		}
+		return &requirement{any: alt, children: children}
 	}
-
-	pf := &prefilter{
-		noKeywordRules: noKeyword,
-		unconditional:  unconditional,
-		allPatterns:    allPatterns,
-		matchModes:     matchModes,
-		unfiltered:     unfiltered,
-	}
-
-	if len(kwToRules) > 0 {
-		keywords := make([]string, 0, len(kwToRules))
-		refs := make([][]patternRef, 0, len(kwToRules))
-		for kw, ruleSet := range kwToRules {
-			keywords = append(keywords, kw)
-			ruleRefs := make([]patternRef, 0, len(ruleSet))
-			for id, mask := range ruleSet {
-				ruleRefs = append(ruleRefs, patternRef{ruleID: id, mask: mask})
-			}
-			refs = append(refs, ruleRefs)
-		}
-		builder := ahocorasick.NewAhoCorasickBuilder(ahocorasick.Opts{
-			AsciiCaseInsensitive: false, // we search pre-lowercased content
-			MatchKind:            ahocorasick.StandardMatch,
-			DFA:                  true,
-		})
-		ac := builder.Build(keywords)
-		pf.ac = &ac
-		pf.refs = refs
-	}
-
-	return pf
+	return nil
 }
 
-// candidateRules returns the set of rule IDs that could match the content.
-// A rule is a candidate if any of its keywords appear in lowerContent, or
-// if the rule has no extractable keywords (conservative: always run those).
-func (p *prefilter) candidateRules(lowerContent string) map[string]bool {
-	masks := p.candidatePatternMasks(lowerContent)
-	candidates := make(map[string]bool, len(masks))
-	for id, mask := range masks {
-		if p.unfiltered[id] {
-			candidates[id] = true
-			continue
-		}
-		switch p.matchModes[id] {
-		case rules.MatchAll:
-			candidates[id] = mask == p.allPatterns[id]
-		default:
-			candidates[id] = mask != 0
-		}
+// starts follows only the first few literal instructions. Go may factor
+// alternatives like "reply|respond" into "re" + "ply|spond"; indexing just
+// "re" would force a check at almost every word in ordinary prose.
+// If any path has no usable start (or expansion gets expensive), give up.
+func (kw keywordIndex) starts(re *syntax.Regexp) []int {
+	prog, err := syntax.Compile(re.Simplify())
+	if err != nil {
+		return nil
 	}
-	return candidates
-}
-
-// candidatePatternMasks returns the patterns that can still match after the
-// conservative keyword pass. A zero bit is safe to skip: extractKeywords only
-// returns literals required by that pattern. Patterns without such evidence
-// are present in unconditional and therefore always run.
-func (p *prefilter) candidatePatternMasks(lowerContent string) map[string]uint64 {
-	masks, _ := p.candidatePatternMasksContext(context.Background(), lowerContent)
-	return masks
-}
-
-// prefilterCheckEvery is how many keyword hits the prefilter processes
-// between context checks: often enough to stop within milliseconds on a
-// large input, rare enough not to show in normal scans.
-const prefilterCheckEvery = 4096
-
-// candidatePatternMasksContext is candidatePatternMasks that stops with the
-// context's error when it is done.
-func (p *prefilter) candidatePatternMasksContext(ctx context.Context, lowerContent string) (map[string]uint64, error) {
-	if p == nil {
-		return nil, nil
-	}
-	candidates := make(map[string]uint64, len(p.unconditional)+16)
-	for id, mask := range p.unconditional {
-		candidates[id] = mask
-	}
-	for id := range p.unfiltered {
-		candidates[id] = p.allPatterns[id]
-	}
-	if p.ac != nil {
-		// IterOverlapping reports every keyword that matches at every position.
-		// FindAll would collapse overlapping hits (e.g. "bash" and "bashrc"
-		// starting at the same offset) and drop rules keyed only by the longer
-		// literal, silently hiding true positives.
-		iter := p.ac.IterOverlapping(lowerContent)
-		hits := 0
-		for m := iter.Next(); m != nil; m = iter.Next() {
-			if hits++; hits%prefilterCheckEvery == 0 {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-			for _, ref := range p.refs[m.Pattern()] {
-				candidates[ref.ruleID] |= ref.mask
-			}
-		}
-	}
-	return candidates, nil
-}
-
-// extractKeywords returns lowercase literal substrings from a regex pattern
-// that must appear in any matching text. Only runs of alphanumeric/underscore
-// characters of minKeywordLen+ length are returned. Content inside character
-// classes ([...]) and quantifiers ({...}) is skipped.
-//
-// Alternations are paren-aware: an alternation group whose branches do not
-// all produce a keyword (e.g. `(API[_-]?KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)`
-// where the `API[_-]?KEY` branch yields no >=4-char literal after stripping
-// the character class) contributes no keywords, because content matching the
-// regex via the weak branch would carry none of the longer branches'
-// literals. Optional groups (`(...)?`, `(...)*`, `(...){0,n}`) also
-// contribute no keywords because the group may match zero times.
-// Literals outside such alternations are still extracted and indexed
-// normally, so a pattern like `subprocess\.(run|call|Popen)` still filters
-// on "subprocess" even though the `run` branch is weak.
-func extractKeywords(pattern string) []string {
-	p := stripFlags(pattern)
-	return extractKeywordsFrom(p)
-}
-
-// extractKeywordsFrom walks a pre-stripped regex, accumulating literals as
-// keywords and recursing on parenthesized groups. Recursion is required so
-// that nested alternations like `((A|B)|cdef)` get their weak inner
-// alternations rejected before the outer alternation decides whether to
-// contribute literals.
-//
-// Top-level alternations (e.g. `api|secret`, no enclosing parens) are
-// handled before the linear walk: the regex matches via either branch, so
-// every branch must produce at least one >=minKeywordLen literal for the
-// pattern to be filterable. Without this guard the walker would treat `|`
-// as a plain boundary and silently index only the strong branches'
-// literals - the exact gap that motivated the alternation-aware fix in
-// the parenthesized case.
-func extractKeywordsFrom(p string) []string {
-	if branches := splitTopLevelAlternation(p); len(branches) > 1 {
-		var altKws []string
-		for _, branch := range branches {
-			bKws := extractKeywordsFrom(branch)
-			if len(bKws) == 0 {
-				return nil
-			}
-			altKws = append(altKws, bKws...)
-		}
-		return altKws
-	}
-
-	var keywords []string
-	var buf strings.Builder
-	inCharClass := false
-	inQuantifier := false
-	escaped := false
-
-	for i := 0; i < len(p); i++ {
-		ch := p[i]
-
-		if escaped {
-			escaped = false
-			flushKeyword(&buf, &keywords)
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			flushKeyword(&buf, &keywords)
-			continue
-		}
-		if ch == '[' && !inCharClass && !inQuantifier {
-			inCharClass = true
-			flushKeyword(&buf, &keywords)
-			continue
-		}
-		if ch == ']' && inCharClass {
-			inCharClass = false
-			continue
-		}
-		if inCharClass {
-			continue
-		}
-		if ch == '{' && !inQuantifier {
-			// `{0,n}` or `{0}` on the preceding character makes that
-			// character optional. Trim it from the buffer so the
-			// indexed literal only reflects what is actually required.
-			trimOptionalTail(&buf, p, i)
-			inQuantifier = true
-			flushKeyword(&buf, &keywords)
-			continue
-		}
-		if ch == '}' && inQuantifier {
-			inQuantifier = false
-			continue
-		}
-		if inQuantifier {
-			continue
-		}
-
-		if ch == '(' {
-			end := findMatchingParen(p, i)
-			if end == -1 {
-				// Malformed input; treat as a boundary and keep walking so we
-				// don't crash on a stray unbalanced paren.
-				flushKeyword(&buf, &keywords)
-				continue
-			}
-			inner := stripGroupFlags(p[i+1 : end])
-			flushKeyword(&buf, &keywords)
-
-			optional := isOptionalQuantifier(p, end+1)
-
-			branches := splitTopLevelAlternation(inner)
-			if len(branches) == 1 {
-				// Plain grouping, no alternation. The group's literals are
-				// required as long as the group itself is required, so only
-				// contribute when not under an optional quantifier.
-				if !optional {
-					keywords = append(keywords, extractKeywordsFrom(inner)...)
-				}
-			} else {
-				// Alternation. Every branch must produce at least one keyword
-				// for the alternation to contribute literals: a branch with
-				// no extractable literal could match content carrying none of
-				// the other branches' literals, which would falsely filter
-				// the rule out. Optional alternations contribute nothing
-				// regardless of branch strength.
-				if !optional {
-					var altKws []string
-					allBranchesStrong := true
-					for _, branch := range branches {
-						bKws := extractKeywordsFrom(branch)
-						if len(bKws) == 0 {
-							allBranchesStrong = false
-							break
-						}
-						altKws = append(altKws, bKws...)
-					}
-					if allBranchesStrong {
-						keywords = append(keywords, altKws...)
-					}
-				}
-			}
-			i = end
-			continue
-		}
-
-		if ch == ')' {
-			// Stray close paren (only reachable if findMatchingParen failed
-			// to find a match upstream and we kept walking). Treat as a
-			// boundary so any literal in progress is flushed.
-			flushKeyword(&buf, &keywords)
-			continue
-		}
-
-		if isKeywordChar(ch) {
-			buf.WriteByte(ch)
-		} else {
-			// `?` or `*` on the preceding character makes that
-			// character optional, so the indexed keyword must only
-			// span the required prefix. Without this trim, a regex
-			// like `https?` would be indexed on the literal "https"
-			// even though "http" alone is enough to match.
-			trimOptionalTail(&buf, p, i)
-			flushKeyword(&buf, &keywords)
-		}
-	}
-	flushKeyword(&buf, &keywords)
-
-	return keywords
-}
-
-// trimOptionalTail removes the last byte from buf when the character at
-// position pos in p is an optional quantifier (`?`, `*`, or `{0,...}`).
-// The optional quantifier applies to the immediately preceding regex atom;
-// when that atom is a literal character, the literal is not required to
-// appear in matching content and must be excluded from the prefilter
-// keyword.
-func trimOptionalTail(buf *strings.Builder, p string, pos int) {
-	if !isOptionalQuantifier(p, pos) || buf.Len() == 0 {
-		return
-	}
-	s := buf.String()
-	buf.Reset()
-	buf.WriteString(s[:len(s)-1])
-}
-
-// findMatchingParen returns the index of the ')' that closes the '(' at
-// start, or -1 if no match is found. Honors character classes and escaped
-// metacharacters so a '(' inside `[(]` or after `\` does not perturb the
-// depth count.
-func findMatchingParen(p string, start int) int {
-	depth := 1
-	inCharClass := false
-	escaped := false
-	for i := start + 1; i < len(p); i++ {
-		ch := p[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			continue
-		}
-		if ch == '[' && !inCharClass {
-			inCharClass = true
-			continue
-		}
-		if ch == ']' && inCharClass {
-			inCharClass = false
-			continue
-		}
-		if inCharClass {
-			continue
-		}
-		switch ch {
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
-// splitTopLevelAlternation splits inner group content on '|' characters at
-// depth 0 (not inside nested parens or character classes). Returns the input
-// as a single element when there is no top-level alternation.
-func splitTopLevelAlternation(s string) []string {
-	var branches []string
-	depth := 0
-	inCharClass := false
-	escaped := false
-	start := 0
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			continue
-		}
-		if ch == '[' && !inCharClass {
-			inCharClass = true
-			continue
-		}
-		if ch == ']' && inCharClass {
-			inCharClass = false
-			continue
-		}
-		if inCharClass {
-			continue
-		}
-		switch ch {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case '|':
-			if depth == 0 {
-				branches = append(branches, s[start:i])
-				start = i + 1
-			}
-		}
-	}
-	branches = append(branches, s[start:])
-	return branches
-}
-
-// stripGroupFlags removes leading group prefixes inside a (...) group:
-//   - non-capturing `?:`
-//   - lookahead `?=` and `?!`
-//   - lookbehind `?<=` and `?<!` (Go's regexp doesn't support these but the
-//     stripper accepts them defensively)
-//   - inline flags `?i:`, `?im:`, etc.
-//   - named capture `?P<name>`
-//
-// Returns the input unchanged when no recognized prefix is found.
-func stripGroupFlags(s string) string {
-	if len(s) < 2 || s[0] != '?' {
-		return s
-	}
-	switch s[1] {
-	case ':', '=', '!':
-		return s[2:]
-	case '<':
-		if len(s) >= 3 && (s[2] == '=' || s[2] == '!') {
-			return s[3:]
-		}
-	case 'P':
-		if len(s) >= 3 && s[2] == '<' {
-			if gt := strings.Index(s, ">"); gt > 0 {
-				return s[gt+1:]
-			}
-		}
-	}
-	// Inline flag group like `?i:foo` or `?im:foo`.
-	if colon := strings.Index(s, ":"); colon > 0 {
-		for j := 1; j < colon; j++ {
-			ch := s[j]
-			if ch != 'i' && ch != 's' && ch != 'm' && ch != 'U' && ch != '-' {
-				return s
-			}
-		}
-		return s[colon+1:]
-	}
-	return s
-}
-
-// isOptionalQuantifier reports whether the character at position pos in p is
-// a quantifier that allows zero matches (`?`, `*`, `{0,...}`). Used to mark
-// a group's literals as non-required.
-func isOptionalQuantifier(p string, pos int) bool {
-	if pos >= len(p) {
-		return false
-	}
-	switch p[pos] {
-	case '?', '*':
-		return true
-	case '{':
-		// Look for `{0,...}` or `{0}` - a quantifier starting with 0.
-		end := strings.Index(p[pos:], "}")
-		if end == -1 {
+	var out []string
+	const maxPrefixBytes = 5
+	budget := 256 // Bound branches as well as zero-width cycles.
+	var walk func(uint32, string) bool
+	walk = func(pc uint32, word string) bool {
+		budget--
+		if budget < 0 {
 			return false
 		}
-		quant := p[pos+1 : pos+end]
-		return strings.HasPrefix(quant, "0,") || quant == "0"
+		inst := &prog.Inst[pc]
+		if len(word) < maxPrefixBytes {
+			switch inst.Op {
+			case syntax.InstAlt, syntax.InstAltMatch:
+				return walk(inst.Out, word) && walk(inst.Arg, word)
+			case syntax.InstCapture, syntax.InstNop, syntax.InstEmptyWidth:
+				return walk(inst.Out, word)
+			case syntax.InstRune, syntax.InstRune1:
+				if len(inst.Rune) == 1 && inst.Rune[0] < utf8.RuneSelf {
+					return walk(inst.Out, word+string(inst.Rune[0]))
+				}
+				// Two singleton ranges, e.g. the two JSON/config quote types.
+				if len(word) == 0 && len(inst.Rune) == 4 && inst.Rune[3] < utf8.RuneSelf &&
+					inst.Rune[0] == inst.Rune[1] && inst.Rune[2] == inst.Rune[3] {
+					return walk(inst.Out, string(inst.Rune[0])) && walk(inst.Out, string(inst.Rune[2]))
+				}
+			}
+		}
+		if len(word) < 2 {
+			return false
+		}
+		out = append(out, strings.ToLower(word))
+		return true
 	}
-	return false
-}
-
-// isKeywordChar returns true for characters that form useful keyword literals.
-// Only alphanumeric and underscore; everything else is treated as a boundary.
-func isKeywordChar(ch byte) bool {
-	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-		(ch >= '0' && ch <= '9') || ch == '_'
-}
-
-// stripFlags removes a leading flag group like (?i) or (?is) from a pattern.
-func stripFlags(p string) string {
-	if !strings.HasPrefix(p, "(?") {
-		return p
+	if !walk(uint32(prog.Start), "") {
+		return nil
 	}
-	end := strings.Index(p, ")")
-	if end == -1 || end < 3 {
-		return p
-	}
-	flags := p[2:end]
-	for _, ch := range flags {
-		if ch != 'i' && ch != 's' && ch != 'm' && ch != 'U' {
-			return p // not a pure flag group (e.g. (?:...) or (?P<>...))
+	var ids []int
+	for _, word := range out {
+		id := kw.add(word)
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-	return p[end+1:]
+	return ids
 }
 
-func flushKeyword(buf *strings.Builder, keywords *[]string) {
-	s := buf.String()
-	buf.Reset()
-	if len(s) >= minKeywordLen {
-		*keywords = append(*keywords, strings.ToLower(s))
+func buildPrefilter(compiled []*rules.CompiledRule) *prefilter {
+	kw := make(keywordIndex)
+	p := &prefilter{
+		plans:       make(map[*rules.CompiledRule][]patternPlan, len(compiled)),
+		allPatterns: make(map[string]uint64, len(compiled)),
+		unfiltered:  make(map[string]bool),
 	}
+	for _, rule := range compiled {
+		n := len(rule.Patterns)
+		if n > 64 {
+			p.unfiltered[rule.ID] = true
+			continue
+		}
+		p.allPatterns[rule.ID] = (uint64(1) << n) - 1
+		plans := make([]patternPlan, n)
+		for i, pat := range rule.Patterns {
+			switch pat.Type {
+			case rules.PatternRegex:
+				// This predicate sees a masked copy, not the original source.
+				if pat.Regex != nil && !usesPrivilegeWordView(rule, pat) {
+					plans[i] = kw.regexPlan(pat.Regex)
+				}
+			case rules.PatternContains:
+				if len(pat.Value) >= 2 {
+					plans[i].required = &requirement{keyword: kw.add(foldLongS(pat.Value))}
+				}
+			}
+		}
+		p.plans[rule] = plans
+	}
+	p.words = make([]string, len(kw))
+	for word, i := range kw {
+		p.words[i] = word
+	}
+	return p
 }
+
+func (kw keywordIndex) regexPlan(expr *regexp.Regexp) patternPlan {
+	re, err := syntax.Parse(expr.String(), syntax.Perl)
+	if err != nil {
+		return patternPlan{}
+	}
+	plan := patternPlan{required: kw.required(re)}
+	if plan.required == nil {
+		return plan
+	}
+	prefix := kw.starts(re)
+	if len(prefix) == 0 {
+		return plan
+	}
+	// One preceding rune preserves ^, \A, \b and \B at the proposed
+	// start. A start at byte zero goes through the ordinary matcher.
+	// Compile on demand. Most rules never need a start probe in a
+	// given process; concurrent readers share only the immutable regexp.
+	plan.original = expr
+	plan.starts = prefix
+	plan.probe = sync.OnceValue(func() *regexp.Regexp {
+		probe, _ := regexp.Compile(`\A(?s:.)(?:` + expr.String() + `)`)
+		return probe // nil: keep the original whole-input search
+	})
+	return plan
+}
+
+// These budgets bound speculative work, never the matching input.
+// Exhausting any one falls back to the normal whole-text search.
+const (
+	probeCheckEvery = 32
+	minProbeBytes   = 2048
+	probeBytes      = 320
+	maxProbes       = 8192
+	maxProbeHits    = 512
+)
+
+// searchState lives for one input. Cache the first occurrence rather
+// than materializing (potentially thousands of) hits for common words.
+type searchState struct {
+	words    []string
+	firstPos []int
+	text     string
+	lower    *lowercaseContent
+	reader   strings.Reader
+	nonASCII bool
+}
+
+// firstPos stores -1 for absent, 0 for unknown, and offset+1 for present.
+func (s *searchState) first(id int) int {
+	if s.firstPos[id] == 0 {
+		pos := strings.Index(s.text, s.words[id])
+		if pos < 0 {
+			s.firstPos[id] = -1
+		} else {
+			s.firstPos[id] = pos + 1
+		}
+	}
+	if s.firstPos[id] < 0 {
+		return -1
+	}
+	return s.firstPos[id] - 1
+}
+
+func (s *searchState) possible(ctx context.Context, plan *patternPlan) bool {
+	if plan.required == nil {
+		return true
+	}
+	if !plan.required.possible(s) {
+		return false
+	}
+	if plan.probe == nil || len(s.text) < minProbeBytes || len(s.text) != len(s.lower.text) {
+		return true
+	}
+	probe := plan.probe()
+	if probe == nil {
+		return true
+	}
+	return s.probeStarts(ctx, plan, probe)
+}
+
+// probeStarts may reject a pattern only after ruling out every start. It
+// publishes hits only after all branches have been completely examined.
+func (s *searchState) probeStarts(ctx context.Context, plan *patternPlan, probe *regexp.Regexp) bool {
+	var hits [][]int
+	limit := min(len(s.text)/32, maxProbes)
+	for _, id := range plan.starts {
+		for off := s.first(id); off >= 0; {
+			if limit == 0 || limit%probeCheckEvery == 0 && ctx.Err() != nil {
+				return true
+			}
+			limit--
+			pos := s.lower.originalOffset(off)
+			if pos == 0 {
+				return true
+			}
+			start := pos
+			_, width := utf8.DecodeLastRuneInString(s.lower.source[:pos])
+			pos -= width
+			s.reader.Reset(s.lower.source[pos:min(len(s.lower.source), pos+probeBytes)])
+			loc := probe.FindReaderIndex(&s.reader)
+			// Do not trust a failure, a greedy match or an end assertion at a
+			// synthetic EOF, including the bytes of a possibly truncated rune.
+			if pos+probeBytes < len(s.lower.source) && s.reader.Len() < utf8.UTFMax {
+				return true
+			}
+			if loc != nil {
+				loc[0] = start
+				loc[1] += pos
+				hits = append(hits, loc)
+				if len(hits) > maxProbeHits {
+					return true
+				}
+			}
+			// Advance one byte, not one word: prefixes may overlap.
+			next := strings.Index(s.text[off+1:], s.words[id])
+			if next < 0 {
+				break
+			}
+			off += 1 + next
+		}
+	}
+	if len(hits) == 0 {
+		return false
+	}
+	// Different alternatives can start at the same offset or overlap.
+	// The full anchored regexp already chose its leftmost-first match;
+	// restore FindAll order and drop starts inside the previous match.
+	slices.SortFunc(hits, func(a, b []int) int { return cmp.Compare(a[0], b[0]) })
+	end, j := 0, 0
+	for _, loc := range hits {
+		if loc[0] >= end {
+			hits[j] = loc
+			end = loc[1]
+			j++
+		}
+	}
+	if s.lower.exact == nil {
+		s.lower.exact = make(map[*regexp.Regexp][][]int)
+	}
+	s.lower.exact[plan.original] = hits[:j]
+	return true
+}
+
+func (p *prefilter) candidates(ctx context.Context, lower *lowercaseContent, applicable []*rules.CompiledRule) (map[string]uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	masks := make(map[string]uint64, len(applicable))
+	s := searchState{
+		nonASCII: strings.IndexFunc(lower.source, func(r rune) bool { return r >= utf8.RuneSelf }) >= 0,
+		words:    p.words,
+		firstPos: make([]int, len(p.words)),
+		text:     foldLongS(lower.text),
+		lower:    lower,
+	}
+	for _, rule := range applicable {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		plans, ok := p.plans[rule]
+		if !ok {
+			masks[rule.ID] = (uint64(1) << len(rule.Patterns)) - 1
+			continue
+		}
+		var bits uint64
+		for i := range plans {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if s.possible(ctx, &plans[i]) {
+				bits |= 1 << i
+			}
+		}
+		if bits != 0 {
+			masks[rule.ID] |= bits
+		}
+	}
+	return masks, ctx.Err()
+}
+
+// U+017F folds to ASCII s in regexp but does not lowercase to it.
+// U+212A already lowercases to k. A length change disables start probes.
+func foldLongS(text string) string { return strings.ReplaceAll(text, "\u017f", "s") }

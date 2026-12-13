@@ -699,7 +699,7 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 	if len(fileWide) > 0 && r.err == nil {
 		// The keyword prefilter tells which patterns can hit the spliced
 		// text; the others need a hit in the file.
-		masks := r.patternMasks(lower)
+		masks := r.patternMasks(lower, fileWide)
 		for _, rule := range fileWide {
 			if err := r.ctx.Err(); err != nil {
 				r.err = err
@@ -790,11 +790,11 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 // (which patterns can hit it), or nil without the prefilter. It is the
 // decoder's only direct use of the prefilter; a canceled context stops it
 // and is recorded in r.err.
-func (r *decodeRun) patternMasks(lower *lowercaseContent) map[string]uint64 {
+func (r *decodeRun) patternMasks(lower *lowercaseContent, applicable []*rules.CompiledRule) map[string]uint64 {
 	if !r.prefilter {
 		return nil
 	}
-	masks, err := r.m.pf.candidatePatternMasksContext(r.ctx, lower.text)
+	masks, err := r.m.pf.candidates(r.ctx, lower, applicable)
 	if err != nil {
 		r.err = err
 	}

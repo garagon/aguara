@@ -64,7 +64,7 @@ func TestRuleSelfTestsRunThroughMatcher(t *testing.T) {
 					}
 				}
 				require.Truef(t, saw,
-					"rule %s: true_positive %q reached the rule's matchesRule predicate but the Matcher (with prefilter) did not produce a finding. This usually means extractKeywords is over-filtering — some alternation branch produced no >=minKeywordLen literal.",
+					"rule %s: true_positive %q reached the rule's matchesRule predicate but the Matcher (with prefilter) did not produce a finding. Check required literals and start offsets for missing alternatives.",
 					raw.ID, tp)
 			}
 		})

@@ -1,6 +1,7 @@
 package pattern
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -8,12 +9,15 @@ import (
 )
 
 // lowercaseContent keeps search offsets separate from original evidence offsets.
-// The sparse mapping is built only when a contains pattern actually matches.
+// The sparse mapping is built on demand, for contains hits and regexp starts.
 type lowercaseContent struct {
 	text   string
 	source string
 	mapped bool
 	shifts []lowercaseShift
+	// Exact full-expression hits for this input only. A missing entry
+	// always means the caller must run the ordinary regexp search.
+	exact map[*regexp.Regexp][][]int
 }
 
 type lowercaseShift struct {
