@@ -92,6 +92,10 @@ them pattern rules.
 
 ### Changed
 
+- First scans of large files and tool inputs spend less time matching
+  patterns. Aguara checks which literals a pattern needs and where a
+  match can start. If it cannot rule out other matches, it searches the
+  full input. This optimization does not require cached scan results.
 - The GitHub Action alias `garagon/aguara@v1` follows each release: the
   release workflow moves it to the release commit once GoReleaser has
   published the release, when the tag is the newest `v0.x.y` or `v1.x.y`
@@ -104,6 +108,9 @@ them pattern rules.
 
 ### Fixed
 
+- A custom expression that spells a literal with a hexadecimal escape or
+  matches a Unicode case variant such as long s is no longer skipped
+  because the literal prefilter read it differently from Go's regexp engine.
 - An npm policy finding now quotes the setting without its inline comment.
   With default redaction, findings in `.npmrc` keep the line numbers but
   omit the source text in their context windows.

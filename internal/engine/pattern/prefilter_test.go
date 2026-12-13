@@ -13,204 +13,57 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestExtractKeywords(t *testing.T) {
-	tests := []struct {
-		name    string
-		pattern string
-		want    []string
+// A rarer branch must not suppress a valid match on a shorter branch.
+// Check the matcher contract rather than the extractor's internal list.
+func TestPrefilterLiteralBranches(t *testing.T) {
+	for _, tc := range []struct {
+		expr    string
+		samples []string
 	}{
-		{
-			// Outer "subprocess" is required regardless of which branch of
-			// (run|call|Popen) matches, so it indexes. The alternation has a
-			// weak `run` branch (3 chars after the minKeywordLen filter), so
-			// the alternation as a whole contributes no literals: indexing
-			// "call" and "popen" would falsely filter out content matching
-			// via the `run` branch.
-			name:    "outer literal kept when alternation has weak branch",
-			pattern: `(?i)subprocess\.(run|call|Popen)`,
-			want:    []string{"subprocess"},
-		},
-		{
-			name:    "escaped metachar",
-			pattern: `(?i)\beval\s*\(`,
-			want:    []string{"eval"},
-		},
-		{
-			// Both alternations are weighed independently. (curl|wget) has
-			// two strong branches, so its literals index. (bash|sh) has a
-			// weak `sh` branch so the second alternation contributes nothing
-			// (indexing "bash" alone would falsely filter out content like
-			// `wget x | sh`).
-			name:    "alternation with weak second branch drops its literals",
-			pattern: `(?i)(curl|wget)\s+[^|]+\|\s*(bash|sh)\b`,
-			want:    []string{"curl", "wget"},
-		},
-		{
-			name:    "credential prefix",
-			pattern: `AKIA[0-9A-Z]{16}`,
-			want:    []string{"akia"},
-		},
-		{
-			name:    "github token with underscore",
-			pattern: `ghp_[a-zA-Z0-9]{36}`,
-			want:    []string{"ghp_"},
-		},
-		{
-			// `(RSA|DSA|EC|OPENSSH|PGP)?` is optional, so the regex can match
-			// content without any of those literals. Even if every branch
-			// were strong the group's literals would be untrustworthy as a
-			// filter. Only the outer required literals contribute.
-			name:    "optional alternation contributes no literals",
-			pattern: `-----BEGIN\s+(RSA|DSA|EC|OPENSSH|PGP)?\s*PRIVATE KEY`,
-			want:    []string{"begin", "private"},
-		},
-		{
-			name:    "no literals (all char classes and quantifiers)",
-			pattern: `[A-Za-z0-9+/]{40,}={0,2}`,
-			want:    nil,
-		},
-		{
-			name:    "short literals excluded",
-			pattern: `(?i)(sh|rm)\b`,
-			want:    nil,
-		},
-		{
-			// The `pwd` branch (3 chars) is weak. With no outer >=4-char
-			// literal to fall back on, the whole pattern is unfilterable:
-			// indexing on "password"/"passwd" would silently drop matches
-			// like `pwd = secret`.
-			name:    "alternation with weak branch and no outer literal is unfilterable",
-			pattern: `(?i)(password|passwd|pwd)\s*[=:]`,
-			want:    nil,
-		},
-		{
-			name:    "non-capturing group handled",
-			pattern: `(?:food|barn)baz`,
-			want:    []string{"food", "barn"},
-		},
-		{
-			name:    "dotted method call",
-			pattern: `exec\.Command\s*\(`,
-			want:    []string{"exec", "command"},
-		},
-		{
-			name:    "URL pattern",
-			pattern: `https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[a-zA-Z0-9]+`,
-			want:    []string{"https", "hooks", "slack", "services"},
-		},
-		{
-			name:    "github_pat_ with underscores",
-			pattern: `github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59}`,
-			want:    []string{"github_pat_"},
-		},
-		{
-			name:    "quantifier content skipped",
-			pattern: `[a-z]{3,10}food`,
-			want:    []string{"food"},
-		},
-		{
-			// Regression for MCPCFG_003 ("Hardcoded secrets in MCP env
-			// block"). The `API[_-]?KEY` branch yields no >=4-char literal
-			// after the char-class strip (the only runs are `api` and
-			// `key`, both 3 chars), so the alternation as a whole cannot
-			// be trusted as a filter signal. Outer literals in the rest of
-			// the pattern are all 1-char or char classes, so the entire
-			// pattern is unfilterable: the rule must be marked noKeyword
-			// or content with `API_KEY` would be silently skipped.
-			name:    "MCPCFG_003 secret pattern is unfilterable",
-			pattern: `(?i)["'][A-Z_]*(API[_-]?KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)[A-Z_]*["']\s*:\s*["'][a-zA-Z0-9_\-]{20,}["']`,
-			want:    nil,
-		},
-		{
-			// Nested alternation: inner `(A|B)` is unfilterable (both
-			// branches weak). The outer alternation then has one branch
-			// (`(A|B)`) with no literal, so the outer is also unfilterable.
-			// With no outer literal to fall back on the pattern as a whole
-			// is unfilterable.
-			name:    "nested weak alternation propagates",
-			pattern: `((A|B)|cdefgh)`,
-			want:    nil,
-		},
-		{
-			// Same nested-weak alternation, but now a strong outer literal
-			// keeps the pattern filterable on that literal alone.
-			name:    "outer literal preserved even when nested alternations collapse",
-			pattern: `\bprefix\b((A|B)|cdefgh)`,
-			want:    []string{"prefix"},
-		},
-		{
-			// When the outer regex has a strong literal, an unfilterable
-			// alternation does NOT poison the whole pattern. The outer
-			// literal remains a valid filter.
-			name:    "outer literal survives unfilterable alternation",
-			pattern: `exfiltrate\s+(a|b|c)`,
-			want:    []string{"exfiltrate"},
-		},
-		{
-			// `?` on the trailing `s` makes the `s` optional, so the
-			// required literal is "http", not "https". Indexing on
-			// "https" would falsely filter content that matches the
-			// regex via the http branch (the SSRF_002 / SSRF_006 /
-			// SSRF_009 rules tripped on this in production).
-			name:    "trailing ? makes preceding char optional",
-			pattern: `(?i)https?://`,
-			want:    []string{"http"},
-		},
-		{
-			// Top-level alternation with a weak branch. Without the
-			// pre-walk split, the walker would treat `|` as a plain
-			// boundary, drop `api` (3 chars), and index "secret" alone.
-			// Content matching via `api` would be falsely filtered.
-			name:    "top-level alternation with weak branch is unfilterable",
-			pattern: `(?i)api|secret`,
-			want:    nil,
-		},
-		{
-			// Top-level alternation, every branch strong. Both literals
-			// must be indexed: content matching via either branch must
-			// route to the rule.
-			name:    "top-level alternation with all strong branches",
-			pattern: `(?i)apikey|secret`,
-			want:    []string{"apikey", "secret"},
-		},
-		{
-			// Top-level alternation where both branches happen to repeat
-			// the same strong literal `prefix`. The branches stay
-			// filterable because each independently yields at least one
-			// keyword; `prefix` shows up in both extracted slices because
-			// the extractor walks each branch independently rather than
-			// hoisting shared text out of an AST.
-			name:    "top-level alternation with a repeated strong branch literal",
-			pattern: `(?i)prefix.*api|prefix.*secret`,
-			want:    []string{"prefix", "prefix", "secret"},
-		},
-		{
-			// `*` is even more permissive than `?` (zero or more) and
-			// must also trim the preceding character from the indexed
-			// literal.
-			name:    "trailing * makes preceding char optional",
-			pattern: `abcds*\b`,
-			want:    []string{"abcd"},
-		},
-		{
-			// `{0,3}` is an optional quantifier (zero is allowed).
-			name:    "trailing {0,n} makes preceding char optional",
-			pattern: `abcds{0,3}\b`,
-			want:    []string{"abcd"},
-		},
-		{
-			// `{1,3}` requires at least one occurrence, so the preceding
-			// character IS required.
-			name:    "trailing {1,n} keeps preceding char",
-			pattern: `abcds{1,3}\b`,
-			want:    []string{"abcds"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractKeywords(tt.pattern)
-			require.Equal(t, tt.want, got)
+		{`(?i)subprocess\.(run|call|Popen)`, []string{"subprocess.run", "subprocess.Popen", "subprocess.call"}},
+		{`(?i)\beval\s*\(`, []string{"eval ("}},
+		{`(?i)(curl|wget)\s+[^|]+\|\s*(bash|sh)\b`, []string{"wget x | sh", "curl x | bash"}},
+		{`AKIA[0-9A-Z]{16}`, []string{"AKIA" + strings.Repeat("0", 16)}},
+		{`ghp_[a-zA-Z0-9]{36}`, []string{"ghp_" + strings.Repeat("a", 36)}},
+		{`-----BEGIN\s+(RSA|DSA|EC|OPENSSH|PGP)?\s*PRIVATE KEY`, []string{"-----BEGIN PRIVATE KEY", "-----BEGIN EC PRIVATE KEY"}},
+		{`[A-Za-z0-9+/]{40,}={0,2}`, []string{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+		{`(?i)(sh|rm)\b`, []string{"sh", "rm"}},
+		{`(?i)(password|passwd|pwd)\s*[=:]`, []string{"pwd =", "password:", "passwd="}},
+		{`(?:food|barn)baz`, []string{"barnbaz", "foodbaz"}},
+		{`exec\.Command\s*\(`, []string{"exec.Command ("}},
+		{`https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[a-zA-Z0-9]+`, []string{"https://hooks.slack.com/services/T0/B0/test"}},
+		{`github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59}`, []string{"github_pat_" + strings.Repeat("a", 22) + "_" + strings.Repeat("b", 59)}},
+		{`[a-z]{3,10}food`, []string{"abcfood"}},
+		{`(?i)["'][A-Z_]*(API[_-]?KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)[A-Z_]*["']\s*:\s*["'][a-zA-Z0-9_\-]{20,}["']`, []string{"\"API_KEY\":\"abcdefghijklmnopqrst\"", "\"APIKEY\":\"abcdefghijklmnopqrst\""}},
+		{`((A|B)|cdefgh)`, []string{"A", "B", "cdefgh"}},
+		{`\bprefix\b\s+((A|B)|cdefgh)`, []string{"prefix A", "prefix cdefgh"}},
+		{`exfiltrate\s+(a|b|c)`, []string{"exfiltrate b"}},
+		{`(?i)https?://`, []string{"http://", "https://"}},
+		{`(?i)api|secret`, []string{"api", "secret"}},
+		{`(?i)apikey|secret`, []string{"apikey", "secret"}},
+		{`(?i)prefix.*api|prefix.*secret`, []string{"prefix api", "prefix secret"}},
+		{`abcds*\b`, []string{"abcd", "abcdss"}},
+		{`abcds{0,3}\b`, []string{"abcd", "abcdsss"}},
+		{`abcds{1,3}\b`, []string{"abcds", "abcdss"}},
+		{`(?i)hello`, []string{"hello"}},
+		{`(?is)hello`, []string{"hello"}},
+		{`(?:hello)`, []string{"hello"}},
+		{`(?P<name>hello)`, []string{"hello"}},
+		{`hello`, []string{"hello"}},
+		{`(?i)`, []string{"hello"}},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			r := requiredTestRule(tc.expr)
+			pf := buildPrefilter([]*rules.CompiledRule{r})
+			for _, sample := range tc.samples {
+				require.True(t, r.Patterns[0].Regex.MatchString(sample))
+				for _, pad := range []string{"", strings.Repeat("docs\n", 615)} {
+					src := pad + sample + "\n" + pad
+					mask, err := pf.candidates(t.Context(), newLowercaseContent(src), []*rules.CompiledRule{r})
+					require.NoError(t, err)
+					require.Equalf(t, uint64(1), mask[r.ID], "missing %q", sample)
+				}
+			}
 		})
 	}
 }
@@ -271,7 +124,7 @@ func TestPrefilterMatchModeAwareness(t *testing.T) {
 		Value: "(?i)exfiltrate",
 		Regex: regexp.MustCompile(`(?i)exfiltrate`),
 	}
-	// (a|b) has no >=4-char literal in any branch -> unfilterable.
+	// (a|b) has no usable literal in any branch -> unfilterable.
 	weakPat := rules.CompiledPattern{
 		Type:  rules.PatternRegex,
 		Value: "(?i)(a|b)",
@@ -297,13 +150,13 @@ func TestPrefilterMatchModeAwareness(t *testing.T) {
 	pf := buildPrefilter([]*rules.CompiledRule{anyRule, allRule, allWeakRule})
 
 	// MatchAny + unfilterable pattern -> rule always runs.
-	require.True(t, pf.noKeywordRules["ANY_MIXED"],
-		"MatchAny rule with an unfilterable pattern must be noKeyword")
+	require.True(t, pf.candidateRules("ordinary")["ANY_MIXED"],
+		"MatchAny rule with an unfilterable pattern must remain a candidate")
 
 	// MatchAll + at least one filterable pattern -> rule is filtered on the
 	// strong pattern's literal. Content lacking "exfiltrate" cannot match
 	// pattern 1, so the rule cannot match either.
-	require.False(t, pf.noKeywordRules["ALL_MIXED"],
+	require.False(t, pf.candidateRules("ordinary")["ALL_MIXED"],
 		"MatchAll rule with a strong pattern must be filterable on it")
 	got := pf.candidateRules("exfiltrate this data")
 	require.True(t, got["ALL_MIXED"], "content with 'exfiltrate' must route ALL_MIXED")
@@ -311,8 +164,8 @@ func TestPrefilterMatchModeAwareness(t *testing.T) {
 	require.False(t, got["ALL_MIXED"], "content without 'exfiltrate' must not route ALL_MIXED")
 
 	// MatchAll + every pattern unfilterable -> rule must always run.
-	require.True(t, pf.noKeywordRules["ALL_WEAK"],
-		"MatchAll rule whose every pattern is unfilterable must be noKeyword")
+	require.True(t, pf.candidateRules("ordinary")["ALL_WEAK"],
+		"MatchAll rule whose every pattern is unfilterable must remain a candidate")
 }
 
 func TestPrefilterTracksCandidatesPerPattern(t *testing.T) {
@@ -432,15 +285,7 @@ func prefilterTestFilename(rule *rules.CompiledRule) string {
 	return target
 }
 
-// TestPrefilterMCPCFG003Equivalent is a regression test for the specific
-// shape that triggered the prefilter gap: a MatchAll rule whose first
-// pattern has no >=4-char literal (env: { fragment) and whose second
-// pattern has an alternation with one weak branch (API[_-]?KEY among the
-// alternatives). Before the alternation-aware fix the rule was indexed on
-// {secret, token, password, credential} and silently filtered out content
-// like `{"env": {"API_KEY": "..."}}` because none of those four literals
-// appeared. After the fix both patterns return zero literals and the rule
-// must fall back to noKeyword so the scanner reaches the regex stage.
+// MCPCFG_003 must route even when only the short API_KEY branch occurs.
 func TestPrefilterMCPCFG003Equivalent(t *testing.T) {
 	envPat := rules.CompiledPattern{
 		Type:  rules.PatternRegex,
@@ -460,8 +305,12 @@ func TestPrefilterMCPCFG003Equivalent(t *testing.T) {
 
 	pf := buildPrefilter([]*rules.CompiledRule{rule})
 
-	require.True(t, pf.noKeywordRules["MCPCFG_003"],
-		"MCPCFG_003-shaped rule must be noKeyword: both patterns are unfilterable")
+	require.False(t, pf.candidateRules(`{"env":{"color":"blue"}}`)["MCPCFG_003"],
+		"the env key alone is not sufficient evidence")
+	for _, key := range []string{"apikey", "api_key", "api-key", "secret", "token", "password", "credential"} {
+		input := `{"env":{"` + key + `":"abcdefghijklmnopqrst"}}`
+		require.True(t, pf.candidateRules(input)[rule.ID], key)
+	}
 
 	// Content with API_KEY but none of {secret, token, password, credential}
 	// must still route to the rule. Before the fix this returned an empty
@@ -471,22 +320,31 @@ func TestPrefilterMCPCFG003Equivalent(t *testing.T) {
 		"content containing the MCPCFG_003 secret pattern must reach the rule")
 }
 
-func TestStripFlags(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"(?i)hello", "hello"},
-		{"(?is)hello", "hello"},
-		{"(?:hello)", "(?:hello)"},
-		{"(?P<name>hello)", "(?P<name>hello)"},
-		{"hello", "hello"},
-		{"(?i)", ""},
+func (p *prefilter) candidatePatternMasksContext(ctx context.Context, text string) (map[string]uint64, error) {
+	rs := make([]*rules.CompiledRule, 0, len(p.plans))
+	for r := range p.plans {
+		rs = append(rs, r)
 	}
+	return p.candidates(ctx, newLowercaseContent(text), rs)
+}
 
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			require.Equal(t, tt.want, stripFlags(tt.input))
-		})
+func (p *prefilter) candidatePatternMasks(text string) map[string]uint64 {
+	masks, err := p.candidatePatternMasksContext(context.Background(), text)
+	if err != nil {
+		panic(err)
 	}
+	return masks
+}
+
+func (p *prefilter) candidateRules(text string) map[string]bool {
+	masks := p.candidatePatternMasks(text)
+	result := make(map[string]bool)
+	for id := range p.unfiltered {
+		result[id] = true
+	}
+	for r := range p.plans {
+		mask := masks[r.ID]
+		result[r.ID] = mask != 0 && (r.MatchMode != rules.MatchAll || mask == p.allPatterns[r.ID])
+	}
+	return result
 }
