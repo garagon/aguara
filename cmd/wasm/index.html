@@ -2,6 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Aguara Scanner</title>
     <style>
         * { box-sizing: border-box; }
@@ -32,15 +33,18 @@
         .finding-meta { font-size: 0.8rem; color: #666; margin-top: 0.25rem; }
         .finding-remediation { font-size: 0.85rem; margin-top: 0.4rem; color: #374151; }
         .clean { color: #16a34a; font-weight: 600; padding: 1rem; text-align: center; }
-        .stats { font-size: 0.85rem; color: #666; margin-bottom: 0.5rem; }
+        .stats { font-size: 0.85rem; color: #666; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
         .tabs { display: flex; gap: 0; margin-top: 1.5rem; border-bottom: 2px solid #e5e7eb; }
         .tab { padding: 0.5rem 1rem; cursor: pointer; border: none; background: none; font-weight: 500; color: #6b7280; border-bottom: 2px solid transparent; margin-bottom: -2px; }
         .tab.active { color: #2563eb; border-bottom-color: #2563eb; }
         .tab-content { display: none; }
         .tab-content.active { display: block; }
         #rule-detail { margin-top: 1rem; }
+        #rule-detail:empty { display: none; }
+        #rule-list summary { cursor: pointer; }
+        #rule-list code { display: block; margin: 0.25rem 0 0.5rem; }
         .rule-search { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
-        .rule-search input { flex: 1; }
+        .rule-search input { flex: 1; min-width: 0; }
     </style>
 </head>
 <body>
@@ -85,7 +89,7 @@
 
     <div id="tab-rules" class="tab-content">
         <div class="rule-search">
-            <input id="rule-id" type="text" placeholder="Enter rule ID (e.g. PROMPT_INJECTION_001)" />
+            <input id="rule-id" type="text" aria-label="Rule ID" placeholder="Rule ID" />
             <button id="explain-btn" class="btn-secondary" disabled>Explain</button>
         </div>
         <div id="rule-list"></div>
@@ -144,9 +148,10 @@
                 const json = await aguaraScanContent(content, filename, Object.keys(opts).length ? opts : undefined);
                 const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
                 const parsed = JSON.parse(json);
+                const patterns = `${parsed.rules_loaded} pattern rules loaded`;
 
                 if (parsed.findings && parsed.findings.length > 0) {
-                    const stats = textElement('div', 'stats', `${parsed.findings.length} finding${parsed.findings.length > 1 ? 's' : ''} - ${parsed.rules_loaded} rules - ${elapsed}s`);
+                    const stats = textElement('div', 'stats', `${parsed.findings.length} finding${parsed.findings.length > 1 ? 's' : ''} - ${patterns} - ${elapsed}s`);
                     const findings = document.createDocumentFragment();
                     findings.append(stats);
                     parsed.findings
@@ -167,7 +172,8 @@
                         });
                     resultsDiv.replaceChildren(findings);
                 } else {
-                    resultsDiv.replaceChildren(textElement('div', 'clean', `No security issues found. (${parsed.rules_loaded} rules, ${elapsed}s)`));
+                    const outcome = severity ? `No findings at or above ${severity}.` : 'No findings for this input.';
+                    resultsDiv.replaceChildren(textElement('div', 'clean', `${outcome} (${patterns}, ${elapsed}s)`));
                 }
             } catch (e) {
                 resultsDiv.replaceChildren(textElement('p', 'error', `Error: ${e.message}`));
@@ -176,12 +182,31 @@
 
         // Rules tab
         function loadRuleList() {
+            const list = document.getElementById('rule-list');
             try {
-                const rules = JSON.parse(aguaraListRules());
-                const listDiv = document.getElementById("rule-list");
-                listDiv.replaceChildren(textElement('p', 'stats', `${rules.length} rules loaded`));
+                if (typeof aguaraEngineManifest !== 'function') {
+                    const rules = JSON.parse(aguaraListRules());
+                    list.replaceChildren(textElement('p', 'stats', `${rules.length} rules in the catalog`));
+                    return;
+                }
+                const {tool, catalog, requirements} = JSON.parse(aguaraEngineManifest());
+                const needs = (n, input) => `${n} ${n === 1 ? 'rule needs' : 'rules need'} ${input}`;
+                const limits = [];
+                if (requirements.multiple_files.length) limits.push(needs(requirements.multiple_files.length, 'multiple files'));
+                if (requirements.previous_scan.length) limits.push(needs(requirements.previous_scan.length, 'a previous scan'));
+                const scope = limits.length ? ` ${limits.join(' and ')}.` : '';
+                const details = document.createElement('details');
+                details.className = 'stats';
+                details.append(textElement('summary', '', `Aguara ${tool.version} build details`));
+                if (tool.commit) details.append('Commit', textElement('code', '', tool.commit));
+                details.append('Catalog digest', textElement('code', '', catalog.digest));
+                list.replaceChildren(
+                    textElement('p', '', `${catalog.detections} rules in the catalog: ${catalog.pattern_rules} pattern rules and ${catalog.analyzer_rules} analyzer rules.`),
+                    textElement('p', 'stats', `This browser scans one file at a time.${scope}`),
+                    details
+                );
             } catch (e) {
-                document.getElementById("rule-list").replaceChildren(textElement('p', 'error', e.message));
+                list.replaceChildren(textElement('p', 'error', e.message));
             }
         }
 

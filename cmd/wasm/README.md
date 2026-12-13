@@ -1,8 +1,30 @@
-# Browser rendering tests
+# Browser scanner
 
 This directory contains the bundled WASM example and its browser tests. Node
 and Playwright are test dependencies only; the example has no new runtime
 dependency.
+
+## Report the loaded engine
+
+After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the
+[build, catalog and input requirements](../../doc/output.md#engine-manifest).
+Read it once per module, not once per file. Older modules may only provide
+`aguaraListRules()`; that list does not describe scan coverage.
+
+`aguaraVersion()` returns the version reported by the manifest, or `dev` if
+unknown. When building with `-buildvcs=false`, supply both values from the
+verified checkout to identify the build:
+
+```sh
+GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false \
+  -ldflags="-X main.buildVersion=$VERSION -X main.buildCommit=$COMMIT" \
+  -o aguara.wasm ./cmd/wasm
+```
+
+An incomplete pair falls back to Go build information. The values identify
+the build; verify the artifact separately.
+
+## Browser rendering tests
 
 From this directory, install the pinned test dependencies and Chromium:
 

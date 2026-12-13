@@ -10,7 +10,54 @@ import (
 	"syscall/js"
 	"testing"
 	"time"
+
+	"github.com/garagon/aguara"
 )
+
+func TestEngineManifestJSON(t *testing.T) {
+	raw, ok := engineManifest(js.Undefined(), nil).(string)
+	if !ok {
+		t.Fatal("manifest must be a JSON string")
+	}
+	m, err := aguara.Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Tool = browserTool(m.Tool)
+	want, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != string(want) || m.StateConfigured || m.Tool.Name != "aguara" {
+		t.Fatalf("unexpected browser manifest: %s", raw)
+	}
+	if version(js.Undefined(), nil) != m.Tool.Version {
+		t.Fatal("browser version does not match the running module")
+	}
+}
+
+func TestStampedBrowserIdentity(t *testing.T) {
+	oldVersion, oldCommit := buildVersion, buildCommit
+	t.Cleanup(func() { buildVersion, buildCommit = oldVersion, oldCommit })
+	buildVersion, buildCommit = "v1.2.3", strings.Repeat("a", 40)
+	var m aguara.EngineManifest
+	if err := json.Unmarshal([]byte(engineManifest(js.Undefined(), nil).(string)), &m); err != nil {
+		t.Fatal(err)
+	}
+	want := aguara.ToolInfo{Name: "aguara", Version: buildVersion, Commit: buildCommit}
+	if m.Tool != want || version(js.Undefined(), nil) != want.Version {
+		t.Fatalf("inconsistent browser build: %+v", m.Tool)
+	}
+	fallback := aguara.ToolInfo{Name: "aguara", Version: "dev", Commit: "checkout"}
+	buildCommit = ""
+	if browserTool(fallback) != fallback {
+		t.Fatal("a version alone must not override build information")
+	}
+	buildVersion, buildCommit = "", want.Commit
+	if browserTool(fallback) != fallback {
+		t.Fatal("a commit alone must not override build information")
+	}
+}
 
 type promiseResult struct {
 	value    js.Value

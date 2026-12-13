@@ -10,11 +10,23 @@ import (
 	"github.com/garagon/aguara"
 )
 
+// Reproducible builds with -buildvcs=false can embed the checkout
+// identity at link time without depending on a separate version file.
+var buildVersion, buildCommit string
+
+func browserTool(info aguara.ToolInfo) aguara.ToolInfo {
+	if buildVersion != "" && buildCommit != "" {
+		info.Version, info.Commit = buildVersion, buildCommit
+	}
+	return info
+}
+
 func main() {
 	js.Global().Set("aguaraScanContent", js.FuncOf(scanContent))
 	js.Global().Set("aguaraScanContentAs", js.FuncOf(scanContentAs))
 	js.Global().Set("aguaraListRules", js.FuncOf(listRules))
 	js.Global().Set("aguaraExplainRule", js.FuncOf(explainRule))
+	js.Global().Set("aguaraEngineManifest", js.FuncOf(engineManifest))
 	js.Global().Set("aguaraVersion", js.FuncOf(version))
 	select {}
 }
@@ -77,9 +89,24 @@ func explainRule(this js.Value, args []js.Value) any {
 	return string(b)
 }
 
-// aguaraVersion() -> string
+// aguaraEngineManifest() -> JSON string. The browser accepts no custom
+// rules or state directory. Scan profiles do not change its catalog.
+func engineManifest(this js.Value, args []js.Value) any {
+	m, err := aguara.Manifest()
+	if err != nil {
+		return jsError(err.Error())
+	}
+	m.Tool = browserTool(m.Tool)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return jsError(err.Error())
+	}
+	return string(b)
+}
+
+// aguaraVersion() -> module version or "dev" for an unversioned build.
 func version(this js.Value, args []js.Value) any {
-	return "wasm"
+	return browserTool(aguara.ToolIdentity()).Version
 }
 
 // parseOptions extracts scan options from a JS object argument at the given index.

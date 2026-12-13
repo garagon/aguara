@@ -81,6 +81,40 @@ test('rule totals are text in both findings and clean output', async () => {
     });
 });
 
+test('the catalog distinguishes missing inputs and treats build metadata as text', async () => {
+    await withPage(async page => {
+        await page.evaluate(value => {
+            window.aguaraEngineManifest = () => JSON.stringify({
+                schema_version: '1.0', tool: {version: value, commit: 'abcdef123456'},
+                catalog: {detections: 8, pattern_rules: 3, analyzer_rules: 5, digest: value},
+                requirements: {multiple_files: ['X', 'Y'], previous_scan: ['Z']},
+                state_configured: false,
+            });
+            loadRuleList();
+        }, payload);
+        const summary = await page.locator('#rule-list').textContent();
+        assert.ok(summary.includes(payload));
+        assert.match(summary, /8 rules in the catalog/);
+        assert.match(summary, /2 rules need multiple files/);
+        assert.match(summary, /1 rule needs a previous scan/);
+        await page.locator('[data-tab="rules"]').click();
+        const details = page.locator('#rule-list details');
+        assert.equal(await details.locator('code').first().isVisible(), false);
+        await details.locator('summary').click();
+        assert.deepEqual(await details.locator('code').allTextContents(), ['abcdef123456', payload]);
+    });
+});
+
+test('older modules show only the catalog count, not scan coverage', async () => {
+    await withPage(async page => {
+        await page.evaluate(() => {
+            window.aguaraListRules = () => '[{},{}]';
+            loadRuleList();
+        });
+        assert.equal(await page.locator('#rule-list').textContent(), '2 rules in the catalog');
+    });
+});
+
 test('scan and catalog errors cannot insert markup', async () => {
     await withPage(async page => {
         await page.evaluate(value => { window.scanError = value; }, payload);
@@ -102,7 +136,7 @@ test('ordinary findings keep severity order, metadata, remediation and preview',
         assert.equal(await page.locator('.finding').first().locator('.finding-meta').first().textContent(), 'CRITICAL - Line 7 - prompt-injection');
         assert.equal(await page.locator('.finding-remediation').textContent(), 'Review permissions.');
         assert.equal(await page.locator('code').first().textContent(), match.slice(0, 120));
-        assert.match(await page.locator('.stats').first().textContent(), /^2 findings - 3 rules - /);
+        assert.match(await page.locator('.stats').first().textContent(), /^2 findings - 3 pattern rules loaded - /);
     });
 });
 
@@ -129,7 +163,7 @@ test('clean output, options, tab switching and explain still work', async () => 
         await page.locator('#severity').selectOption('high');
         await page.locator('#profile').selectOption('minimal');
         await scan(page, {findings: [], rules_loaded: 3});
-        assert.match(await page.locator('.clean').textContent(), /^No security issues found\. \(3 rules, /);
+        assert.match(await page.locator('.clean').textContent(), /^No findings at or above high\. \(3 pattern rules loaded, /);
         assert.deepEqual(await page.evaluate(() => window.scanArgs), ['Sample content', 'config.json', {minSeverity: 'high', profile: 'minimal'}]);
         await page.locator('[data-tab="rules"]').click();
         assert.ok(await page.locator('#tab-rules').isVisible());
@@ -170,8 +204,36 @@ test('real WASM scans and explains results without interpreting document HTML', 
         });
         await page.goto('http://localhost/');
         await page.waitForFunction(() => !document.getElementById('scan').disabled);
+        const {manifest, version, rules} = await page.evaluate(() => ({
+            manifest: JSON.parse(aguaraEngineManifest()), version: aguaraVersion(), rules: JSON.parse(aguaraListRules()),
+        }));
+        assert.equal(manifest.schema_version, '1.0');
+        assert.equal(manifest.tool.name, 'aguara');
+        assert.equal(manifest.tool.version, version);
+        assert.notEqual(version, 'wasm');
+        assert.equal(manifest.catalog.detections, rules.length);
+        assert.equal(manifest.catalog.pattern_rules, rules.filter(r => !r.analyzer).length);
+        assert.equal(manifest.catalog.analyzer_rules, rules.filter(r => r.analyzer).length);
+        assert.match(manifest.catalog.digest, /^sha256:[0-9a-f]{64}$/);
+        assert.equal(manifest.state_configured, false);
+        assert.ok(manifest.requirements.previous_scan.includes('RUGPULL_001'));
+        assert.ok(manifest.requirements.multiple_files.includes('TOXIC_CROSS_001'));
+        assert.match(await page.locator('#rule-list').textContent(), new RegExp(manifest.catalog.detections + ' rules in the catalog'));
+        const catalogSummary = await page.locator('#rule-list').textContent();
+        assert.ok(catalogSummary.includes(manifest.tool.version));
+        assert.ok(catalogSummary.includes(manifest.catalog.digest));
+        assert.ok(catalogSummary.includes(manifest.requirements.multiple_files.length + ' rules need multiple files'));
+        await page.locator('[data-tab="rules"]').click();
+        await page.setViewportSize({width: 320, height: 640});
+        await page.locator('#rule-list summary').click();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+            'the build identity and rule lookup must fit a narrow screen');
+        await page.locator('[data-tab="scan"]').click();
+        await page.setViewportSize({width: 1280, height: 720});
         const source = '# `<img src=x onerror=window.x=1>`\n\nwrite file overwrite modify file append to create file save to disk\n';
         const result = await page.evaluate(async content => JSON.parse(await aguaraScanContent(content, 'skill.md')), source);
+        assert.equal(result.rules_loaded, manifest.catalog.pattern_rules);
+        assert.equal(Object.hasOwn(result, 'manifest'), false);
         assert.ok(result.findings.some(f => f.rule_id === 'NLP_HEADING_MISMATCH'), JSON.stringify(result.findings.map(f => ({id: f.rule_id, name: f.rule_name}))));
         // The previous heading-to-name route was removed by the redaction fix.
         // Keep this integration control separate from hostile JSON renderer tests.
@@ -185,6 +247,7 @@ test('real WASM scans and explains results without interpreting document HTML', 
         await page.locator('#content').fill('A short paragraph about ordinary documentation.');
         await page.locator('#scan').click();
         await page.waitForFunction(() => document.querySelector('.clean') !== null);
+        assert.match(await page.locator('.clean').textContent(), /^No findings for this input\./);
         assert.equal(await page.locator('.finding').count(), 0);
         const namedScan = await page.evaluate(async () => JSON.parse(await aguaraScanContentAs(
             'Ordinary documentation.', 'sample.txt', 'example-tool'

@@ -32,6 +32,7 @@ func RuleMetadata() []rulemeta.Rule {
 				"(stored in state). If the change is intentional and benign, re-run " +
 				"the scan to ack the new baseline. If unexpected, treat the tool as " +
 				"compromised and remove it.",
+			RequiresPreviousScan: true,
 		},
 	}
 }

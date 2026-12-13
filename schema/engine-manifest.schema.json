@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/garagon/aguara/main/schema/engine-manifest.schema.json",
+  "title": "Aguara engine manifest",
+  "description": "The configured engine, not a per-file execution report or proof of authenticity. Ignore unknown properties in this 1.x contract.",
+  "type": "object",
+  "required": ["schema_version", "tool", "catalog", "requirements", "state_configured", "config_problem_count"],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": "string", "enum": ["aguara"]},
+        "version": {"type": "string", "minLength": 1},
+        "commit": {"type": "string", "minLength": 1}
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "required": ["detections", "pattern_rules", "analyzer_rules", "digest"],
+      "properties": {
+        "detections": {"type": "integer", "minimum": 0},
+        "pattern_rules": {"type": "integer", "minimum": 0},
+        "analyzer_rules": {"type": "integer", "minimum": 0},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
+    "requirements": {
+      "type": "object",
+      "description": "Sorted IDs from the effective catalog. Other rules can still be limited by filename or content.",
+      "required": ["multiple_files", "previous_scan"],
+      "properties": {
+        "multiple_files": {
+          "description": "Rules requiring related files in the same scan.",
+          "$ref": "#/definitions/ruleIds"
+        },
+        "previous_scan": {
+          "description": "Rules requiring a prior observation of the same target.",
+          "$ref": "#/definitions/ruleIds"
+        }
+      }
+    },
+    "state_configured": {
+      "type": "boolean",
+      "description": "A state directory was configured. This does not guarantee that history exists or is readable."
+    },
+    "config_problem_count": {
+      "type": "integer", "minimum": 0,
+      "description": "Configuration problems skipped in lenient mode. No rule content or file paths are included."
+    }
+  },
+  "definitions": {
+    "ruleIds": {
+      "type": "array", "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}

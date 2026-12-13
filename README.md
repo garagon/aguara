@@ -98,7 +98,7 @@ Use [local exports](doc/inventory.md) for listings and requests. Aguara can
 check a captured `SKILL.md` against the server's manifest without contacting
 the server. A matching file does not tell you whether the agent used it.
 
-**Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown, and JSON reports carry a schema version, with JSON Schemas in [schema/](schema/). The Go library scans content in-process. See [Reports and integrations](doc/output.md).
+**Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown. Use the [JSON Schemas](schema/) or [scan in Go](doc/output.md#go-library). In the next release, Go and browser integrations can [compare rule catalogs](doc/output.md#engine-manifest) and see which checks need more than a single file.
 
 ## Why You Can Rely on It
 

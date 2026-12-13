@@ -6,8 +6,13 @@ on:
     paths:
       - "cmd/wasm/**"
       - "internal/engine/**"
+      - "internal/rulecatalog/**"
       - "internal/rulemeta/**"
+      - "internal/types/identity.go"
       - "aguara.go"
+      - "identity.go"
+      - "manifest.go"
+      - "schema/engine-manifest.schema.json"
       - "go.mod"
       - "go.sum"
       - ".github/workflows/wasm-ui.yml"
