@@ -141,13 +141,23 @@ func (r *instructionReader) addSkill(item object, listed bool) string {
 	for file := range s.manifest {
 		r.files[file] = append(r.files[file], s)
 	}
-	if listed {
-		if r.byName[name] != nil {
-			return "ambiguous_name"
-		}
-		r.byName[name] = s
+	if r.names[name] {
+		return "ambiguous_name"
 	}
+	r.names[name] = true
 	return ""
+}
+
+// Called only after rejecting ambiguous names. A direct lookup adds
+// evidence, not a new member of the server's advertised listing.
+func (r *instructionReader) listedSkills() map[string]*skillEntry {
+	listed := make(map[string]*skillEntry)
+	for _, s := range r.skills {
+		if s.Listed {
+			listed[s.Name] = s
+		}
+	}
+	return listed
 }
 
 func resourceValue(m object) (value string, binary, valid bool) {

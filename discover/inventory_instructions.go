@@ -61,7 +61,7 @@ type instructionReader struct {
 	prompts  map[string]promptEntry
 	received map[string]bool
 	skills   map[string]*skillEntry // keyed by the exact URI, never by display name
-	byName   map[string]*skillEntry
+	names    map[string]bool
 	files    map[string][]*skillEntry
 }
 
@@ -72,7 +72,7 @@ func newInstructionReader(kind string) *instructionReader {
 		r.received = make(map[string]bool)
 	} else {
 		r.skills = make(map[string]*skillEntry)
-		r.byName = make(map[string]*skillEntry)
+		r.names = make(map[string]bool)
 		r.files = make(map[string][]*skillEntry)
 	}
 	return r

@@ -131,9 +131,7 @@ func (c *capture) compare(old *capture) {
 	case "prompts":
 		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
 	case "skills":
-		// Only complete listings with unambiguous labels reach here. Report
-		// URI replacements under that label; a lookup alone is not a listing.
-		compareEntries(d, c.instructions.byName, old.instructions.byName, skillChanges)
+		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), skillChanges)
 	default:
 		compareEntries(d, c.tools, old.tools, d.toolChanges)
 	}

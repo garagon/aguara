@@ -313,13 +313,19 @@ func TestInventoryInstructionsSkillIdentity(t *testing.T) {
 	uri := "https://private-marker.invalid/review/SKILL.md"
 	second["uri"] = uri
 	second["resources"] = []object{remoteFile(uri, remoteText)}
-	r := instructionReport(t, captureJSON(remoteList(orig, second), remoteRead(uri, remoteText)), "", "ambiguous_name")
-	require.Len(t, r["skills"], 2)
-	var states []any
-	for _, row := range r["skills"].([]any) {
-		states = append(states, row.(object)["entry_status"])
+	get := func(e object) string {
+		return instructionPair("skills/get", object{"uri": e["uri"]}, object{"skill": e})
 	}
-	require.ElementsMatch(t, []any{"verified", "not_read"}, states)
+	require.Len(t, instructionReport(t, captureJSON(get(orig), get(orig)), "")["skills"], 1)
+	for _, pair := range []string{remoteList(orig, second), remoteList(orig) + "," + get(second), get(orig) + "," + get(second)} {
+		r := instructionReport(t, captureJSON(pair, remoteRead(uri, remoteText)), "", "ambiguous_name")
+		require.Len(t, r["skills"], 2)
+		var states []any
+		for _, row := range r["skills"].([]any) {
+			states = append(states, row.(object)["entry_status"])
+		}
+		require.ElementsMatch(t, []any{"verified", "not_read"}, states)
+	}
 	require.Contains(t, compare(second)["review"], "uri")
 }
 
