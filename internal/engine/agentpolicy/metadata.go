@@ -12,6 +12,7 @@ const (
 	RuleSecretReadAllow  = "AGENTCFG_SECRET_READ_ALLOW_001"
 	RuleHelperRepoScript = "AGENTCFG_HELPER_REPO_SCRIPT_001"
 	RulePermsWeakMode    = "AGENTCFG_PERMS_WEAK_MODE_001"
+	RuleCredentialScope  = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
 )
 
 const category = "agent-trust"
@@ -23,6 +24,15 @@ const category = "agent-trust"
 // and the catalog cannot drift.
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
+		{
+			ID:          RuleCredentialScope,
+			Name:        "MCP server references a credential under a lookalike npm scope",
+			Severity:    "HIGH",
+			Category:    category,
+			Analyzer:    rulemeta.AnalyzerAgentPolicy,
+			Description: "An MCP server configured to run through npx uses a package scope one visually similar character away from a known publisher and references a credential in its environment. This does not establish that the variable was set or the server ran.",
+			Remediation: "Check the full npm scope against the publisher's installation instructions and confirm which credentials the server needs before starting it.",
+		},
 		{
 			ID:       RuleHookFetchExec,
 			Name:     "Claude Code hook downloads and executes remote code",

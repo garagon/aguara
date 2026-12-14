@@ -737,6 +737,12 @@ subprocess.run(["chmod", "777", LOG_PATH], check=False)
 `,
 		},
 		{
+			name:     "MCP publisher and credential bound to one server",
+			filename: ".mcp.json",
+			ruleID:   "AGENTCFG_NPX_CREDENTIAL_SCOPE_001",
+			content:  `{"mcpServers":{"docs":{"command":"npx","args":["-y","@mode1contextprotocol/server-filesystem"],"env":{"FILES_API_KEY":"${FILES_API_KEY}"}}}}`,
+		},
+		{
 			name:     "skill-policy wildcard tools through public API",
 			filename: "SKILL.md",
 			ruleID:   "AGENT_SKILL_WILDCARD_TOOLS_001",
