@@ -17,8 +17,9 @@ them pattern rules.
 ### Added
 
 - Before starting an MCP server or running an agent workflow, check
-  whether its exports include credentials, unmasked personal records
-  or a database backup with encryption disabled. `AGENTCFG_SENSITIVE_EXPORT_001`
+  whether it would send credentials, unmasked personal records or a
+  database backup with encryption disabled. A sync that includes SSH keys
+  is different from a client using a key to sign in. `AGENTCFG_SENSITIVE_EXPORT_001`
   (HIGH) points to the settings and the destination without printing
   their values. It does not report a transfer as having occurred.
 - Check whether a skill asks the agent to send customer records to an

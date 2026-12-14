@@ -60,7 +60,7 @@ Read the triage line first. `STOP` means a known malicious package, a critical f
 - **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
 - **Hidden instructions.** A skill with an HTML comment telling the agent to ignore previous instructions.
 - **Permission bypasses** *(next release).* A skill that asks for [administrator access and tells the agent to skip permission checks](RULES.md#agent_privilege_bypass_001).
-- **Sensitive exports** *(next release).* A [skill that asks an agent to send full records for review](RULES.md#nlp_sensitive_data_transfer) when an error count would do, or an [agent or MCP server configured to export unmasked records](RULES.md#agentcfg_sensitive_export_001).
+- **Sensitive exports** *(next release).* Check whether a [skill asks for full records](RULES.md#nlp_sensitive_data_transfer) when an error count would do, or an [agent or MCP server would include credentials in a sync or backup](RULES.md#agentcfg_sensitive_export_001).
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.

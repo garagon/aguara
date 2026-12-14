@@ -91,6 +91,7 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		return agentExports(ctx, file, root), ctx.Err()
 	}
 	export = (export || escaped) && root.automatic()
+	credentialExports := export && root.allowsCredentials()
 	disabled := make(map[string]bool)
 	if v, ok := root["disabledMcpServers"]; ok {
 		var names []string
@@ -123,7 +124,7 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 				}
 			}
 			if export {
-				if f, ok := serverExport(ctx, file, srv, fields); ok {
+				if f, ok := serverExport(ctx, file, srv, fields, credentialExports); ok {
 					hits = append(hits, f)
 				}
 			}

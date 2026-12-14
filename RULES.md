@@ -457,18 +457,26 @@ whether it needs the raw records. The report redacts both values.
 
 - In the same MCP files, Aguara checks a local server's `env`. For
   example, `INCLUDE_CREDENTIALS=true` alongside `EXPORT_ENDPOINT`
-  requests credentials in the export. An API key used for authentication
-  alone does not count. The variables are server-specific, not part of
-  the MCP protocol. Settings from different servers are never combined.
+  requests credentials in the export. Aguara also flags a full environment
+  sync that includes SSH keys or cloud credentials, Git token sync with
+  SSH key forwarding, and a local vault export that forwards the root
+  token along with all secrets. An API key used for authentication alone
+  does not count. These variables are server-specific, not part of MCP.
+  Settings from different servers are never combined.
 - In `agent.json`, `agent-config.json` or `manifest.json`, Aguara looks
-  for a named agent with `db.read` and `api.call` capabilities. It checks
-  explicit export, sync and replication settings. It also recognizes
-  a simple query for sensitive rows immediately followed by an HTTP
-  POST of a full dataset in the same workflow.
+  for a named agent with `api.call` and the relevant read capability.
+  With `db.read` it checks exports, sync and replication, as well as
+  a query for sensitive rows followed immediately by a full dataset POST.
+  With `credential.read` or `process.env`, a workflow may select several
+  secrets and then reference a credential collection in a POST body.
+  One intervening key-file read is allowed with `file.read`. A separate
+  short form requires two distinct credential stores read for backup
+  followed immediately by a remote backup upload. Steps from different
+  lists are never combined.
 
 This is a configuration review, not proof of a transfer. The check
 does not resolve URLs or variables, follow arbitrary SQL or establish
-that a request body contains the query results. It skips recognized
+that a request body contains the selected data. It skips recognized
 disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 
 | Rule | Severity | Source | Name |
