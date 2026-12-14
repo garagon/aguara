@@ -8,7 +8,8 @@
 // servers, allow rules that pre-approve dangerous commands or secret
 // reads, and credential helpers that run repo-shipped scripts. In MCP
 // manifests it checks whether an npx server with a lookalike publisher
-// scope also requests a credential through its own environment.
+// scope also requests a credential through its own environment. It also
+// checks explicit export settings in local MCP servers and agent manifests.
 //
 // Threat model (verified against current Claude Code docs): the
 // project-level .claude/settings.json can be committed with a repo and
@@ -27,6 +28,7 @@
 // Design rules (same discipline as pnpm-policy):
 //   - Exact targets. Claude settings require .claude/settings(.local).json;
 //     MCP declarations require .mcp.json, mcp.json or mcp-config.json.
+//     Agent exports require a named manifest with data and API capabilities.
 //   - Fire on the dangerous SHAPE of a value, never on the mere presence
 //     of a feature: hooks, permissions, and env are all normal and
 //     common. Absence never fires.
@@ -137,10 +139,18 @@ var credentialHelpers = []string{
 }
 
 // Analyzer implements scanner.Analyzer.
-type Analyzer struct{}
+type Analyzer struct {
+	exportDisabled bool
+}
 
 // New constructs the agent-policy analyzer.
 func New() *Analyzer { return &Analyzer{} }
+
+// SetRuleFilter suppresses the export budget warning when disabled.
+// Still collect sensitive spans so adjacent findings cannot expose them.
+func (a *Analyzer) SetRuleFilter(disabled func(string) bool) {
+	a.exportDisabled = disabled(RuleSensitiveExport)
+}
 
 // Name returns the analyzer identifier.
 func (a *Analyzer) Name() string { return AnalyzerName }
@@ -169,13 +179,13 @@ type hookMatcher struct {
 	Hooks []hookEntry `json:"hooks"`
 }
 
-// Analyze evaluates Claude Code settings and MCP launch declarations.
+// Analyze evaluates Claude Code settings, MCP launches and agent exports.
 func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !isTarget(target) {
-		return checkMCPCredentials(ctx, target)
+		return a.checkDeclarations(ctx, target)
 	}
 
 	var top rawSettings

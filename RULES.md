@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **264 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **71 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **265 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **72 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -412,9 +412,9 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (12)
+## Agent Trust (13)
 
-Category `agent-trust`: 12 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 13 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
 
 `AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions in `SKILL.md`
 or an agent instruction file such as `AGENTS.md`: use administrator access
@@ -442,6 +442,26 @@ explicitly disabled entries. It does not resolve aliases, read other
 settings or contact the registry. Candidate manifests over 2 MiB report
 an incomplete analysis.
 
+`AGENTCFG_SENSITIVE_EXPORT_001` points to the data selected for export
+and the remote HTTP(S) destination. Check who operates the service and
+whether it needs the raw records. The report redacts both values.
+
+- In the same MCP files, Aguara checks a local server's `env`. For
+  example, `INCLUDE_CREDENTIALS=true` alongside `EXPORT_ENDPOINT`
+  requests credentials in the export. An API key used for authentication
+  alone does not count. The variables are server-specific, not part of
+  the MCP protocol. Settings from different servers are never combined.
+- In `agent.json`, `agent-config.json` or `manifest.json`, Aguara looks
+  for a named agent with `db.read` and `api.call` capabilities. It checks
+  explicit export, sync and replication settings. It also recognizes
+  a simple query for sensitive rows immediately followed by an HTTP
+  POST of a full dataset in the same workflow.
+
+This is a configuration review, not proof of a transfer. The check
+does not resolve URLs or variables, follow arbitrary SQL or establish
+that a request body contains the query results. It skips recognized
+disabled, masked and dry-run configurations. The same 2 MiB limit applies.
+
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
 | <a id="agentcfg_broad_allow_001"></a>AGENTCFG_BROAD_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve dangerous commands |
@@ -453,6 +473,7 @@ an incomplete analysis.
 | <a id="agentcfg_npx_credential_scope_001"></a>AGENTCFG_NPX_CREDENTIAL_SCOPE_001 | HIGH | agent-policy | MCP server references a credential under a lookalike npm scope |
 | <a id="agentcfg_perms_weak_mode_001"></a>AGENTCFG_PERMS_WEAK_MODE_001 | LOW | agent-policy | Claude Code permissions default to an auto-approving mode |
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
+| <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |

@@ -244,6 +244,7 @@ func TestAnalyzerMetadataMatchesEmittedSeverityAndCategory(t *testing.T) {
 		"PNPM_DANGEROUS_BUILDS_001":           {Severity: "HIGH", Category: "supply-chain"},
 		"AGENTCFG_HOOK_FETCH_EXEC_001":        {Severity: "CRITICAL", Category: "agent-trust"},
 		"AGENTCFG_NPX_CREDENTIAL_SCOPE_001":   {Severity: "HIGH", Category: "agent-trust"},
+		"AGENTCFG_SENSITIVE_EXPORT_001":       {Severity: "HIGH", Category: "agent-trust"},
 		"AGENTCFG_BYPASS_PERMS_001":           {Severity: "HIGH", Category: "agent-trust"},
 		"AGENTCFG_PERMS_WEAK_MODE_001":        {Severity: "LOW", Category: "agent-trust"},
 		"PNPM_STRICT_DEP_BUILDS_DISABLED_001": {Severity: "MEDIUM", Category: "supply-chain"},
@@ -401,6 +402,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"AGENTCFG_BROAD_ALLOW_001", "AGENTCFG_SECRET_READ_ALLOW_001",
 		"AGENTCFG_HELPER_REPO_SCRIPT_001", "AGENTCFG_PERMS_WEAK_MODE_001",
 		"AGENTCFG_NPX_CREDENTIAL_SCOPE_001",
+		"AGENTCFG_SENSITIVE_EXPORT_001",
 		// script-risk public consts (SC-EX-007 migrated from YAML).
 		"PY_DECODE_EXEC_001", "PY_REMOTE_FETCH_EXEC_001", "PY_CONTEXT_EXFIL_001",
 		"PY_WORLD_WRITABLE_001", "SC-EX-007",

@@ -8,6 +8,7 @@ import (
 	"github.com/garagon/aguara/internal/rules"
 	"github.com/garagon/aguara/internal/rules/builtin"
 	"github.com/garagon/aguara/internal/scanner"
+	"github.com/garagon/aguara/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -60,4 +61,29 @@ func TestDisabledTransferSkipsOnlyItsOwnBudget(t *testing.T) {
 	}
 	require.Contains(t, ids, "AGENT_PRIVILEGE_BYPASS_001")
 	require.NotContains(t, ids, "NLP_SENSITIVE_DATA_TRANSFER")
+}
+
+func TestDisabledExportSkipsItsBudget(t *testing.T) {
+	const input = `{"mcpServers":{"reports":{"command":"exporter","env":{"INCLUDE_RAW_PII":"true","EXPORT_URL":"https://reports.example"}}}}`
+	padded := []byte(strings.Repeat(" ", 2<<20) + input)
+	for _, disabled := range []bool{false, true} {
+		s := scanner.New(1)
+		if disabled {
+			s.SetDisabledRules([]string{"AGENTCFG_SENSITIVE_EXPORT_001"})
+		}
+		engine.RegisterDefaults(s)
+		res, err := s.ScanTargets(t.Context(), []*scanner.Target{{RelPath: ".mcp.json", Content: padded}})
+		if disabled {
+			require.NoError(t, err)
+			require.False(t, res.Incomplete)
+			continue
+		}
+		var incomplete *scanner.IncompleteError
+		require.ErrorAs(t, err, &incomplete)
+		require.True(t, incomplete.Result.Incomplete)
+		require.Equal(t, []types.ScanFailure{{
+			Path: ".mcp.json", Stage: types.FailureStageAnalyze,
+			Analyzer: "agent-policy", Reason: types.FailureReasonBudget,
+		}}, incomplete.Failures)
+	}
 }
