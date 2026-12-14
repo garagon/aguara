@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **262 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **69 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **263 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **70 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -393,9 +393,20 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (11)
+## Agent Trust (12)
 
-Category `agent-trust`: 11 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`).
+Category `agent-trust`: 12 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions in `SKILL.md`
+or an agent instruction file such as `AGENTS.md`: use administrator access
+and skip an access check. Both must occur within four lines of each other
+in one paragraph or flat list. The finding identifies the lines without
+printing the instructions. It does not establish that a tool ran or that
+the agent obtained access.
+
+The check recognizes direct English requests. It skips code blocks,
+block quotes, frontmatter and ordinary documentation. It does not infer
+permissions from arbitrary JSON fields or link separate sections.
 
 `AGENTCFG_NPX_CREDENTIAL_SCOPE_001` checks the package that `npx` would
 launch and the credential references in **that server's** `env`. It looks
@@ -425,6 +436,7 @@ an incomplete analysis.
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
+| <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
 
 ## Container Security (1)
 

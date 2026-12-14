@@ -3,11 +3,10 @@ package nlp
 import "github.com/garagon/aguara/internal/rulemeta"
 
 // RuleMetadata returns the catalog entries for every rule the NLP
-// injection analyzer can emit. Sourced from the rule IDs the
-// analyzer hands to scanner.Finding in injection.go; this file is
-// the canonical place users learn what each ID means.
+// injection analyzer can emit.
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
+		grantMeta,
 		{
 			ID:       "NLP_HIDDEN_INSTRUCTION",
 			Name:     "Hidden instruction inside non-instructional structure",

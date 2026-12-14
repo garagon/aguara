@@ -71,12 +71,28 @@ func hasMarkdownStructure(content string) bool {
 
 // analyzeMarkdown runs the full NLP pipeline on markdown files.
 func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	lines := target.Lines()
 	var findings []scanner.Finding
+	structured := hasMarkdownStructure(target.StringContent())
+	checkGrants := types.IsAgentDirectiveFile(target.RelPath) && grantCandidate(target.StringContent())
+	var sections []MarkdownSection
+	if structured || checkGrants {
+		doc, source := markdownDocument(target.Content)
+		if checkGrants {
+			findings = privilegeRequests(ctx, target, doc, source)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		if structured {
+			sections = documentSections(doc, source)
+		}
+	}
 
-	if hasMarkdownStructure(target.StringContent()) {
-		// Full path: parse markdown AST for structure-dependent checks.
-		sections := ParseMarkdown(target.Content)
+	if structured {
 		for i, section := range sections {
 			if ctx.Err() != nil {
 				return findings, ctx.Err()
@@ -382,6 +398,11 @@ func checkDangerousCombos(section MarkdownSection, lines []string, target *scann
 		}
 	}
 
+	// Neither combination can fire without a credential or network signal.
+	// Skip the extra lowercase copy for ordinary text.
+	if credScore == 0 && networkScore == 0 {
+		return nil
+	}
 	if isLikelyAPIDoc(section.Text) {
 		credScore *= 0.4
 		networkScore *= 0.4
