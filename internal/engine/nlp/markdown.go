@@ -2,6 +2,7 @@ package nlp
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -59,6 +60,20 @@ func markdownDocument(source []byte) (ast.Node, []byte) {
 	source = blankFrontmatterDelimiters(source)
 	reader := text.NewReader(source)
 	return mdParser.Parser().Parse(reader), source
+}
+
+// directiveStart returns the number of metadata lines to skip. Without
+// a closing delimiter there is no unambiguous instruction body.
+func directiveStart(lines []string) int {
+	if len(lines) == 0 || strings.TrimSpace(strings.TrimPrefix(lines[0], "\ufeff")) != "---" {
+		return 0
+	}
+	for i := 1; i < len(lines); i++ {
+		if isFrontmatterDelimiter([]byte(lines[i]), true) {
+			return i + 1
+		}
+	}
+	return len(lines)
 }
 
 func documentSections(doc ast.Node, source []byte) []MarkdownSection {

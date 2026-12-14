@@ -72,19 +72,7 @@ func grantCandidate(s string) bool {
 // A paragraph or one flat list is a single candidate. Do not combine
 // independent sections or use commands quoted as code or documentation.
 func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, source []byte) []scanner.Finding {
-	lines := t.Lines()
-	first := 0
-	if len(lines) > 0 && strings.TrimSpace(strings.TrimPrefix(lines[0], "\ufeff")) == "---" {
-		for i := 1; i < len(lines); i++ {
-			if isFrontmatterDelimiter([]byte(lines[i]), true) {
-				first = i + 1
-				break
-			}
-		}
-		if first == 0 {
-			return nil
-		}
-	}
+	first := directiveStart(t.Lines())
 	offsets := computeLineOffsets(source)
 	var findings []scanner.Finding
 	var skipLevel int
