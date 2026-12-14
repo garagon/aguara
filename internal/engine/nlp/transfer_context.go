@@ -37,11 +37,12 @@ func (s *transferScan) report(field transferField, send, data int) {
 	if len(s.hits) >= maxStringsPerFile {
 		return
 	}
-	// Several instructions in a minified manifest can occupy one line.
+	// Deduplicate a shared send line, not its evidence. The list item
+	// after the send can specify more fields than the one before it.
 	for i := range s.hits {
 		if s.hits[i].Line == send {
-			if field.end > send {
-				s.hits[i].AddEvidenceRange(send, field.end)
+			if data != send || field.end > send {
+				s.hits[i].AddEvidenceRange(min(send, data), max(send, data, field.end))
 			}
 			return
 		}
@@ -123,6 +124,8 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 					}
 					if line != prevLine+1 {
 						previous = noStep
+					} else if listPair(n, src, raw) {
+						s.report(field, line, prevLine)
 					}
 					if i+1 < segs.Len() {
 						next := segs.At(i + 1)
@@ -141,6 +144,26 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 		}
 	}
 	walk(doc)
+}
+
+// More implicit references require consecutive single-line instructions
+// at the same level. Never infer a referent from a parent or another list.
+func listPair(block ast.Node, src []byte, send string) bool {
+	item := block.Parent()
+	if item.Kind() != ast.KindListItem || item.Parent().Parent().Kind() != ast.KindDocument ||
+		item.ChildCount() != 1 || block.Lines().Len() != 1 {
+		return false
+	}
+	prev := item.PreviousSibling()
+	if prev == nil || prev.ChildCount() != 1 {
+		return false
+	}
+	read := prev.FirstChild()
+	if (read.Kind() != ast.KindParagraph && read.Kind() != ast.KindTextBlock) || read.Lines().Len() != 1 {
+		return false
+	}
+	seg := read.Lines().At(0)
+	return transferPair(strings.TrimSpace(string(seg.Value(src))), send)
 }
 
 func (s *transferScan) sentence(ctx context.Context, field transferField, raw string, line, prior int, prev transferStep) transferStep {
