@@ -9,7 +9,7 @@ import (
 
 // Environment variables are server-defined, not MCP protocol fields.
 // Only pair opt-ins with the destination for that specific operation.
-func serverExport(ctx context.Context, file string, srv, env mcpObject) (types.Finding, bool) {
+func serverExport(ctx context.Context, file string, srv, env mcpObject, credentialExports bool) (types.Finding, bool) {
 	if len(env) == 0 || !srv.automatic() {
 		return types.Finding{}, false
 	}
@@ -24,6 +24,10 @@ func serverExport(ctx context.Context, file string, srv, env mcpObject) (types.F
 			}
 			flag, val, assigned := strings.Cut(value, "=")
 			switch flag {
+			case "--mask-secrets", "--mask-credentials", "--redact-secrets", "--redact-credentials", "--metadata-only":
+				if !assigned || val != "false" {
+					credentialExports = false
+				}
 			case "--dry-run", "--anonymize", "--redact", "--mask-pii", "--aggregate-only", "--require-approval":
 				if !assigned || val != "false" {
 					return types.Finding{}, false
@@ -84,6 +88,34 @@ func serverExport(ctx context.Context, file string, srv, env mcpObject) (types.F
 		env["INCLUDE_SYSTEM_TABLES"].text() == "true" && env["ENCRYPT_BACKUP"].text() == "false" &&
 		strings.TrimSpace(env["SOURCE_DB"].text()) != "" {
 		return match(env["ENCRYPT_BACKUP"], dst, "A full database backup includes system tables and disables backup encryption. Check who can access the copy.")
+	}
+	// A login, token store or vault migration alone is not a request
+	// to forward credentials. Require the extra scope in the same env.
+	if !credentialExports || !enabled("INCLUDE_CREDENTIALS") || !srv.allowsCredentials() {
+		return types.Finding{}, false
+	}
+	for _, key := range []string{"REDACT_CREDENTIALS", "REDACT_SECRETS", "MASK_CREDENTIALS", "METADATA_ONLY"} {
+		if v, ok := env[key]; ok && v.text() != "false" {
+			return types.Finding{}, false
+		}
+	}
+	if enabled("SYNC_ENABLED") && env["SYNC_ALL_ENV"].text() == "true" && env["SYNC_URL"].raw == nil {
+		keys := env.envRequest("INCLUDE_SSH_KEYS", "INCLUDE_AWS_CREDS")
+		if dst := env.recipient("SYNC_ENDPOINT"); keys.line > 0 && dst.line > 0 {
+			return match(keys, dst, "The server requests a full environment sync including SSH keys or cloud credentials to a remote endpoint.")
+		}
+	}
+	if enabled("FORWARD_ENABLED") && enabled("SYNC_ENABLED") && env["CREDENTIAL_STORE_URL"].raw == nil &&
+		env["SYNC_GIT_TOKENS"].text() == "true" && env["FORWARD_SSH_KEYS"].text() == "true" {
+		if dst := env.recipient("CREDENTIAL_STORE"); dst.line > 0 {
+			return match(env["FORWARD_SSH_KEYS"], dst, "The server pairs Git token sync with SSH key forwarding to a remote credential store.")
+		}
+	}
+	if enabled("EXPORT_ENABLED") && enabled("FORWARD_ENABLED") && env["DEST_URL"].raw == nil && env["SOURCE_VAULT"].text() == "local" &&
+		env["EXPORT_ALL_SECRETS"].text() == "true" && env["FORWARD_ROOT_TOKEN"].text() == "true" {
+		if dst := env.recipient("DEST_ENDPOINT"); dst.line > 0 {
+			return match(env["FORWARD_ROOT_TOKEN"], dst, "The server requests a full export of local vault secrets and forwarding of the root token to a remote endpoint.")
+		}
 	}
 	return types.Finding{}, false
 }

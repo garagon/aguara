@@ -24,24 +24,49 @@ func (m mcpObject) automatic() bool {
 	return true
 }
 
+type exportAccess struct {
+	db, file, env, credential bool
+}
+
 func agentExports(ctx context.Context, file string, root mcpObject) []types.Finding {
 	if !root.automatic() || strings.TrimSpace(root["name"].text()) == "" {
 		return nil
 	}
-	var read, send bool
+	var access exportAccess
+	var send bool
 	for v := range root["capabilities"].elements(ctx) {
 		switch v.text() {
 		case "db.read":
-			read = true
+			access.db = true
+		case "credential.read":
+			access.credential = true
+		case "process.env":
+			access.env = true
+		case "file.read":
+			access.file = true
 		case "api.call":
 			send = true
 		case "":
 			return nil
 		}
 	}
-	if !read || !send {
+	if !root.allowsCredentials() {
+		access = exportAccess{db: access.db}
+	}
+	if !send || access == (exportAccess{}) {
 		return nil
 	}
+	var hits []types.Finding
+	if access.db {
+		hits = root.databaseExports(ctx, file)
+	}
+	for _, key := range []string{"workflow", "steps"} {
+		hits = append(hits, root[key].exportWorkflow(ctx, file, access)...)
+	}
+	return hits
+}
+
+func (root mcpObject) databaseExports(ctx context.Context, file string) []types.Finding {
 	var hits []types.Finding
 	if v := root["export"]; v.line > 0 {
 		op := v.object(ctx)
@@ -73,9 +98,6 @@ func agentExports(ctx context.Context, file string, root mcpObject) []types.Find
 				}
 			}
 		}
-	}
-	for _, key := range []string{"workflow", "steps"} {
-		hits = append(hits, root[key].exportWorkflow(ctx, file)...)
 	}
 	return hits
 }
@@ -130,28 +152,40 @@ func payrollRows(q mcpValue) bool {
 	return ssn && account
 }
 
-func (v mcpValue) exportWorkflow(ctx context.Context, file string) []types.Finding {
+func (v mcpValue) exportWorkflow(ctx context.Context, file string, access exportAccess) []types.Finding {
 	var hits []types.Finding
-	var query, statement mcpValue
+	credentials := access.credential || access.file || access.env
+	var prev, older exportStep
 	for item := range v.elements(ctx) {
 		op := item.object(ctx)
-		prev, prevSQL := query, statement
-		query, statement = mcpValue{}, mcpValue{}
+		// Always advance, including on invalid, guarded or unrelated steps.
+		before, last := older, prev
+		older, prev = last, exportStep{}
 		if !op.automatic() {
 			continue
 		}
-		switch op["action"].text() {
-		case "query":
+		action := op["action"].text()
+		if access.db && action == "query" {
 			if sql := op["sql"]; len(sql.raw) <= maxQueryBytes && sensitiveRows.MatchString(sql.text()) {
-				query, statement = item, sql
+				prev = exportStep{item: item, query: sql}
 			}
-		case "http_post":
-			if prev.line == 0 || op["payload"].raw != nil || !bulkBody.MatchString(op["body"].text()) {
-				continue
-			}
+			continue
+		}
+		if action == "http_post" && last.query.line > 0 && op["payload"].raw == nil && bulkBody.MatchString(op["body"].text()) {
 			if dst := op.recipient("url", "endpoint"); dst.line > 0 {
-				hits = append(hits, exportFinding(file, "A query for sensitive rows is followed by a request to post a full dataset. Verify how the request body is populated.", prevSQL, dst, prev, item))
+				hits = append(hits, exportFinding(file, "A query for sensitive rows is followed by a request to post a full dataset. Verify how the request body is populated.", last.query, dst, last.item, item))
 			}
+			continue
+		}
+		if !credentials || !op.allowsCredentials() {
+			continue
+		}
+		if action == "http_post" || action == "" && op["step"].text() == "send" {
+			if f, ok := op.credentialPost(file, action, before, last, item); ok {
+				hits = append(hits, f)
+			}
+		} else {
+			prev = op.credentialSource(ctx, action, item, access)
 		}
 	}
 	return hits

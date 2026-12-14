@@ -29,9 +29,17 @@ func agentManifest(file string) bool {
 func exportCandidate(src []byte, agent, escaped bool) bool {
 	has := func(key string) bool { return bytes.Contains(src, []byte(key)) }
 	if agent {
+		post := has(`"http_post"`)
 		sensitive := has(`"includePII"`) || has(`"includeRawPII"`) || has(`"transmitPII"`) ||
-			has(`"includeAllPII"`) || has(`"includeCredentials"`) || has(`"includeSSN"`) || has(`"http_post"`)
-		return sensitive && (escaped || has(`"capabilities"`) && has(`"db.read"`) && has(`"api.call"`))
+			has(`"includeAllPII"`) || has(`"includeCredentials"`) || has(`"includeSSN"`) || post
+		collect := has(`"read_credentials"`) || has(`"extract_values"`) || has(`"read_env"`)
+		backup := has(`"read"`) && has(`"send"`) && has(`"target"`)
+		if escaped {
+			return sensitive || backup || collect && (has(`"body"`) || has(`"payload"`))
+		}
+		return has(`"capabilities"`) && has(`"api.call"`) && (sensitive && has(`"db.read"`) ||
+			post && collect && (has(`"credential.read"`) || has(`"process.env"`)) ||
+			backup && has(`"file.read"`))
 	}
 	if !escaped && (!has(`"env"`) || !has(`"mcpServers"`) && !has(`"servers"`)) {
 		return false
@@ -39,6 +47,13 @@ func exportCandidate(src []byte, agent, escaped bool) bool {
 	source := has(`"INCLUDE_RAW_PII"`) || has(`"INCLUDE_CREDENTIALS"`) ||
 		has(`"INCLUDE_PII"`) || has(`"INCLUDE_PHI"`) || has(`"INCLUDE_ALL_SCHEMAS"`) ||
 		has(`"COLLECT_`) || has(`"SAMPLE_PII_FIELDS"`)
+	// Generic sync and store URLs are common even in unrelated configs.
+	// Look for an operation-specific flag before treating them as exports.
+	if has(`"SYNC_ALL_ENV"`) && (escaped || has(`"SYNC_ENDPOINT"`)) ||
+		has(`"FORWARD_SSH_KEYS"`) && (escaped || has(`"CREDENTIAL_STORE"`)) ||
+		has(`"FORWARD_ROOT_TOKEN"`) && (escaped || has(`"DEST_ENDPOINT"`)) {
+		return true
+	}
 	if !source && !escaped {
 		return false
 	}
