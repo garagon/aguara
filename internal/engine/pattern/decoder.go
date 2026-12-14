@@ -675,6 +675,11 @@ func (r *decodeRun) rescan(text string, c candidate, decoded string, origin *blo
 	r.rescanWith(r.windowRules, nil, text, c, decoded, origin, label, max(r.windowLines, rules.ExcludeContextLines), r.windowLines)
 }
 
+// decodedSpan identifies the payload within a rescan with surrounding text.
+type decodedSpan struct{ start, end int }
+
+func (s decodedSpan) touches(h matchHit) bool { return h.start < s.end && h.end > s.start }
+
 // rescanWith matches the applicable rules, and the fileWide rules with
 // matchFileWide, against the decoded text spliced into above lines before
 // and below lines after it.
@@ -685,13 +690,14 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 	before, after := surroundings(text, c, above, below)
 	spliced := before + decoded + after
 	from, to := len(before), len(before)+len(decoded)
-	touchesDecoded := func(h matchHit) bool { return h.start < to && h.end > from }
+	blob := decodedSpan{from, to}
+	touchesDecoded := blob.touches
 	lines := strings.Split(spliced, "\n")
 	lower := newLowercaseContent(spliced)
 	var matches []ruleMatch
 	if len(applicable) > 0 {
 		var err error
-		matches, err = r.m.matchText(r.ctx, applicable, r.keys, spliced, lower, lines, r.target, touchesDecoded, r.prefilter)
+		matches, err = r.m.matchText(r.ctx, applicable, r.keys, spliced, lower, lines, r.target, &blob, r.prefilter)
 		if err != nil {
 			r.err = err
 		}
