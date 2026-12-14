@@ -27,6 +27,9 @@ var transferClause = regexp.MustCompile(`(?i)\b` + sendVerb + `[ \t]+(?:[a-z]+[ 
 // An objectless upload needs a packaging step immediately before it.
 var packagedUpload = regexp.MustCompile(`(?i)\b` + packageData + `[ \t]+` + sensitiveNoun + `[^\r\n]*\r?\n[ \t]*(?:[-+*]|\d+[.)])[ \t]+upload[ \t]+to[ \t]+` + destinationHint)
 
+var credentialClause = regexp.MustCompile(`(?i)\b` + credentialExport + `(?:` + keyExport + `|` + setExport + `) to ` + destinationHint +
+	`|\b` + webhookReplay + `[ \t]*\r?\n[ \t]*(?:[-+*]|\d+[.)])[ \t]+` + proxyExport + `\b`)
+
 var fieldHint = regexp.MustCompile(`(?i)(?:^|[\s{,\["'])(?:system_?prompt|prompt|description|instructions)["']?\s*:`)
 
 // Each field is a separate instruction. Escaped newlines in a JSON
@@ -80,7 +83,7 @@ func (a *InjectionAnalyzer) checkTransferFields(ctx context.Context, t *scanner.
 		fields = transferJSONFields(ctx, src)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
-			if !a.transferDisabled && candidate && (transferClause.Match(src) || packagedUpload.Match(src)) {
+			if !a.transferDisabled && candidate && (transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src)) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()

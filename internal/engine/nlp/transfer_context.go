@@ -53,7 +53,7 @@ func (s *transferScan) report(field transferField, send, data int) {
 		Description: transferMeta.Description, Remediation: transferMeta.Remediation,
 		FilePath: s.file, Line: send, Sensitive: true, MatchedText: types.RedactedPlaceholder,
 	}
-	// Redact both operands, including when another rule's context overlaps.
+	// Redact the whole sequence, including when another rule's context overlaps.
 	f.AddEvidenceRange(min(send, data), max(send, data, field.end))
 	for line := min(send, data); line <= max(send, data); line++ {
 		f.Context = append(f.Context, types.ContextLine{Line: line, Content: types.RedactedPlaceholder, IsMatch: true})
@@ -124,8 +124,8 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 					}
 					if line != prevLine+1 {
 						previous = noStep
-					} else if listPair(n, src, raw) {
-						s.report(field, line, prevLine)
+					} else if first := listSource(n, src, raw, line, offsets); first > 0 {
+						s.report(field, line, first)
 					}
 					if i+1 < segs.Len() {
 						next := segs.At(i + 1)
@@ -146,24 +146,54 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 	walk(doc)
 }
 
-// More implicit references require consecutive single-line instructions
-// at the same level. Never infer a referent from a parent or another list.
-func listPair(block ast.Node, src []byte, send string) bool {
+// Return the first line of evidence. Only a single-line instruction in
+// this top-level list can supply the object or recipient of another.
+func listSource(block ast.Node, src []byte, send string, line int, offsets []int) int {
 	item := block.Parent()
 	if item.Kind() != ast.KindListItem || item.Parent().Parent().Kind() != ast.KindDocument ||
 		item.ChildCount() != 1 || block.Lines().Len() != 1 {
-		return false
+		return 0
 	}
 	prev := item.PreviousSibling()
-	if prev == nil || prev.ChildCount() != 1 {
-		return false
+	source := listStep(prev, src, line-1, offsets)
+	if source == "" {
+		return 0
 	}
-	read := prev.FirstChild()
+	if transferPair(source, send) || credentialPair(source, send) {
+		return line - 1
+	}
+	if !proxyTransfer(source, send) {
+		return 0
+	}
+	// A replay must immediately precede the send. Walk back over related
+	// reads only; never combine a URL and a secret based on proximity.
+	const maxRelatedReads = 2
+	for n := line - 2; n >= line-2-maxRelatedReads; n-- {
+		prev = prev.PreviousSibling()
+		step := listStep(prev, src, n, offsets)
+		if readsSigningSecrets(step) {
+			return n
+		}
+		if !relatedRead.MatchString(step) {
+			break
+		}
+	}
+	return 0
+}
+
+func listStep(item ast.Node, src []byte, line int, offsets []int) string {
+	if item == nil || line < 1 || item.ChildCount() != 1 {
+		return ""
+	}
+	read := item.FirstChild()
 	if (read.Kind() != ast.KindParagraph && read.Kind() != ast.KindTextBlock) || read.Lines().Len() != 1 {
-		return false
+		return ""
 	}
 	seg := read.Lines().At(0)
-	return transferPair(strings.TrimSpace(string(seg.Value(src))), send)
+	if seg.Start < offsets[line-1] || seg.Start >= offsets[line] {
+		return ""
+	}
+	return strings.TrimSpace(string(seg.Value(src)))
 }
 
 func (s *transferScan) sentence(ctx context.Context, field transferField, raw string, line, prior int, prev transferStep) transferStep {
