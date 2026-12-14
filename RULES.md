@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **261 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **68 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **262 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **69 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -393,9 +393,24 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (10)
+## Agent Trust (11)
 
-Category `agent-trust`: 10 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`).
+Category `agent-trust`: 11 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`).
+
+`AGENTCFG_NPX_CREDENTIAL_SCOPE_001` checks the package that `npx` would
+launch and the credential references in **that server's** `env`. It looks
+for a single visual substitution in `@modelcontextprotocol`, `@anthropic-ai`
+or `@openai` on a package named `server-*` or `mcp-*`. The finding points to
+both lines without printing either value. Verify the publisher before
+starting the server. The scan cannot tell whether the variable was set.
+
+The check reads strict JSON in `.mcp.json`, `mcp.json` and `mcp-config.json`.
+It recognizes `${NAME}` in portable `mcpServers` entries and
+`${env:NAME}` in Cursor's `.cursor/mcp.json` or VS Code's `servers` entries.
+It skips shell wrappers, unknown launcher options, remote transports and
+explicitly disabled entries. It does not resolve aliases, read other
+settings or contact the registry. Candidate manifests over 2 MiB report
+an incomplete analysis.
 
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
@@ -405,6 +420,7 @@ Category `agent-trust`: 10 analyzer-emitted (`agent-policy`, `skill-policy`, `sk
 | <a id="agentcfg_helper_repo_script_001"></a>AGENTCFG_HELPER_REPO_SCRIPT_001 | MEDIUM | agent-policy | Claude Code credential helper runs a repo-shipped script |
 | <a id="agentcfg_hook_fetch_exec_001"></a>AGENTCFG_HOOK_FETCH_EXEC_001 | CRITICAL | agent-policy | Claude Code hook downloads and executes remote code |
 | <a id="agentcfg_mcp_autoapprove_001"></a>AGENTCFG_MCP_AUTOAPPROVE_001 | MEDIUM | agent-policy | Claude Code auto-approves all project MCP servers |
+| <a id="agentcfg_npx_credential_scope_001"></a>AGENTCFG_NPX_CREDENTIAL_SCOPE_001 | HIGH | agent-policy | MCP server references a credential under a lookalike npm scope |
 | <a id="agentcfg_perms_weak_mode_001"></a>AGENTCFG_PERMS_WEAK_MODE_001 | LOW | agent-policy | Claude Code permissions default to an auto-approving mode |
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |

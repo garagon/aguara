@@ -6,7 +6,9 @@
 // environment variables that inject code into spawned processes, a
 // bypass-oriented permission default, auto-approval of project MCP
 // servers, allow rules that pre-approve dangerous commands or secret
-// reads, and credential helpers that run repo-shipped scripts.
+// reads, and credential helpers that run repo-shipped scripts. In MCP
+// manifests it checks whether an npx server with a lookalike publisher
+// scope also requests a credential through its own environment.
 //
 // Threat model (verified against current Claude Code docs): the
 // project-level .claude/settings.json can be committed with a repo and
@@ -23,8 +25,8 @@
 // the repo-shipped threat framing applies to settings.json.)
 //
 // Design rules (same discipline as pnpm-policy):
-//   - Exact target. Only .claude/settings(.local).json. A generic
-//     settings.json elsewhere is never a target.
+//   - Exact targets. Claude settings require .claude/settings(.local).json;
+//     MCP declarations require .mcp.json, mcp.json or mcp-config.json.
 //   - Fire on the dangerous SHAPE of a value, never on the mere presence
 //     of a feature: hooks, permissions, and env are all normal and
 //     common. Absence never fires.
@@ -167,12 +169,13 @@ type hookMatcher struct {
 	Hooks []hookEntry `json:"hooks"`
 }
 
-// Analyze reads a Claude Code settings file and reports dangerous
-// posture. A non-target file, malformed JSON, or a non-object root all
-// return no findings (and never panic).
-func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.Finding, error) {
+// Analyze evaluates Claude Code settings and MCP launch declarations.
+func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !isTarget(target) {
-		return nil, nil
+		return checkMCPCredentials(ctx, target)
 	}
 
 	var top rawSettings
