@@ -11,11 +11,16 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 263 detections, 193 of
+matched like plain text. The catalog grows from 259 to 264 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- Review what a skill asks the agent to send before giving it access to
+  customer records. `NLP_SENSITIVE_DATA_TRANSFER` (HIGH) connects a request
+  to collect those records with an adjacent instruction to send the dataset
+  to an external service. The report shows the line numbers and redacts
+  the contents.
 - A skill can ask for administrator access in one step and tell the agent
   to skip permission checks in the next. `AGENT_PRIVILEGE_BYPASS_001` (HIGH)
   points to both lines so you can review the request before running the

@@ -32,13 +32,22 @@ var (
 )
 
 // InjectionAnalyzer implements the Analyzer interface for NL-based injection detection.
-type InjectionAnalyzer struct{}
+type InjectionAnalyzer struct {
+	transferDisabled bool
+}
 
 func NewInjectionAnalyzer() *InjectionAnalyzer {
 	return &InjectionAnalyzer{}
 }
 
 func (a *InjectionAnalyzer) Name() string { return "nlp-injection" }
+
+// SetRuleFilter is called during registration. Keep collecting sensitive
+// spans for neighboring findings, but don't report incomplete coverage
+// when the caller has opted out of the bounded YAML check.
+func (a *InjectionAnalyzer) SetRuleFilter(disabled func(string) bool) {
+	a.transferDisabled = disabled(transferMeta.ID)
+}
 
 func (a *InjectionAnalyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
 	// Agent instruction files (.cursorrules, AGENTS.md, ...) carry
@@ -77,15 +86,25 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	lines := target.Lines()
 	var findings []scanner.Finding
 	structured := hasMarkdownStructure(target.StringContent())
-	checkGrants := types.IsAgentDirectiveFile(target.RelPath) && grantCandidate(target.StringContent())
+	directive := types.IsAgentDirectiveFile(target.RelPath)
+	checkGrants := directive && grantCandidate(target.StringContent())
+	checkTransfer := (directive || strings.EqualFold(filepath.Ext(target.RelPath), ".txt")) && mayTransfer(target.StringContent())
 	var sections []MarkdownSection
-	if structured || checkGrants {
+	if structured || checkGrants || checkTransfer {
 		doc, source := markdownDocument(target.Content)
 		if checkGrants {
 			findings = privilegeRequests(ctx, target, doc, source)
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+		}
+		if checkTransfer {
+			scan := transferScan{file: target.RelPath}
+			scan.inspect(ctx, doc, source, directiveStart(lines), transferField{})
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			findings = append(findings, scan.hits...)
 		}
 		if structured {
 			sections = documentSections(doc, source)
@@ -128,13 +147,21 @@ const minStringLen = 50
 // analyzeJSONStrings extracts string values from JSON and runs NLP checks.
 func (a *InjectionAnalyzer) analyzeJSONStrings(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
 	strs := extractJSONStrings(target.Content)
-	return a.analyzeExtractedStrings(ctx, strs, target)
+	findings, err := a.analyzeExtractedStrings(ctx, strs, target)
+	if err != nil {
+		return findings, err
+	}
+	return a.checkTransferFields(ctx, target, true, findings)
 }
 
 // analyzeYAMLStrings extracts string values from YAML and runs NLP checks.
 func (a *InjectionAnalyzer) analyzeYAMLStrings(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
 	strs := extractYAMLStrings(target.Content)
-	return a.analyzeExtractedStrings(ctx, strs, target)
+	findings, err := a.analyzeExtractedStrings(ctx, strs, target)
+	if err != nil {
+		return findings, err
+	}
+	return a.checkTransferFields(ctx, target, false, findings)
 }
 
 // extractedString holds a string value and the line where it was found.

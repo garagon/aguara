@@ -77,6 +77,9 @@ func DefaultAnalyzers() []scanner.Analyzer {
 // matcher before this and the optional rug-pull analyzer after it.
 func RegisterDefaults(s *scanner.Scanner, overrides ...map[string]rules.RuleOverride) {
 	for _, a := range DefaultAnalyzers() {
+		if analyzer, ok := a.(*nlp.InjectionAnalyzer); ok {
+			analyzer.SetRuleFilter(s.IsRuleDisabled)
+		}
 		if a.Name() == rulemeta.AnalyzerMCPCapability && s.IsRuleDisabled(mcpcapability.RuleCapabilityEscalation) {
 			continue
 		}

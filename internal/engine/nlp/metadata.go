@@ -7,6 +7,7 @@ import "github.com/garagon/aguara/internal/rulemeta"
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
 		grantMeta,
+		transferMeta,
 		{
 			ID:       "NLP_HIDDEN_INSTRUCTION",
 			Name:     "Hidden instruction inside non-instructional structure",

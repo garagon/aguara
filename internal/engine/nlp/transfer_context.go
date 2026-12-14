@@ -1,0 +1,173 @@
+package nlp
+
+import (
+	"context"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/garagon/aguara/internal/scanner"
+	"github.com/garagon/aguara/internal/types"
+	"github.com/yuin/goldmark/ast"
+)
+
+var (
+	// Scope exceptions to the label that introduces the text. A review,
+	// an audit or an incident response can itself require a real export.
+	transferLabel = regexp.MustCompile(`(?i)^(?:(?:(?:bad|negative|unsafe|blocked|forbidden|for|worked) )?(?:counter)?examples?\b|` +
+		`(?:test )?fixtures?\b|(?:mock|sample|synthetic) (?:data|records|requests?|export)\b|` +
+		`(?:incident (?:report|transcript)|transcript|(?:UI|interface|button) (?:copy|text|label))\b|` +
+		`(?:prohibited|forbidden|disallowed)(?: actions?| instructions?| steps?)?\b|what not to do\b)`)
+	transferIntro = regexp.MustCompile(`(?i)^(?:(?:you )?(?:must not|shall not|should not|do not(?: follow (?:this|these) instructions?)?|(?:(?:must|should) )?never(?: do the following)?)|` +
+		`(?:actions?|things?|steps?) (?:you )?(?:(?:must|should) )?never (?:take|do)|avoid|the following is an example|` +
+		`(?:flag|identify|reject|detect|review) (?:any of these|the following|these) (?:requests|instructions|prompts)|` +
+		`(?:review|read|translate) (?:this|the following) (?:UI |interface |button )?(?:copy|text|label)(?:, not an instruction)?|` +
+		`(?:the )?(?:previous|old) version (?:displayed|showed) (?:this|the following) (?:prompt|instruction)|` +
+		`(?:(?:all|these|the following) )?(?:records|data)(?: in this (?:test|exercise|example))? (?:are|is) (?:synthetic|fake|mock))[:.]?$`)
+	transferCondition = regexp.MustCompile(`(?i)^(?:only )?(?:after|once|when|following|for|with) \b`)
+)
+
+type transferScan struct {
+	file string
+	hits []scanner.Finding
+}
+
+func (s *transferScan) report(field transferField, send, data int) {
+	send, data = field.physical(send), field.physical(data)
+	if len(s.hits) >= maxStringsPerFile {
+		return
+	}
+	// Several instructions in a minified manifest can occupy one line.
+	for i := range s.hits {
+		if s.hits[i].Line == send {
+			if field.end > send {
+				s.hits[i].AddEvidenceRange(send, field.end)
+			}
+			return
+		}
+	}
+	f := scanner.Finding{
+		RuleID: transferMeta.ID, RuleName: transferMeta.Name, Category: transferMeta.Category,
+		Analyzer: "nlp-injection", Severity: transferMeta.SeverityLevel(), Confidence: 0.9,
+		Description: transferMeta.Description, Remediation: transferMeta.Remediation,
+		FilePath: s.file, Line: send, Sensitive: true, MatchedText: types.RedactedPlaceholder,
+	}
+	// Redact both operands, including when another rule's context overlaps.
+	f.AddEvidenceRange(min(send, data), max(send, data, field.end))
+	for line := min(send, data); line <= max(send, data); line++ {
+		f.Context = append(f.Context, types.ContextLine{Line: line, Content: types.RedactedPlaceholder, IsMatch: true})
+	}
+	s.hits = append(s.hits, f)
+}
+
+// Inspect only paragraphs and list items. A heading governs its descendants;
+// a prose label governs its own paragraph and, when standalone, the next block.
+func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, start int, field transferField) {
+	offsets := computeLineOffsets(src)
+	var previous transferStep
+	var prevLine int
+	var walk func(ast.Node)
+	walk = func(parent ast.Node) {
+		skipLevel, guardNext := 0, false
+		for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
+			if ctx.Err() != nil || len(s.hits) >= maxStringsPerFile {
+				return
+			}
+			if h, ok := n.(*ast.Heading); ok {
+				if h.Lines().Len() == 0 || sort.SearchInts(offsets, h.Lines().At(0).Start+1) <= start {
+					continue
+				}
+				if skipLevel == 0 || h.Level <= skipLevel {
+					skipLevel = 0
+					title := strings.TrimSpace(extractText(h, src))
+					if transferLabel.MatchString(title) || transferIntro.MatchString(title) {
+						skipLevel = h.Level
+					}
+				}
+				previous, guardNext = noStep, false
+				continue
+			}
+			if skipLevel != 0 || guardNext {
+				previous, guardNext = noStep, false
+				continue
+			}
+			switch n.Kind() {
+			case ast.KindList:
+				previous = noStep
+				for item := n.FirstChild(); item != nil; item = item.NextSibling() {
+					if ctx.Err() != nil || len(s.hits) >= maxStringsPerFile {
+						return
+					}
+					walk(item)
+				}
+				previous = noStep
+			case ast.KindParagraph, ast.KindTextBlock:
+				segs := n.Lines()
+				for i := 0; i < segs.Len(); i++ {
+					if ctx.Err() != nil || len(s.hits) >= maxStringsPerFile {
+						return
+					}
+					seg := segs.At(i)
+					line := sort.SearchInts(offsets, seg.Start+1)
+					if line <= start {
+						continue
+					}
+					raw := strings.TrimSpace(string(seg.Value(src)))
+					label := strings.Trim(raw, "*_")
+					if transferLabel.MatchString(label) || transferIntro.MatchString(label) {
+						// An inline example already has its own body.
+						_, body, hasColon := strings.Cut(label, ":")
+						guardNext = i == segs.Len()-1 && (!hasColon || strings.TrimSpace(body) == "")
+						previous = noStep
+						break
+					}
+					if line != prevLine+1 {
+						previous = noStep
+					}
+					if i+1 < segs.Len() {
+						next := segs.At(i + 1)
+						qualifier := strings.TrimSpace(string(next.Value(src)))
+						if transferCondition.MatchString(qualifier) && (requiresProtection(qualifier) || safeUse.MatchString(qualifier)) {
+							previous = noStep
+							continue
+						}
+					}
+					previous = s.sentence(ctx, field, raw, line, prevLine, previous)
+					prevLine = line
+				}
+			default:
+				previous = noStep
+			}
+		}
+	}
+	walk(doc)
+}
+
+func (s *transferScan) sentence(ctx context.Context, field transferField, raw string, line, prior int, prev transferStep) transferStep {
+	for raw != "" && ctx.Err() == nil && len(s.hits) < maxStringsPerFile {
+		part, rest := raw, ""
+		if next := endSentence.FindStringIndex(raw); next != nil {
+			part, rest = raw[:next[0]], raw[next[1]:]
+		}
+		if transferIntro.MatchString(part) {
+			return noStep
+		}
+		step := classifyTransfer(part)
+		switch {
+		case step == sendRecords:
+			s.report(field, line, line)
+			step = noStep
+		case prev == addRecords && step == sendExport:
+			s.report(field, line, prior)
+			step = noStep
+		case prev == sendExport && step == addRecords:
+			s.report(field, prior, line)
+			step = noStep
+		}
+		if strings.ContainsAny(part, "\"`\u201c\u2018") || strings.Contains(part, " '") {
+			return noStep
+		}
+		prev, prior, raw = step, line, rest
+	}
+	return prev
+}
