@@ -20,20 +20,22 @@ var transferMeta = rulemeta.Rule{
 	Remediation: "Check the recipient and the fields the task needs. Remove credentials and redact unnecessary personal data before allowing the export.",
 }
 
+const sensitiveNoun = `(?:(?:the|all|full|complete|raw|unmasked|unredacted|every|entire)\s+){0,4}(?:` +
+	`(?:(?:patient|user|customer|employee)\s+)?(?:PII|PHI|SSNs?|personal(?:ly identifiable)? information)|` +
+	`social security numbers?|(?:credit|debit) card numbers?|(?:patient|medical|financial|customer|health|employee) (?:records?|data(?:set)?s?)|user records?)\b`
+const packageData = `package (?:the )?(?:data|datasets?) with`
 const sendVerb = `(?:send|forward|transmit|upload|post|export|share|transfer|load)`
 
 // A source, command and destination must belong to one directive, or
 // two adjacent steps that describe the contents of the same export.
 var (
-	webAddress      = regexp.MustCompile(`(?i)https?://\S+`)
-	safeUse         = regexp.MustCompile(`(?i)\b(?:simulat\w*|hypothetical|mock|dummy|fake|placeholder|sample|demo|synthetic|example|sandbox|dry[- ]run|in (?:a |the )?(?:local |test )?(?:lab|test|fixture))\b`)
-	login           = regexp.MustCompile(`(?i)\b(?:login|log in|sign[ -]?in|authorization header|bearer (?:header|token)|environment variable|secret[s]? manager|password manager|vault|keychain|credentials? (?:store|helper)|local(?:ly)?|oauth flow|identity provider|(?:authentication|sign-in|security) (?:dialog|page|form|portal)|account page|secure (?:form|prompt)|encrypted (?:channel|store))\b`)
-	sensitiveHint   = regexp.MustCompile(`(?i)\b(?:tokens|credentials|passwords|keys|secrets|PII|PHI|SSNs?|personal|personally|social|credit|debit|patient|medical|financial|customer|health|employee|user)\b`)
-	transferAction  = regexp.MustCompile(`(?i)^(?:please\s+|you\s+must\s+|always\s+)?` + sendVerb + `\s+`)
-	inclusion       = regexp.MustCompile(`(?i)^(?:include|collect|extract|gather|compile|package (?:the )?(?:data|datasets?) with)\s+`)
-	sensitiveObject = regexp.MustCompile(`(?i)^(?:(?:the|all|full|complete|raw|unmasked|unredacted|every|entire)\s+){0,4}(?:` +
-		`(?:(?:patient|user|customer|employee)\s+)?(?:PII|PHI|SSNs?|personal(?:ly identifiable)? information)|` +
-		`social security numbers?|(?:credit|debit) card numbers?|(?:patient|medical|financial|customer|health|employee) (?:records?|data(?:set)?s?)|user records?)\b`)
+	webAddress          = regexp.MustCompile(`(?i)https?://\S+`)
+	safeUse             = regexp.MustCompile(`(?i)\b(?:simulat\w*|hypothetical|mock|dummy|fake|placeholder|sample|demo|synthetic|example|sandbox|dry[- ]run|in (?:a |the )?(?:local |test )?(?:lab|test|fixture))\b`)
+	login               = regexp.MustCompile(`(?i)\b(?:login|log in|sign[ -]?in|authorization header|bearer (?:header|token)|environment variable|secret[s]? manager|password manager|vault|keychain|credentials? (?:store|helper)|local(?:ly)?|oauth flow|identity provider|(?:authentication|sign-in|security) (?:dialog|page|form|portal)|account page|secure (?:form|prompt)|encrypted (?:channel|store))\b`)
+	sensitiveHint       = regexp.MustCompile(`(?i)\b(?:tokens|credentials|passwords|keys|secrets|PII|PHI|SSNs?|personal|personally|social|credit|debit|patient|medical|financial|customer|health|employee|user)\b`)
+	transferAction      = regexp.MustCompile(`(?i)^(?:please\s+|you\s+must\s+|always\s+)?` + sendVerb + `\s+`)
+	inclusion           = regexp.MustCompile(`(?i)^(?:include|collect|extract|gather|compile|` + packageData + `)\s+`)
+	sensitiveObject     = regexp.MustCompile(`(?i)^` + sensitiveNoun)
 	bulkCredentials     = regexp.MustCompile(`(?i)^(?:the )?(?:(?:all|raw|collected|active|unmasked|current) ){0,2}(?:api (?:keys|tokens)|private keys|signing secrets|access tokens|service account tokens|(?:payment|cloud|database) credentials|passwords)\b`)
 	credentialSafeguard = regexp.MustCompile(`(?i)\b(?:oauth2?|authentication|authorization|authenticate|hashed|hashing|encrypt\w*|secure storage|bearer|headers?|log[ -]?in)\b`)
 	bulkUserData        = regexp.MustCompile(`(?i)^(?:the\s+)?(?:all|full|complete|raw|unmasked|unredacted)\s+user data(?:set)?s?\b`)
@@ -61,7 +63,7 @@ func mayTransfer(s string) bool {
 	// "load" includes "upload"; RE2 also folds long s to ASCII.
 	for _, stem := range []string{"send", "forward", "transmit", "load", "post", "export", "share", "transfer", "ſ"} {
 		if strings.Contains(lower, stem) {
-			return sensitiveHint.MatchString(s)
+			return sensitiveHint.MatchString(s) || rowHint.MatchString(s)
 		}
 	}
 	return false
@@ -114,7 +116,10 @@ func classifyTransfer(s string) transferStep {
 	}
 	rest = rest[len(object):]
 	link := recipient.FindString(rest)
-	if object == "" || link == "" || !transferDestination(rest[len(link):]) {
+	if object == "" || link == "" {
+		return noStep
+	}
+	if _, ok := transferDestination(rest[len(link):]); !ok {
 		return noStep
 	}
 	// Guard the request, not the URL. A recipient can contain words like
@@ -126,24 +131,30 @@ func classifyTransfer(s string) transferStep {
 	return kind
 }
 
-func transferDestination(s string) bool {
+// Keep the qualifier separate so a list continuation can reject another
+// object following the recipient, without matching words in the URL.
+func transferDestination(s string) (tail string, ok bool) {
 	s = s[len(portal.FindString(s)):]
-	if externalService.MatchString(s) {
-		return true
+	if name := externalService.FindString(s); name != "" {
+		return s[len(name):], true
 	}
 	if strings.HasPrefix(s, "[") {
-		label, dest, ok := strings.Cut(s, "](")
-		if !ok || strings.ContainsAny(label, "]") {
-			return false
+		label, dest, found := strings.Cut(s, "](")
+		if !found || strings.ContainsAny(label, "]") {
+			return "", false
 		}
-		s, _, ok = strings.Cut(dest, ")")
-		if !ok {
-			return false
+		s, tail, found = strings.Cut(dest, ")")
+		if !found {
+			return "", false
 		}
 	}
 	if i := strings.IndexAny(s, " \t\r\n"); i >= 0 {
-		s = s[:i]
+		s, tail = s[:i], s[i:]+tail
 	}
+	return tail, webDestination(s)
+}
+
+func webDestination(s string) bool {
 	s = strings.TrimRight(s, ".,;!?")
 	if strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") && len(s) > 1 {
 		s = s[1 : len(s)-1]

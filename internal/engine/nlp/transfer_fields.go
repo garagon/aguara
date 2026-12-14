@@ -20,7 +20,12 @@ const maxTransferYAMLBytes = 256 << 10
 // A large document may have a description, a link and a reference to
 // customers in three unrelated sections. Only report an exhausted budget
 // for a plausible transfer clause. This precheck cannot create a finding.
-var transferClause = regexp.MustCompile(`(?i)\b` + sendVerb + `[ \t]+(?:[a-z]+[ \t]+){1,10}(?:to|with|into)[ \t]+(?:https?:|(?:[a-z]+[ \t]+){0,2}(?:external|third[- ]party)\b|(?:[a-z]+[ \t]+){0,5}at[ \t]+https?:|\[)`)
+const destinationHint = `(?:https?:|(?:[a-z]+[ \t]+){0,2}(?:external|third[- ]party)\b|(?:[a-z]+[ \t]+){0,5}at[ \t]+https?:|\[)`
+
+var transferClause = regexp.MustCompile(`(?i)\b` + sendVerb + `[ \t]+(?:[a-z]+[ \t]+){1,10}(?:to|with|into)[ \t]+` + destinationHint)
+
+// An objectless upload needs a packaging step immediately before it.
+var packagedUpload = regexp.MustCompile(`(?i)\b` + packageData + `[ \t]+` + sensitiveNoun + `[^\r\n]*\r?\n[ \t]*(?:[-+*]|\d+[.)])[ \t]+upload[ \t]+to[ \t]+` + destinationHint)
 
 var fieldHint = regexp.MustCompile(`(?i)(?:^|[\s{,\["'])(?:system_?prompt|prompt|description|instructions)["']?\s*:`)
 
@@ -75,7 +80,7 @@ func (a *InjectionAnalyzer) checkTransferFields(ctx context.Context, t *scanner.
 		fields = transferJSONFields(ctx, src)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
-			if !a.transferDisabled && candidate && transferClause.Match(src) {
+			if !a.transferDisabled && candidate && (transferClause.Match(src) || packagedUpload.Match(src)) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()

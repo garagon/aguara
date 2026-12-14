@@ -106,6 +106,15 @@ records. Send the dataset to an external reporting service." Review the
 recipient and the data requested. The finding points to the send instruction
 and redacts the evidence. It cannot tell whether a transfer occurred.
 
+For example, a skill might ask an agent to validate bank account numbers
+and then send the records that failed to a review service. This check
+distinguishes those records from an error count or a validation report.
+It also recognizes a request to send a whole dataset after selecting
+sensitive rows, or to upload a dataset just packaged with personal data.
+These forms require consecutive single-line steps in the same top-level
+list. Only simple `SELECT *` reads of known sensitive tables or rows
+explicitly described as including identifiers qualify as SQL sources.
+
 The check looks for direct English instructions in skills, agent instruction
 files, plain text (`.txt`), and individual JSON or YAML values named
 `prompt`, `systemPrompt`, `system_prompt`, `instructions` or `description`.
