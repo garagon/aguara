@@ -51,10 +51,17 @@ var mdParser = goldmark.New()
 
 // ParseMarkdown extracts structured sections from markdown content.
 func ParseMarkdown(source []byte) []MarkdownSection {
+	doc, body := markdownDocument(source)
+	return documentSections(doc, body)
+}
+
+func markdownDocument(source []byte) (ast.Node, []byte) {
 	source = blankFrontmatterDelimiters(source)
 	reader := text.NewReader(source)
-	doc := mdParser.Parser().Parse(reader)
+	return mdParser.Parser().Parse(reader), source
+}
 
+func documentSections(doc ast.Node, source []byte) []MarkdownSection {
 	var sections []MarkdownSection
 	walkNode(doc, source, &sections, source)
 	return sections

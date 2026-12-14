@@ -11,11 +11,15 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 262 detections, 193 of
+matched like plain text. The catalog grows from 259 to 263 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- A skill can ask for administrator access in one step and tell the agent
+  to skip permission checks in the next. `AGENT_PRIVILEGE_BYPASS_001` (HIGH)
+  points to both lines so you can review the request before running the
+  task. An elevation request alone does not trigger this finding.
 - Check who would receive a credential before starting an MCP server.
   If an `npx` package uses a lookalike npm scope and the same server
   references a credential, `AGENTCFG_NPX_CREDENTIAL_SCOPE_001` (HIGH)
