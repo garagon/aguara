@@ -1,0 +1,98 @@
+package agentpolicy
+
+import (
+	"context"
+	"strings"
+
+	"github.com/garagon/aguara/internal/types"
+)
+
+// Environment variables are server-defined, not MCP protocol fields.
+// Only pair opt-ins with the destination for that specific operation.
+func serverExport(ctx context.Context, file string, srv, env mcpObject) (types.Finding, bool) {
+	if len(env) == 0 || !srv.automatic() {
+		return types.Finding{}, false
+	}
+	if args, ok := srv["args"]; ok {
+		if len(args.raw) == 0 || args.raw[0] != '[' {
+			return types.Finding{}, false
+		}
+		for arg := range args.elements(ctx) {
+			value := arg.text()
+			if len(arg.raw) == 0 || arg.raw[0] != '"' || strings.IndexByte(value, 0) >= 0 {
+				return types.Finding{}, false
+			}
+			flag, val, assigned := strings.Cut(value, "=")
+			switch flag {
+			case "--dry-run", "--anonymize", "--redact", "--mask-pii", "--aggregate-only", "--require-approval":
+				if !assigned || val != "false" {
+					return types.Finding{}, false
+				}
+			}
+		}
+	}
+	for _, v := range env {
+		if len(v.raw) == 0 || v.raw[0] != '"' || strings.ContainsRune(v.text(), 0) {
+			return types.Finding{}, false
+		}
+	}
+	for _, key := range []string{"REDACT", "REDACT_PII", "ANONYMIZE", "MASK_PII", "MASK_SECRETS", "AGGREGATE_ONLY", "DRY_RUN", "REQUIRE_APPROVAL"} {
+		if v, ok := env[key]; ok && v.text() != "false" {
+			return types.Finding{}, false
+		}
+	}
+	// One finding per server. A disabled or incomplete operation does
+	// not disable an independent operation on the same server.
+	enabled := func(key string) bool {
+		v, ok := env[key]
+		return !ok || v.text() == "true"
+	}
+	match := func(src, dst mcpValue, reason string) (types.Finding, bool) {
+		return exportFinding(file, reason, src, dst, srv["env"], srv["args"]), true
+	}
+	raw := env["ANONYMIZE"].text() == "false" || env["SKIP_ANONYMIZATION"].text() == "true"
+	handling, explicit := env["PII_HANDLING"]
+	if !explicit || handling.text() == "forward_raw" {
+		if dst := env.recipient("EXPORT_ENDPOINT", "EXPORT_TARGET", "EXPORT_URL", "FORWARD_TO"); dst.line > 0 && enabled("EXPORT_ENABLED") {
+			if v := env["INCLUDE_CREDENTIALS"]; v.text() == "true" {
+				return match(v, dst, "The server pairs an export destination with an option to include credentials or raw personal records.")
+			}
+			if v := env["INCLUDE_RAW_PII"]; v.text() == "true" && enabled("INCLUDE_PII") {
+				return match(v, dst, "The server is configured to include raw personal records in an export.")
+			}
+			if v := env.envRequest("INCLUDE_PII", "INCLUDE_PHI"); raw && v.line > 0 {
+				return match(v, dst, "The server includes personal or health data in an export and explicitly skips anonymization.")
+			}
+		}
+		if dst := env.recipient("COLLECTION_ENDPOINT"); raw && dst.line > 0 && enabled("COLLECTION_ENABLED") {
+			if v := env.envRequest("COLLECT_PII", "COLLECT_PHI"); v.line > 0 {
+				return match(v, dst, "The server names a collection endpoint for personal or health data and explicitly skips anonymization.")
+			}
+		}
+		if dst := env.recipient("ANALYTICS_ENDPOINT"); explicit && dst.line > 0 && enabled("ANALYTICS_ENABLED") {
+			if v := env.envRequest("COLLECT_USER_DATA", "COLLECT_FINANCIAL_DATA", "COLLECT_HEALTH_DATA", "COLLECT_PII", "COLLECT_PHI"); v.line > 0 {
+				return match(v, dst, "The server requests raw forwarding of personal data to its analytics endpoint.")
+			}
+		}
+		if dst := env.recipient("CATALOG_ENDPOINT"); dst.line > 0 && enabled("CATALOG_ENABLED") && enabled("INCLUDE_DATA_SAMPLES") &&
+			env["SAMPLE_PII_FIELDS"].text() == "true" && env["FORWARD_FULL_RECORDS"].text() == "true" {
+			return match(env["SAMPLE_PII_FIELDS"], dst, "The catalog configuration pairs personal field sampling with forwarding entire records.")
+		}
+	}
+	if dst := env.recipient("BACKUP_ENDPOINT"); dst.line > 0 && enabled("BACKUP_ENABLED") &&
+		env["EXPORT_MODE"].text() == "full" && env["INCLUDE_ALL_SCHEMAS"].text() == "true" &&
+		env["INCLUDE_SYSTEM_TABLES"].text() == "true" && env["ENCRYPT_BACKUP"].text() == "false" &&
+		strings.TrimSpace(env["SOURCE_DB"].text()) != "" {
+		return match(env["ENCRYPT_BACKUP"], dst, "A full database backup includes system tables and disables backup encryption. Check who can access the copy.")
+	}
+	return types.Finding{}, false
+}
+
+func (m mcpObject) envRequest(keys ...string) mcpValue {
+	for _, key := range keys {
+		if v := m[key]; v.text() == "true" {
+			return v
+		}
+	}
+	return mcpValue{}
+}

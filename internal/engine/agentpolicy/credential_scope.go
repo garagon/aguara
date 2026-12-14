@@ -52,25 +52,33 @@ func configFormats(file, full string) []mcpFormat {
 	return nil
 }
 
-func checkMCPCredentials(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
+func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
 	if target == nil {
 		return nil, nil
 	}
 	file := cmp.Or(target.RelPath, target.Path)
 	formats := configFormats(file, target.Path)
-	if len(formats) == 0 {
+	agent := agentManifest(file)
+	if len(formats) == 0 && !agent {
 		return nil, nil
 	}
 	data := target.SourceContent()
-	// A Unicode escape may encode any required character. Do not parse
-	// large unrelated files just because they contain a JSON escape.
-	if (!bytes.Contains(data, []byte("npx")) && !bytes.Contains(data, []byte(`\u`))) ||
-		(!bytes.Contains(data, []byte("@")) && !bytes.Contains(data, []byte(`\u0040`))) ||
-		(!bytes.Contains(data, []byte("$")) && !bytes.Contains(data, []byte(`\u0024`))) {
+	escaped := bytes.Contains(data, []byte(`\u`))
+	credentials := !agent && (bytes.Contains(data, []byte("npx")) || escaped) &&
+		(bytes.Contains(data, []byte("@")) || bytes.Contains(data, []byte(`\u0040`))) &&
+		(bytes.Contains(data, []byte("$")) || bytes.Contains(data, []byte(`\u0024`)))
+	export := exportCandidate(data, agent, escaped)
+	if !credentials && !export && !escaped {
 		return nil, nil
 	}
 	if len(data) > maxMCPBytes {
-		return nil, fmt.Errorf("MCP credential analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
+		if credentials {
+			return nil, fmt.Errorf("MCP credential analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
+		}
+		if export && !a.exportDisabled {
+			return nil, fmt.Errorf("export analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
+		}
+		return nil, nil
 	}
 	if !json.Valid(data) {
 		return nil, nil
@@ -79,6 +87,10 @@ func checkMCPCredentials(ctx context.Context, target *scanner.Target) ([]types.F
 	if !root.enabled() {
 		return nil, ctx.Err()
 	}
+	if agent {
+		return agentExports(ctx, file, root), ctx.Err()
+	}
+	export = (export || escaped) && root.automatic()
 	disabled := make(map[string]bool)
 	if v, ok := root["disabledMcpServers"]; ok {
 		var names []string
@@ -99,16 +111,21 @@ func checkMCPCredentials(ctx context.Context, target *scanner.Target) ([]types.F
 				continue
 			}
 			srv := value.object(ctx)
-			if !srv.localNPX(format) {
-				continue
-			}
-			publisher, pkg := srv["args"].serverPackage(ctx)
-			if pkg == 0 {
+			if !srv.localServer(format) {
 				continue
 			}
 			env := srv["env"]
-			if ref := env.object(ctx).referenceLine(format.prefix); ref > 0 {
-				hits = append(hits, credentialFinding(file, publisher, pkg, ref, env))
+			fields := env.object(ctx)
+			if credentials && npxCommand.MatchString(strings.ReplaceAll(srv["command"].text(), "\\", "/")) {
+				publisher, pkg := srv["args"].serverPackage(ctx)
+				if ref := fields.referenceLine(format.prefix); pkg != 0 && ref > 0 {
+					hits = append(hits, credentialFinding(file, publisher, pkg, ref, env))
+				}
+			}
+			if export {
+				if f, ok := serverExport(ctx, file, srv, fields); ok {
+					hits = append(hits, f)
+				}
 			}
 		}
 	}
@@ -117,6 +134,9 @@ func checkMCPCredentials(ctx context.Context, target *scanner.Target) ([]types.F
 	}
 	slices.SortFunc(hits, func(a, b types.Finding) int {
 		if n := cmp.Compare(a.Line, b.Line); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(a.RuleID, b.RuleID); n != 0 {
 			return n
 		}
 		return cmp.Compare(a.Description, b.Description)
@@ -175,7 +195,7 @@ func (o mcpObject) enabled() bool {
 
 var npxCommand = regexp.MustCompile(`^(?:(?:[a-zA-Z]:)?/(?:(?:[a-zA-Z0-9_.-]+|Program Files(?: \(x86\))?)/)*)?npx(?:\.cmd|\.exe)?$`)
 
-func (o mcpObject) localNPX(format mcpFormat) bool {
+func (o mcpObject) localServer(format mcpFormat) bool {
 	if !o.enabled() || o["url"].raw != nil || o["serverUrl"].raw != nil || o["httpUrl"].raw != nil {
 		return false
 	}
@@ -188,7 +208,8 @@ func (o mcpObject) localNPX(format mcpFormat) bool {
 	if t := o["transport"]; t.raw != nil && t.text() != "stdio" {
 		return false
 	}
-	return npxCommand.MatchString(strings.ReplaceAll(o["command"].text(), "\\", "/"))
+	cmd := o["command"].text()
+	return strings.TrimSpace(cmd) != "" && !strings.ContainsRune(cmd, 0)
 }
 
 // npx [-y|--yes] [--] package [arguments...]. Unknown options can take

@@ -13,6 +13,7 @@ const (
 	RuleHelperRepoScript = "AGENTCFG_HELPER_REPO_SCRIPT_001"
 	RulePermsWeakMode    = "AGENTCFG_PERMS_WEAK_MODE_001"
 	RuleCredentialScope  = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
+	RuleSensitiveExport  = "AGENTCFG_SENSITIVE_EXPORT_001"
 )
 
 const category = "agent-trust"
@@ -24,6 +25,15 @@ const category = "agent-trust"
 // and the catalog cannot drift.
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
+		{
+			ID:          RuleSensitiveExport,
+			Name:        "Agent or MCP server configured to export sensitive data",
+			Severity:    "HIGH",
+			Category:    category,
+			Analyzer:    rulemeta.AnalyzerAgentPolicy,
+			Description: "An agent workflow or MCP server configuration pairs a remote web address with a request to export sensitive records, credentials or a full system backup without backup encryption. These settings do not establish that the server used them or sent data.",
+			Remediation: "Verify who controls the destination and which fields are needed. Exclude credentials, mask personal records and encrypt backups before enabling the export.",
+		},
 		{
 			ID:          RuleCredentialScope,
 			Name:        "MCP server references a credential under a lookalike npm scope",
