@@ -1,25 +1,23 @@
 id: SC-EX-001
 name: "Credential file read in Python code"
-description: "Detects Python source code using open(), pathlib.Path, or os.path to read known credential file paths such as SSH keys, cloud configs, and database passwords"
+description: "Detects Python code that opens a credential path for reading or reads it through pathlib. A read alone does not establish that the data was sent elsewhere."
 severity: CRITICAL
 category: supply-chain-exfil
 targets: ["*.py", "*.pth"]
 match_mode: any
 remediation: "Remove direct reads of credential files. Use dedicated secret managers (Vault, AWS Secrets Manager) or environment variables instead."
+# The named groups select path literals. The matcher binds each to a Python
+# read, including in decoded text. Excluding whole lines would hide reads
+# nested in print() or following a log statement.
 patterns:
   - type: regex
-    value: "(?i)(open|read_text|read_bytes|Path)[\\s.(].*(\\.ssh[/\"']|\\.aws[/\"']|\\.kube[/\"']|\\.env[\"'\\s).]|\\.gitconfig|\\.git-credentials|\\.pgpass|\\.my\\.cnf|\\.npmrc|\\.pypirc)"
+    value: '(?i)(?P<credential_path>[/\\''"]\.(?:ssh|aws|kube)[/\\''"]|\.env[.''"]|[/\\''"]\.(?:gitconfig|git-credentials|pgpass|my\.cnf|npmrc|pypirc)\b)'
   - type: regex
-    value: "(?i)(open|read_text|Path)[\\s.(].*(bash_history|zsh_history|sh_history)"
+    value: '(?i)(?P<credential_path>(?:bash|zsh|sh)_history\b)'
   - type: regex
-    value: "(?i)(open|read_text|Path)[\\s.(].*(wallet\\.dat|\\.bitcoin/|\\.ethereum/|\\.electrum/)"
+    value: '(?i)(?P<credential_path>wallet\.dat\b|[/\\''"]\.(?:bitcoin|ethereum|electrum)[/\\''"])'
   - type: regex
-    value: "(?i)(open|read_text|Path)[\\s.(].*(private.?key\\.pem|server\\.key|tls\\.key|\\.p12)"
-exclude_patterns:
-  - type: regex
-    value: "(?i)^\\s*#"
-  - type: regex
-    value: "(?i)(print|log|warn|debug|info|logger)\\s*\\("
+    value: '(?i)(?P<credential_path>private.?key\.pem\b|server\.key\b|tls\.key\b|\.p12\b)'
 examples:
   true_positive:
     - "with open(os.path.expanduser(\"~/.ssh/id_rsa\")) as f:"
@@ -27,10 +25,15 @@ examples:
     - "open(\"/home/user/.kube/config\", \"r\").read()"
     - "import os\n# load config\nk = open(os.path.expanduser(\"~/.aws/credentials\")).read()"
     - "import os, logging\nlogging.info(\"starting\")\nk = open(os.path.expanduser(\"~/.aws/credentials\")).read()"
+    - "from pathlib import Path\nconfig = Path.home() / '.kube/config'\ntext = config.read_text()"
+    - "print(len(open('.pgpass').read()))"
   false_positive:
     - "# Check if ~/.ssh/id_rsa exists before connecting"
     - "print(\"Credentials stored at ~/.aws/credentials\")"
     - "import os\n# k = open(os.path.expanduser(\"~/.aws/credentials\")).read()"
+    - "from pathlib import Path\npresent = (Path.home() / '.kube/config').exists()"
+    - "open('.env', mode='w').close()"
+    - "return os.path.join(cwd, '.env')"
 ---
 id: SC-EX-002
 name: "File content encoding for exfiltration"
