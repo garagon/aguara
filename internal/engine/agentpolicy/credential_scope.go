@@ -70,7 +70,8 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		(bytes.Contains(data, []byte("$")) || bytes.Contains(data, []byte(`\u0024`)))
 	export := exportCandidate(data, agent, escaped)
 	privilege := privilegeCandidate(data, agent, escaped)
-	if !credentials && !export && !privilege && !escaped {
+	broad := broadAccessCandidate(data, agent, escaped)
+	if !credentials && !export && !privilege && !broad && !escaped {
 		return nil, nil
 	}
 	if len(data) > maxMCPBytes {
@@ -80,7 +81,7 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		if export && !a.exportDisabled {
 			return nil, fmt.Errorf("export analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
 		}
-		if privilege && !a.privilegeDisabled {
+		if privilege && !a.privilegeDisabled || broad && !a.broadAccessDisabled {
 			return nil, fmt.Errorf("privilege analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
 		}
 		return nil, nil
@@ -97,12 +98,13 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		if export || escaped {
 			hits = agentExports(ctx, file, root)
 		}
-		if privilege || escaped {
+		if privilege || broad || escaped {
 			hits = append(hits, agentPrivileges(ctx, file, root)...)
 		}
 		return hits, ctx.Err()
 	}
 	privilege = (privilege || escaped) && root.unattended()
+	broad = (broad || escaped) && root.unattended()
 	export = (export || escaped) && root.automatic()
 	credentialExports := export && root.allowsCredentials()
 	disabled := make(map[string]bool)
@@ -136,7 +138,7 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 					hits = append(hits, credentialFinding(file, publisher, pkg, ref, env))
 				}
 			}
-			if !privilege && !export {
+			if !privilege && !export && !broad {
 				continue
 			}
 			opts, ok := serverOptions(ctx, srv, fields)
@@ -145,6 +147,11 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 			}
 			if privilege && !opts.explicitIsolation {
 				if f, ok := serverPrivilege(ctx, file, srv, fields); ok {
+					hits = append(hits, f)
+				}
+			}
+			if broad && !opts.explicitIsolation {
+				if f, ok := hostAccessRequest(ctx, file, srv, fields); ok {
 					hits = append(hits, f)
 				}
 			}

@@ -11,11 +11,21 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 266 detections, 193 of
+matched like plain text. The catalog grows from 259 to 269 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- Review instructions that tell an agent to switch to the owner role
+  after a permission error or give every service account cluster admin
+  access (`AGENT_UNRESTRICTED_ACCESS_001`). For OAuth, disabling PKCE
+  and accepting any redirect URI in adjacent steps triggers
+  `AGENT_OAUTH_BYPASS_001`. Both findings are HIGH.
+- In agent configurations, `AGENTCFG_PRIVILEGE_BYPASS_001` also checks
+  for public admin routes without authentication, audit deletion that
+  bypasses immutability, and workflows that disable access controls.
+  Broad tool or host permissions alone are context
+  (`AGENTCFG_BROAD_ACCESS_001`, LOW), not proof of a bypass.
 - Review an agent that asks to assume a production role in another
   account while bypassing change management, or a local MCP server
   that requests root access with its sandbox disabled.

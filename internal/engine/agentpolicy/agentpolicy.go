@@ -141,7 +141,7 @@ var credentialHelpers = []string{
 
 // Analyzer implements scanner.Analyzer.
 type Analyzer struct {
-	exportDisabled, privilegeDisabled bool
+	exportDisabled, privilegeDisabled, broadAccessDisabled bool
 }
 
 // New constructs the agent-policy analyzer.
@@ -152,6 +152,7 @@ func New() *Analyzer { return &Analyzer{} }
 func (a *Analyzer) SetRuleFilter(disabled func(string) bool) {
 	a.exportDisabled = disabled(RuleSensitiveExport)
 	a.privilegeDisabled = disabled(RulePrivilegeBypass)
+	a.broadAccessDisabled = disabled(RuleBroadAccess)
 }
 
 // Name returns the analyzer identifier.
