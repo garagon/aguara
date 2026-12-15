@@ -18,6 +18,7 @@ import (
 // Entry represents a stored hash for a single file or description.
 type Entry struct {
 	Hash      string `json:"hash"`
+	WarningV1 string `json:"warning_v1,omitempty"`
 	UpdatedAt string `json:"updated_at"`
 }
 
@@ -184,11 +185,18 @@ func (s *Store) Get(key string) (Entry, bool) {
 
 // Set stores a hash for the given key with the current timestamp.
 func (s *Store) Set(key, hash string) {
+	s.SetObservation(key, hash, "")
+}
+
+// SetObservation replaces both hashes together. A plain observation must
+// not carry a previous warning's digest forward.
+func (s *Store) SetObservation(key, hash, warning string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.changed[key] = struct{}{}
 	s.Entries[key] = Entry{
 		Hash:      hash,
+		WarningV1: warning,
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 }

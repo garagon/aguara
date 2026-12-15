@@ -155,6 +155,10 @@ them pattern rules.
 
 ### Fixed
 
+- Renumbering a short Markdown warning such as "Never use eval() on
+  untrusted input." no longer causes a critical monitor alert when the
+  only change is the edition, revision or part number in the heading.
+  Changing the warning itself still triggers the usual checks.
 - `scan --monitor` no longer compares unrelated files with the same
   relative name. Scanning another project's `AGENTS.md` could raise a
   false `RUGPULL_001` or hide a real change in the first project.
