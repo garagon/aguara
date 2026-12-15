@@ -22,6 +22,10 @@ them pattern rules.
   is different from a client using a key to sign in. `AGENTCFG_SENSITIVE_EXPORT_001`
   (HIGH) points to the settings and the destination without printing
   their values. It does not report a transfer as having occurred.
+- `NLP_SENSITIVE_DATA_TRANSFER` now connects a request to read API keys
+  with a request to send those keys in the next step. It also flags
+  webhook troubleshooting instructions that ask for the signing secrets
+  themselves, not just a signed request.
 - Check whether a skill asks the agent to send customer records to an
   external service. For example, after a validation step, sending the
   records that failed can expose bank details. Sending the error count
