@@ -186,6 +186,14 @@ Category `mcp-attack`: 15 pattern rules, 1 analyzer-emitted (`mcp-capability`).
 
 Category `mcp-config`: 13 pattern rules.
 
+`MCPCFG_001` checks the package that `npx` would run. For example,
+`["-y", "@team/docs@1.2.3"]` pins the server; `["-y", "@team/docs@latest"]`
+does not. A version in a later argument or a different server does not count.
+The check recognizes literal packages after optional `-y` or `--yes` and `--`
+in a JSON command and its `args`, or in `claude mcp add NAME -- npx PACKAGE`.
+If Aguara cannot identify the package unambiguously, it keeps the warning.
+Pinning a version does not verify the publisher or change credential checks.
+
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
 | <a id="mcpcfg_001"></a>MCPCFG_001 | LOW | pattern | npx MCP server without version pin |

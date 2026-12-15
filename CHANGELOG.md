@@ -128,6 +128,9 @@ them pattern rules.
 
 ### Fixed
 
+- `MCPCFG_001` no longer flags an MCP server that runs an exact package
+  version such as `npx @team/docs@1.2.3`. A second server using `@latest`
+  still gets its own warning, even on the same line in a compact JSON file.
 - `SC-EX-001` now points to the Python call that opens a credential file
   for reading, including reads in loops over known paths or inside a log
   statement. Building a path, checking whether it exists or opening it

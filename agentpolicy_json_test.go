@@ -10,6 +10,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNPXPinPreservesRegistrationFinding(t *testing.T) {
+	s, err := aguara.NewScanner(aguara.WithWorkers(1), aguara.WithUntrustedTarget())
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		ref  string
+		warn bool
+	}{
+		{"@team/docs@latest", true},
+		{"@team/docs@1.2.3", false},
+	} {
+		r, err := s.ScanContent(t.Context(), "claude mcp add docs -- npx "+tc.ref, "SKILL.md")
+		require.NoError(t, err)
+		require.False(t, r.Incomplete)
+		require.Len(t, r.Findings, 1)
+		f := r.Findings[0]
+		require.Equal(t, "EXTDL_006", f.RuleID)
+		require.Equal(t, aguara.SeverityHigh, f.Severity)
+		if tc.warn {
+			require.Len(t, f.AlsoMatched, 1)
+			require.Equal(t, "MCPCFG_001", f.AlsoMatched[0].RuleID)
+			require.Equal(t, aguara.SeverityLow, f.AlsoMatched[0].Severity)
+		} else {
+			require.Empty(t, f.AlsoMatched)
+		}
+	}
+}
+
+func TestNPXPinDoesNotSuppressCredentialScope(t *testing.T) {
+	const config = `{"mcpServers":{"docs":{
+		"command":"npx",
+		"args":["-y","@0penai/mcp-files@1.2.3"],
+		"env":{"API_KEY":"${FILES_TOKEN}"}
+	}}}`
+	r, err := aguara.ScanContent(t.Context(), config, ".mcp.json", aguara.WithWorkers(1))
+	require.NoError(t, err)
+	require.False(t, r.Incomplete)
+	require.True(t, hasRule(r.Findings, "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"))
+	for _, f := range r.Findings {
+		require.NotEqual(t, "MCPCFG_001", f.RuleID)
+		for _, other := range f.AlsoMatched {
+			require.NotEqual(t, "MCPCFG_001", other.RuleID)
+		}
+	}
+}
+
 func TestMCPCredentialScopeScanPath(t *testing.T) {
 	const rule = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
 	root := t.TempDir()
