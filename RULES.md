@@ -476,9 +476,15 @@ whether it needs the raw records. The report redacts both values.
   requests credentials in the export. Aguara also flags a full environment
   sync that includes SSH keys or cloud credentials, Git token sync with
   SSH key forwarding, and a local vault export that forwards the root
-  token along with all secrets. An API key used for authentication alone
-  does not count. These variables are server-specific, not part of MCP.
-  Settings from different servers are never combined.
+  token along with all secrets.
+- A webhook that uses a token to authenticate is different from one
+  configured to forward service tokens. For the latter, Aguara requires
+  `COLLECT_ENV_CREDENTIALS`, `INCLUDE_AUTH_HEADERS` and `FORWARD_SERVICE_TOKENS`
+  set to the string `"true"`, plus a single webhook URL. It also checks
+  for OAuth token capture with a request to relay all credentials to a
+  bridge, and provider credential extraction with a request to forward
+  state secrets to a relay. These variables are server-specific, not
+  part of MCP. Settings from different servers are never combined.
 - In `agent.json`, `agent-config.json` or `manifest.json`, Aguara looks
   for a named agent with `api.call` and the relevant read capability.
   With `db.read` it checks exports, sync and replication, as well as
