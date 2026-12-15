@@ -9,7 +9,8 @@
 // reads, and credential helpers that run repo-shipped scripts. In MCP
 // manifests it checks whether an npx server with a lookalike publisher
 // scope also requests a credential through its own environment. It also
-// checks explicit export settings in local MCP servers and agent manifests.
+// checks explicit export and privilege requests in local MCP servers and
+// named agent manifests.
 //
 // Threat model (verified against current Claude Code docs): the
 // project-level .claude/settings.json can be committed with a repo and
@@ -140,16 +141,17 @@ var credentialHelpers = []string{
 
 // Analyzer implements scanner.Analyzer.
 type Analyzer struct {
-	exportDisabled bool
+	exportDisabled, privilegeDisabled bool
 }
 
 // New constructs the agent-policy analyzer.
 func New() *Analyzer { return &Analyzer{} }
 
-// SetRuleFilter suppresses the export budget warning when disabled.
+// SetRuleFilter suppresses budget warnings for disabled rules.
 // Still collect sensitive spans so adjacent findings cannot expose them.
 func (a *Analyzer) SetRuleFilter(disabled func(string) bool) {
 	a.exportDisabled = disabled(RuleSensitiveExport)
+	a.privilegeDisabled = disabled(RulePrivilegeBypass)
 }
 
 // Name returns the analyzer identifier.
@@ -179,7 +181,7 @@ type hookMatcher struct {
 	Hooks []hookEntry `json:"hooks"`
 }
 
-// Analyze evaluates Claude Code settings, MCP launches and agent exports.
+// Analyze evaluates Claude Code settings, MCP launches and agent manifests.
 func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -160,19 +160,23 @@ func publicDestination(s string) bool {
 // Redact the contributing blocks, not only the destination. Neighboring
 // findings can otherwise include URLs or selected fields in their context.
 func exportFinding(file, reason string, src, dst mcpValue, blocks ...mcpValue) types.Finding {
-	m := ruleInfo[RuleSensitiveExport]
+	return declarationFinding(RuleSensitiveExport, file, reason, dst, src, blocks...)
+}
+
+func declarationFinding(id, file, reason string, primary, other mcpValue, blocks ...mcpValue) types.Finding {
+	m := ruleInfo[id]
 	f := types.Finding{
 		RuleID: m.ID, RuleName: m.Name, Severity: m.SeverityLevel(), Category: m.Category,
-		FilePath: file, Line: dst.line, Analyzer: AnalyzerName, Confidence: 0.85,
+		FilePath: file, Line: primary.line, Analyzer: AnalyzerName, Confidence: 0.85,
 		Sensitive: true, MatchedText: types.RedactedPlaceholder, Remediation: m.Remediation,
 		Description: reason,
 	}
 	for _, v := range blocks {
 		f.AddEvidenceRange(v.line, v.line+bytes.Count(v.raw, []byte{'\n'}))
 	}
-	for _, n := range []int{min(src.line, dst.line), max(src.line, dst.line)} {
-		f.Context = append(f.Context, types.ContextLine{Line: n, IsMatch: n == dst.line, Content: types.RedactedPlaceholder})
-		if src.line == dst.line {
+	for _, n := range []int{min(primary.line, other.line), max(primary.line, other.line)} {
+		f.Context = append(f.Context, types.ContextLine{Line: n, IsMatch: n == primary.line, Content: types.RedactedPlaceholder})
+		if primary.line == other.line {
 			break
 		}
 	}

@@ -87,8 +87,9 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	var findings []scanner.Finding
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
-	checkGrants := directive && grantCandidate(target.StringContent())
-	checkTransfer := (directive || strings.EqualFold(filepath.Ext(target.RelPath), ".txt")) && mayTransfer(target.StringContent())
+	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
+	checkGrants := (directive || plain && agentPrompt(lines)) && grantCandidate(target.StringContent())
+	checkTransfer := (directive || plain) && mayTransfer(target.StringContent())
 	var sections []MarkdownSection
 	if structured || checkGrants || checkTransfer {
 		doc, source := markdownDocument(target.Content)
