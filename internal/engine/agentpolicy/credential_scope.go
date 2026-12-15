@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/garagon/aguara/internal/npx"
 	"github.com/garagon/aguara/internal/scanner"
 	"github.com/garagon/aguara/internal/types"
 )
@@ -213,48 +214,13 @@ func (o mcpObject) localServer(format mcpFormat) bool {
 	return strings.TrimSpace(cmd) != "" && !strings.ContainsRune(cmd, 0)
 }
 
-// npx [-y|--yes] [--] package [arguments...]. Unknown options can take
-// values, so never search later arguments for a package name.
 func (v mcpValue) serverPackage(ctx context.Context) (string, int) {
-	if len(v.raw) == 0 || v.raw[0] != '[' {
+	ref, pos := npx.JSONPackage(ctx, v.raw)
+	publisher := similarPublisher(ref)
+	if publisher == "" {
 		return "", 0
 	}
-	d := json.NewDecoder(bytes.NewReader(v.raw))
-	if _, err := d.Token(); err != nil {
-		return "", 0
-	}
-	var publisher string
-	line := 0
-	allowYes, allowDash := true, true
-	for d.More() {
-		if ctx.Err() != nil {
-			return "", 0
-		}
-		start := int(d.InputOffset())
-		tok, err := d.Token()
-		arg, ok := tok.(string)
-		if err != nil || !ok || strings.IndexByte(arg, 0) >= 0 {
-			return "", 0
-		}
-		if line != 0 {
-			continue // Still require a well-formed string argv.
-		}
-		if allowYes && (arg == "-y" || arg == "--yes") {
-			allowYes = false
-			continue
-		}
-		if allowDash && arg == "--" {
-			allowDash, allowYes = false, false
-			continue
-		}
-		publisher = similarPublisher(arg)
-		if publisher == "" {
-			return "", 0
-		}
-		pos := start + bytes.IndexByte(v.raw[start:], '"')
-		line = v.line + bytes.Count(v.raw[:pos], []byte{'\n'})
-	}
-	return publisher, line
+	return publisher, v.line + bytes.Count(v.raw[:pos], []byte{'\n'})
 }
 
 var serverRef = regexp.MustCompile(`^@([a-z0-9-]+)/(?:mcp|server)-[a-z0-9][a-z0-9-]*[a-z0-9](?:@[a-zA-Z0-9][a-zA-Z0-9_.+-]*)?$`)

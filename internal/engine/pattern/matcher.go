@@ -383,6 +383,9 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
 			hits = secrecyHits(pat.Regex, content, hits)
 		}
+		if len(hits) != 0 && rule.ID == "MCPCFG_001" && pat.Regex != nil && blob == nil {
+			hits = unpinnedNPXHits(ctx, pat.Value, target.SourceContent(), content, isMarkdownLike(target.RelPath), hits)
+		}
 		if len(hits) > 0 {
 			hitPatterns++
 		}
@@ -645,11 +648,16 @@ func BuildCodeBlockMap(lines []string) []bool {
 			continue
 		}
 		m[i] = true
-		if c, n := fenceRun(trimmed); c == fenceChar && n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+		if closesFence(trimmed, fenceChar, fenceLen) {
 			fenceLen = 0
 		}
 	}
 	return m
+}
+
+func closesFence(s string, ch byte, size int) bool {
+	c, n := fenceRun(s)
+	return c == ch && n >= size && strings.TrimSpace(s[n:]) == ""
 }
 
 // fenceRun returns the fence character starting s and how many times it

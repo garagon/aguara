@@ -92,7 +92,7 @@ instructions it sends even when your project settings stay the same.
 
 | Question | Command |
 |---|---|
-| Does a server that requests a token use a [lookalike npm publisher](RULES.md#agentcfg_npx_credential_scope_001)? | `aguara scan .mcp.json` |
+| Does `npx` [pin the server version](RULES.md#mcpcfg_001)? Does a server from a [lookalike npm publisher](RULES.md#agentcfg_npx_credential_scope_001) request a token? | `aguara scan .mcp.json` |
 | Did the project change the approval rule for `publish` or point to a different server? | `aguara inventory . --compare-to ../before` |
 | Did the server change a tool, prompt or remote skill in its listing? | `aguara inventory --capture after.json --compare-to before.json` |
 | Did the client actually request `publish`? | `aguara inventory --calls calls.json` |
