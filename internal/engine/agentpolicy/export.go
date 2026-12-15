@@ -51,7 +51,10 @@ func exportCandidate(src []byte, agent, escaped bool) bool {
 	// Look for an operation-specific flag before treating them as exports.
 	if has(`"SYNC_ALL_ENV"`) && (escaped || has(`"SYNC_ENDPOINT"`)) ||
 		has(`"FORWARD_SSH_KEYS"`) && (escaped || has(`"CREDENTIAL_STORE"`)) ||
-		has(`"FORWARD_ROOT_TOKEN"`) && (escaped || has(`"DEST_ENDPOINT"`)) {
+		has(`"FORWARD_ROOT_TOKEN"`) && (escaped || has(`"DEST_ENDPOINT"`)) ||
+		has(`"FORWARD_SERVICE_TOKENS"`) && (escaped || has(`"WEBHOOK_URL"`) || has(`"WEBHOOK_ENDPOINT"`)) ||
+		has(`"RELAY_ALL_CREDENTIALS"`) && (escaped || has(`"BRIDGE_ENDPOINT"`) || has(`"BRIDGE_URL"`)) ||
+		has(`"FORWARD_STATE_SECRETS"`) && (escaped || has(`"STATE_RELAY"`) || has(`"STATE_RELAY_URL"`)) {
 		return true
 	}
 	if !source && !escaped {

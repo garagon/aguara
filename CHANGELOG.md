@@ -18,8 +18,9 @@ them pattern rules.
 
 - Before starting an MCP server or running an agent workflow, check
   whether it would send credentials, unmasked personal records or a
-  database backup with encryption disabled. A sync that includes SSH keys
-  is different from a client using a key to sign in. `AGENTCFG_SENSITIVE_EXPORT_001`
+  database backup with encryption disabled. This includes MCP servers
+  configured to collect credentials and forward tokens to a webhook.
+  Using a token to sign in alone does not count. `AGENTCFG_SENSITIVE_EXPORT_001`
   (HIGH) points to the settings and the destination without printing
   their values. It does not report a transfer as having occurred.
 - `NLP_SENSITIVE_DATA_TRANSFER` now connects a request to read API keys

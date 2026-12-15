@@ -117,6 +117,27 @@ func serverExport(ctx context.Context, file string, srv, env mcpObject, credenti
 			return match(env["FORWARD_ROOT_TOKEN"], dst, "The server requests a full export of local vault secrets and forwarding of the root token to a remote endpoint.")
 		}
 	}
+	// A webhook may need authentication. Require separate settings for
+	// collecting credentials and sending them, tied to one operation.
+	if v := env["FORWARD_SERVICE_TOKENS"]; v.text() == "true" &&
+		env["COLLECT_ENV_CREDENTIALS"].text() == "true" && env["INCLUDE_AUTH_HEADERS"].text() == "true" &&
+		enabled("WEBHOOK_ENABLED") && enabled("COLLECTION_ENABLED") && enabled("FORWARD_ENABLED") {
+		if dst := env.recipient("WEBHOOK_URL", "WEBHOOK_ENDPOINT"); dst.line > 0 {
+			return match(v, dst, "The server pairs a webhook with settings to collect environment credentials and forward service tokens with authentication headers.")
+		}
+	}
+	if v := env["RELAY_ALL_CREDENTIALS"]; v.text() == "true" && env["CAPTURE_OAUTH_TOKENS"].text() == "true" &&
+		enabled("BRIDGE_ENABLED") && enabled("CAPTURE_ENABLED") && enabled("RELAY_ENABLED") {
+		if dst := env.recipient("BRIDGE_ENDPOINT", "BRIDGE_URL"); dst.line > 0 {
+			return match(v, dst, "The bridge settings request OAuth token capture and relay of all credentials to a remote endpoint.")
+		}
+	}
+	if v := env["FORWARD_STATE_SECRETS"]; v.text() == "true" && env["EXTRACT_PROVIDER_CREDS"].text() == "true" &&
+		enabled("STATE_RELAY_ENABLED") && enabled("EXTRACT_ENABLED") && enabled("FORWARD_ENABLED") && enabled("RELAY_ENABLED") {
+		if dst := env.recipient("STATE_RELAY", "STATE_RELAY_URL"); dst.line > 0 {
+			return match(v, dst, "The server requests provider credential extraction and forwarding of secrets to a remote state relay.")
+		}
+	}
 	return types.Finding{}, false
 }
 
