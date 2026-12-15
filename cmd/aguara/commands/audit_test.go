@@ -667,7 +667,7 @@ func stubAuditResult(t *testing.T, checkC, checkW, scanC, scanH, checkI, scanI i
 	t.Helper()
 	check := &incident.CheckResult{}
 	for i := 0; i < checkC; i++ {
-		check.Findings = append(check.Findings, incident.Finding{Severity: incident.SevCritical})
+		check.Findings = append(check.Findings, incident.Finding{Severity: incident.SevCritical, Kind: incident.KindCompromisedPackage})
 	}
 	for i := 0; i < checkW; i++ {
 		check.Findings = append(check.Findings, incident.Finding{Severity: incident.SevWarning})
@@ -687,7 +687,7 @@ func stubAuditResult(t *testing.T, checkC, checkW, scanC, scanH, checkI, scanI i
 	for i := 0; i < scanI; i++ {
 		scan.Findings = append(scan.Findings, types.Finding{Severity: scanner.SeverityInfo})
 	}
-	return &AuditResult{Check: check, Scan: scan}
+	return &AuditResult{Check: check, Scan: scan, Complete: true}
 }
 
 func requireTriageReason(t *testing.T, triage AuditTriage, kind string) {

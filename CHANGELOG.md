@@ -132,6 +132,13 @@ them pattern rules.
 
 ### Changed
 
+- `aguara audit` puts the triage decision and the next step above the
+  findings. Use `--verbose` for all content findings and severity counts.
+  `--format agent` returns a compact JSON decision without project text,
+  paths or commands. `--format json` retains the full evidence.
+- A critical Python startup file or cache finding still stops the audit.
+  It no longer labels a project dependency as known malicious unless a
+  dependency actually matches an advisory.
 - First scans of large files and tool inputs spend less time matching
   patterns. Aguara checks which literals a pattern needs and where a
   match can start. If it cannot rule out other matches, it searches the
@@ -180,6 +187,9 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- `audit` now sets `action_plan.can_edit_files` to `false` for `review_only`
+  and `blocked` handoffs. An agent can propose a fix without applying it.
+  Do not use exit 0 alone to decide whether to edit files or run code.
 - `SC-EX-001` now identifies the read operation and credential path marker
   instead of quoting the surrounding Python code. A baseline made with
   the previous evidence may report the same read as new once.

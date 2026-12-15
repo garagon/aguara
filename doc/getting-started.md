@@ -14,60 +14,46 @@ aguara audit .
 
 `audit` combines a malicious-package check with a content scan. It does not install dependencies or run the project's commands. Read the findings before taking the next step; a passing result is not a guarantee that the project is safe. On a fresh clone of a few hundred files it takes a few seconds; large files left in the tree, such as compiled binaries, can make it much slower (see [Large files and scan time](scanning.md#large-files-and-scan-time)).
 
-Here is the full report for a small project whose `package-lock.json` pins `event-stream` 3.3.6 and whose `.claude/settings.json` contains `"allow": ["Bash(*)"]`:
+*Coming in the next release.* The terminal shows the decision first. In this project, `package-lock.json` pins `event-stream` 3.3.6 and `.claude/settings.json` contains `"allow": ["Bash(*)"]`:
 
 ```text
-────────────────────────────────────────────────────────────────────────
-  AGUARA AUDIT
+AGUARA AUDIT
+  Triage: STOP    Agent handoff: BLOCKED
+  Known malicious dependency. Do not install or run this project.
+  Next: Remove or replace the flagged package.
+  Actions: install=no  execute=no  edit=no
   Target: .
-────────────────────────────────────────────────────────────────────────
 
 ── PACKAGE CHECK ───────────────────────────────────────────────────────
-
-  Coverage: npm package-lock.json: 1 packages
-
+  Coverage: npm package-lock.json: 1 package
   ✖ CRITICAL event-stream 3.3.6 is a known compromised npm package (GHSA-mh6f-8j2x-4483)
              package-lock.json
 
 ── CONTENT SCAN ────────────────────────────────────────────────────────
+  Coverage: 2 files scanned
+  ■ MEDIUM AGENTCFG_BROAD_ALLOW_001
+    Claude Code permissions pre-approve dangerous commands
+    .claude/settings.json:4
 
-  Coverage: 3 files scanned
-
-  ■ AGENTCFG_BROAD_ALLOW_001 Claude Code permissions pre-approve dangerous commands .claude/settings.json:3
-
-Intel: embedded · generated 2026-11-30 (1 day ago) · sources: manual, osv
-
-────────────────────────────────────────────────────────────────────────
-  ■ Verdict: FINDINGS (check: 1 critical / 0 warning, scan: 0 critical / 0 high)
-────────────────────────────────────────────────────────────────────────
-  ✖ Triage: STOP
-  Do not install, execute CI, or hand this repository to an agent until the critical findings are resolved.
-  Next: Do not run package install scripts or project automation yet.
-  ✖ Agent handoff: BLOCKED
-  Do not hand this repository to an agent for execution yet.
-  Allowed: Inspect files and lockfiles.
-  Blocked: Do not run package install scripts.
-  Action plan: install=no execute=no trust_state=blocked
-  Next: aguara explain AGENTCFG_BROAD_ALLOW_001
+  Verdict: FINDINGS   2 to review, 0 context
+  Intel: embedded · generated 2026-11-30 (14 days ago) · sources: manual, osv
 ```
 
 ## Read the report
 
-**Package check.** Each finding names the package, the version, the advisory behind the match and the dependency file. A known malicious package is CRITICAL. [Checking packages](packages.md) explains which files are read and how versions are matched.
+**Triage** tells you what to do next:
 
-**Content scan.** Each finding names the rule, the file and the line. [RULES.md](../RULES.md) lists every rule.
-
-**Verdict.** The verdict line counts the package findings (critical and warning) and the content findings (critical and high). Its status is `PASS`, `FINDINGS`, `FAIL` when a gate such as `--ci` or `--fail-on` was crossed, or `INCOMPLETE` when a scan or package check could not finish. When the audit found something it could not cover, such as a dependency manifest without a lockfile, the line ends with "(coverage incomplete, see triage)".
-
-**Triage.** The triage decision says what to do next:
-
-- `STOP`: a known malicious package, a critical content finding or a crossed gate. Do not install or run anything yet.
-- `REVIEW`: findings below that level, or something that could not be evaluated, such as a dependency manifest without a lockfile or a scan that could not finish. A person should decide before installing or running the project.
+- `STOP`: a critical finding or a crossed gate. Do not install or run anything yet. Here the dependency matches a malicious release. Remove it or replace it with a reviewed version, then audit again.
+- `REVIEW`: findings below that level or a gap, such as a manifest without a lockfile. A person should decide before installing or running the project.
 - `PROCEED`: no finding requires review. Supporting context and findings accepted in a baseline can still be listed.
 
-The agent handoff and action plan lines restate the decision for automated workflows: what an agent may do with the repository, and whether install and execution are allowed. They are guidance, not enforcement.
+**Agent handoff** translates that decision into guidance. An agent can explain a finding and propose a fix even when it should not apply the edit. Use [agent decisions](output.md#agent-decisions) for automation. Aguara does not enforce these actions.
 
-Review known malicious package matches first, then the content findings and their explanations.
+**Package check** shows the package, version, advisory and evidence file for a known malicious release. The coverage line says what the check read. See [Checking packages](packages.md).
+
+**Content scan** shows the rule, severity, description and location. In this example, the permission issue still needs review after replacing the dependency. Use `--verbose` to see more than ten content findings.
+
+**Verdict** describes the result of the checks and any configured gate: `PASS`, `FINDINGS`, `FAIL` or `INCOMPLETE`. A `PASS` with incomplete coverage is still a `REVIEW` decision. For example, a project with only a dependency manifest can have no findings because Aguara could not check the resolved versions.
 
 ## Read a finding
 
@@ -79,7 +65,7 @@ A `.claude/settings.json` containing `"allow": ["Bash(*)"]` grants broad shell a
   "rule_name": "Claude Code permissions pre-approve dangerous commands",
   "severity": 2,
   "file_path": ".claude/settings.json",
-  "line": 3,
+  "line": 4,
   "matched_text": "Bash(*)",
   "decision_impact": "review",
   "severity_label": "MEDIUM"

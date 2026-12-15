@@ -179,7 +179,7 @@ func TestWriteAuditTerminal(t *testing.T) {
 	require.Contains(t, out, "Verdict: PASS")
 	require.Contains(t, out, "Triage: PROCEED")
 	require.Contains(t, out, "Agent handoff: ALLOWED")
-	require.Contains(t, out, "Action plan: install=yes execute=yes trust_state=allowed")
+	require.Contains(t, out, "Actions: install=yes  execute=yes  edit=yes")
 	require.NotContains(t, out, "Next: aguara explain")
 
 	// Findings on both sides + threshold exceeded: red verdict path,
@@ -208,7 +208,8 @@ func TestWriteAuditTerminal(t *testing.T) {
 	require.Contains(t, out, "Verdict: FAIL")
 	require.Contains(t, out, "Triage: STOP")
 	require.Contains(t, out, "Agent handoff: BLOCKED")
-	require.Contains(t, out, "Action plan: install=no execute=no trust_state=blocked")
+	require.Contains(t, out, "Actions: install=no  execute=no  edit=no")
+	require.Contains(t, out, "Critical package and content findings")
 	require.Contains(t, out, "Next: aguara explain SUPPLY_003")
 
 	resetFlags()

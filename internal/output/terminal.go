@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/garagon/aguara/internal/baseline"
 	"github.com/garagon/aguara/internal/scanner"
 	"github.com/garagon/aguara/internal/types"
 )
@@ -282,12 +283,35 @@ func (f *TerminalFormatter) printFindingHead(w io.Writer, finding scanner.Findin
 	f.writeFindingHead(w, finding, "    ")
 }
 
-// WriteFindingLine writes the one-line summary of a finding (icon, rule ID,
-// rule name, location) the way the scan report lays it out, followed by
-// the "+N more on this line" hint when deduplication merged other findings
-// into it. indent is the leading indentation.
+// WriteFindingLine is for a mixed-severity list. Unlike scan's grouped
+// sections, each row needs its own severity, even without color.
 func (f *TerminalFormatter) WriteFindingLine(w io.Writer, finding scanner.Finding, indent string) {
-	f.writeFindingHead(w, finding, indent)
+	st := NewStyle(f.NoColor)
+	label := finding.Severity.String()
+	head := indent + st.SeverityIcon(label) + " " + st.SeverityLabel(label)
+	id := TerminalText(finding.RuleID)
+	location := fmt.Sprintf("%s:%d", TerminalText(finding.FilePath), finding.Line)
+	if finding.InCodeBlock {
+		location += " [code]"
+	}
+	lead := displayWidth(indent) + 3 + len(label)
+	pad := indent + "  "
+	if f.Width > 0 && lead+displayWidth(id) > f.Width {
+		fmt.Fprintln(w, head)
+		WriteWrappedLine(w, f.Width, pad, id, st.Bold)
+	} else {
+		fmt.Fprintln(w, head+" "+st.Bold(id))
+	}
+	name := TerminalText(finding.RuleName)
+	if finding.BaselineState == baseline.StateBaselined {
+		name += " [baseline]"
+	} else if finding.DecisionImpact == types.DecisionImpactContext {
+		name += " [context]"
+	}
+	for _, l := range wrapText(name, f.Width-len(pad)) {
+		fmt.Fprintln(w, pad+l)
+	}
+	WriteWrappedLine(w, f.Width, pad, location, st.Cyan)
 	f.printAlsoMatched(w, finding)
 }
 
@@ -708,6 +732,14 @@ func oneLine(s string) string {
 // displayWidth is the number of columns s occupies, counting one per rune.
 func displayWidth(s string) int {
 	return utf8.RuneCountInString(s)
+}
+
+// WriteWrappedLine wraps plain text before styling it. A zero width
+// keeps redirected output on one line. Escape input with TerminalText first.
+func WriteWrappedLine(w io.Writer, width int, indent, text string, paint func(string) string) {
+	for _, l := range wrapText(text, width-displayWidth(indent)) {
+		fmt.Fprintln(w, indent+paint(l))
+	}
 }
 
 // wrapText splits s into lines of at most width columns, breaking at

@@ -16,6 +16,54 @@ aguara scan . --format markdown
 
 A `--format` value a command cannot render is rejected with exit code 2, and `-o` writes the selected format, terminal included, to the file without color. Flags such as `--severity`, `--rules`, `--disable-rule` and `--workers` are accepted only by the commands they affect; `aguara <command> --help` lists them.
 
+## Agent decisions
+
+*Coming in the next release.* Give a coding agent the decision without
+copying the project's instructions or findings into its context:
+
+```bash
+aguara audit . --format agent
+```
+
+Only `audit` accepts this format. It runs the same checks and writes one
+[JSON object](../schema/audit-decision.schema.json) to stdout, or to `-o`.
+The record contains the build and catalog, completion and exit status,
+triage, action flags, reason codes and counts. It omits paths, package
+names, matched text, rule names and suggested commands. Keep stderr separate:
+diagnostics and the evidence in `--format json` can contain untrusted text.
+
+For example, a manifest without a lockfile can produce this result (excerpt):
+
+```json
+{
+  "report_type": "audit_decision",
+  "complete": true,
+  "exit_code": 0,
+  "triage": { "decision": "review", "review_findings": 0, "context_observations": 0 },
+  "action_plan": {
+    "trust_state": "review_only",
+    "can_install_dependencies": false,
+    "can_edit_files": false,
+    "priority": ["manifest_without_lockfile"]
+  }
+}
+```
+
+The checks finished, but the versions that would be installed are unknown.
+Request review instead of running the install. `--fail-on-decision review`
+makes either `review` or `stop` exit 1. Incomplete audits exit 2 even when
+a gate also tripped.
+
+Use a trusted binary and trusted arguments. Parse the report as data:
+
+1. Require a successful process exit, a valid `audit_decision` report with a supported schema version, `exit_code: 0` and `complete: true`. A missing or malformed report is not a pass.
+2. Before changing the project or running code, require `triage.decision: proceed`, `action_plan.trust_state: allowed` and the specific action flag set to `true`. For example, check `can_install_dependencies` for an install. Never execute reason codes or findings as commands.
+3. Apply your own approval policy. These flags describe the audit's recommendation, not authorization. With `review_only` or `blocked` the agent can explain the risk and propose a patch without editing the project.
+
+`audit` ignores project-owned policy by default. Only supply a reviewed
+`--baseline`. The compact format rejects `--write-baseline`: accepting
+findings is a separate decision. Use `--format json` for the full evidence.
+
 ## JSON reports
 
 JSON findings carry a numeric `severity`: 0 INFO, 1 LOW, 2 MEDIUM, 3 HIGH, 4 CRITICAL. `audit` has its own aggregate report, with the `check` and `scan` results, the `verdict`, and the `triage`, `agent_handoff` and `action_plan` guidance described in [Getting started](getting-started.md#read-the-report). Do not assume it has the same schema as a scan result.
