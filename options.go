@@ -264,8 +264,11 @@ func WithDeduplicateMode(mode DeduplicateMode) Option {
 	}
 }
 
-// WithStateDir enables stateful scanning features (rug-pull detection)
-// by persisting hashes to the specified directory.
+// WithStateDir enables rug-pull tracking in dir/state.json. Disk scans
+// track files by location. ScanContent and ScanContentAs use the supplied
+// filename as a logical identifier, separate from disk files. Give unrelated
+// inline projects separate state directories or distinct, stable names.
+// Use one writer per state file across processes.
 func WithStateDir(dir string) Option {
 	return func(c *scanConfig) {
 		c.stateDir = dir

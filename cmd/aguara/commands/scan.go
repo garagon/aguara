@@ -130,7 +130,7 @@ func init() {
 	scanCmd.Flags().StringVar(&flagStdinFilename, "stdin-filename", defaultStdinFilename, "With - as the path: the file name the piped content is analyzed as (SKILL.md, mcp.json, .github/workflows/ci.yml, ...)")
 	scanCmd.Flags().StringVar(&flagScanRoot, "root", "", "Scan root for path arguments: policy files are read from it and paths are reported relative to it (default for several paths: the current directory)")
 	scanCmd.Flags().BoolVar(&flagChanged, "changed", false, "Only scan git-changed files under the path (staged, unstaged, untracked); the path must be inside a git work tree")
-	scanCmd.Flags().BoolVar(&flagMonitor, "monitor", false, "Enable rug-pull detection: track file hashes across runs")
+	scanCmd.Flags().BoolVar(&flagMonitor, "monitor", false, "Flag suspicious content in files that changed since their last recorded scan")
 	scanCmd.Flags().StringVar(&flagStatePath, "state-path", "", "Path to state file for --monitor (default: ~/.aguara/state.json)")
 	scanCmd.Flags().BoolVar(&flagAuto, "auto", false, "Auto-discover and scan all MCP client configs")
 	scanCmd.Flags().StringVar(&flagMaxFileSize, "max-file-size", "", "Maximum file size to scan (e.g. 50MB, 100MB; default 50MB, range 1MB-500MB)")
@@ -653,7 +653,11 @@ func buildScanner(res *rulecatalog.Resolution, cfg config.Config, minSev scanner
 		}
 		store = state.New(statePath)
 		if err := store.Load(); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: loading state: %v\n", err)
+			fmt.Fprintf(os.Stderr, "warning: loading state: %v; monitoring skipped, state not saved\n", err)
+			return s, nil
+		}
+		if store.LegacyOnly() {
+			fmt.Fprintln(os.Stderr, "warning: previous monitor hashes are unscoped; keeping them separate and starting a new history for each project")
 		}
 		s.RegisterAnalyzer(rugpull.New(store))
 	}

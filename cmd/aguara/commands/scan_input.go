@@ -241,7 +241,7 @@ func (in scanInput) scanStdin(ctx context.Context, s *scanner.Scanner, cfg confi
 	}
 	var targets []*scanner.Target
 	if len(data) > 0 {
-		targets = append(targets, &scanner.Target{RelPath: in.stdinName, Content: data})
+		targets = append(targets, &scanner.Target{RelPath: in.stdinName, Content: data, FromStdin: true})
 	}
 	result, err := s.ScanTargets(ctx, targets)
 	if err != nil {

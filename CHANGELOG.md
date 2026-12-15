@@ -155,6 +155,11 @@ them pattern rules.
 
 ### Fixed
 
+- `scan --monitor` no longer compares unrelated files with the same
+  relative name. Scanning another project's `AGENTS.md` could raise a
+  false `RUGPULL_001` or hide a real change in the first project.
+  The same fix keeps two clients' `mcp.json` files separate in `scan --auto`.
+  A state file that fails to load is no longer overwritten.
 - A skill can read `git diff` to draft a commit message and explicitly
   forbid pushing changes. `EXFIL_016` no longer treats a standalone line
   such as "Never push to remote repositories" as a transfer request.
@@ -187,6 +192,10 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- **Monitor history:** scan a trusted revision of each project after upgrading.
+  Old hashes lack a project identity. Aguara preserves them separately and
+  starts a [new history](doc/scanning.md#monitoring-local-changes) per file
+  location. The first scan still runs the usual content checks.
 - `audit` now sets `action_plan.can_edit_files` to `false` for `review_only`
   and `blocked` handoffs. An agent can propose a fix without applying it.
   Do not use exit 0 alone to decide whether to edit files or run code.

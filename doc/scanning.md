@@ -34,6 +34,18 @@ The npm checks read `package.json` and project `.npmrc`; pnpm checks read `pnpm-
 
 Package-intelligence checking is a separate path used by `check` and combined with content analysis by `audit`. [CONTRIBUTING.md](../CONTRIBUTING.md) describes the package layout and [AGENTS.md](../AGENTS.md) which source owns each part.
 
+## Monitoring local changes
+
+Run `aguara scan ./skills --monitor` on a trusted checkout, then repeat it after an update. On the first scan, the usual content checks run and the monitor records hashes. On later scans, `RUGPULL_001` reports a file whose content changed and contains a suspicious pattern. The pattern may have been there before. Compare the file with a trusted revision: the monitor stores hashes, not the previous text. A complete scan records what it saw, even if it reported a finding. It does not approve the change.
+
+*Coming in the next release.* Two projects can share the default `~/.aguara/state.json` without comparing their `AGENTS.md` files to each other. When upgrading, start with a trusted revision of each project. Earlier hashes lack a project identity, so Aguara keeps those entries separate and starts a new history. The CLI warns on finding an unscoped history. If the state file cannot be read, the CLI warns and runs the content checks without updating it.
+
+- **Files on disk:** the monitor hashes the resolved parent directory and filename together. Scanning a directory, a file inside it, or just the changes with `--changed` uses the same history for that file. Moving the checkout starts new history. If unrelated checkouts reuse the same path, give each its own `--state-path`.
+- **Standard input:** the working directory and `--stdin-filename` identify the stream. The filename is a label, never opened. It cannot update a file's history.
+- **Go:** `WithStateDir` enables tracking. `ScanContent` and `ScanContentAs` use the supplied name, independently of disk and standard input. Use distinct names or state directories for unrelated sources.
+
+Keep the state file outside the scanned tree. Use a single writer per state file across processes. An incomplete scan does not save observations. For comparing two checkouts or captured server listings, use [inventory comparisons](inventory.md) instead.
+
 ## Large files and scan time
 
 On a fresh clone of a few hundred files, `scan` and `audit` take a few seconds. Scan time grows with the size and content of the files read more than with their number. Files with one of these extensions are skipped: `.exe`, `.dll`, `.so`, `.dylib`, `.o`, `.a`, `.bin`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.ico`, `.svg`, `.woff`, `.woff2`, `.ttf`, `.eot`, `.zip`, `.tar`, `.gz`, `.bz2`, `.xz`, `.7z`, `.pdf`, `.mp3`, `.mp4`, `.avi` and `.mov`. Every other file is read as text, including build output without an extension, such as a compiled Go, Rust or C program, and binary formats such as `.jar`, `.wasm` or `.webp`. Each such file can add from seconds to minutes: on one machine, a compiled Go program of about 2.5 MB added about 10 seconds to a v0.30.0 scan, and one of 18 MB about 80 seconds.

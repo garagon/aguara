@@ -8,8 +8,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/garagon/aguara/internal/scanner"
 	"github.com/garagon/aguara/internal/state"
@@ -33,6 +36,7 @@ var dangerousPatterns = []*regexp.Regexp{
 // Analyzer implements the scanner.Analyzer interface for rug-pull detection.
 type Analyzer struct {
 	store *state.Store
+	dirs  sync.Map // scan-local directory spelling -> resolved absolute directory
 }
 
 // New creates a new rug-pull Analyzer backed by the given state store.
@@ -43,6 +47,52 @@ func New(store *state.Store) *Analyzer {
 // Name returns the analyzer name.
 func (a *Analyzer) Name() string { return "rugpull" }
 
+// A report path is relative to the invocation, not the identity of a file.
+// Resolve only the directory: an editor can replace the file between scans.
+// Neither piped names nor library labels are paths to open or resolve.
+func (a *Analyzer) historyKey(target *scanner.Target) (string, error) {
+	kind, dir, name := "inline", "", target.RelPath
+	switch {
+	case target.FromStdin:
+		kind, dir = "stdin", "."
+	case target.Path != "":
+		kind = "file"
+		dir, name = filepath.Split(target.Path)
+		if dir == "" {
+			dir = "."
+		}
+	}
+	if dir != "" {
+		var err error
+		dir, err = a.resolveDir(dir)
+		if err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(kind+"\x00"+dir+"\x00"+name))), nil
+}
+
+func (a *Analyzer) resolveDir(dir string) (string, error) {
+	if cached, ok := a.dirs.Load(dir); ok {
+		return cached.(string), nil
+	}
+	// Abs and Join would collapse link/.. before resolving the link.
+	path := dir
+	if !filepath.IsAbs(dir) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		path = cwd + string(filepath.Separator) + dir
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	a.dirs.Store(dir, resolved)
+	return resolved, nil
+}
+
 // Analyze compares the target's content hash against the stored version.
 // On first scan, it records the hash. On subsequent scans, it detects
 // changes and checks for dangerous patterns.
@@ -51,9 +101,11 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 		return nil, nil
 	}
 
-	// Compute current hash
+	key, err := a.historyKey(target)
+	if err != nil {
+		return nil, fmt.Errorf("resolving monitor scope: %w", err)
+	}
 	hash := fmt.Sprintf("%x", sha256.Sum256(target.Content))
-	key := target.RelPath
 
 	prev, exists := a.store.Get(key)
 
@@ -88,7 +140,7 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 			RuleName:    ruleInfo["RUGPULL_001"].Name,
 			Severity:    ruleInfo["RUGPULL_001"].SeverityLevel(),
 			Category:    ruleInfo["RUGPULL_001"].Category,
-			Description: "File content changed since last scan and now contains suspicious patterns. This may indicate a rug-pull attack where a previously safe tool becomes malicious.",
+			Description: ruleInfo["RUGPULL_001"].Description,
 			FilePath:    target.RelPath,
 			Line:        lineNum,
 			MatchedText: matchedText,

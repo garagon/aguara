@@ -21,17 +21,12 @@ func RuleMetadata() []rulemeta.Rule {
 			Severity: "CRITICAL",
 			Category: "rug-pull",
 			Analyzer: rulemeta.AnalyzerRugPull,
-			Description: "File content changed since last scan and now contains " +
-				"suspicious patterns. The classic 'rug-pull' shape: a tool ships with " +
-				"a benign description, gets installed and trusted, then a later update " +
-				"introduces malicious instructions while the surrounding metadata stays " +
-				"unchanged. Detector compares SHA256 of the tracked content against " +
-				"the state stored in --state-path (default ~/.aguara/state.json) and " +
-				"only fires when the new content also matches dangerous-pattern signals.",
-			Remediation: "Inspect the changed content against the prior version " +
-				"(stored in state). If the change is intentional and benign, re-run " +
-				"the scan to ack the new baseline. If unexpected, treat the tool as " +
-				"compromised and remove it.",
+			Description: "The content changed since the last recorded scan of this target. " +
+				"The current version contains a suspicious pattern. The hash comparison " +
+				"cannot tell whether that pattern is new.",
+			Remediation: "Compare the file with a trusted revision before using it. " +
+				"The monitor stores a hash, not the previous content. A completed scan " +
+				"updates the observation; it does not record approval.",
 			RequiresPreviousScan: true,
 		},
 	}

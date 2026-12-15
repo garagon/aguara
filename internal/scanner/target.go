@@ -36,6 +36,9 @@ type Target struct {
 	// the content is loaded. Discovery sets it: a walked or listed entry
 	// that was not a link when it was inspected must not become one.
 	NoFollow bool
+	// FromStdin distinguishes CLI input, scoped to the working directory,
+	// from library content whose name is only a caller-provided label.
+	FromStdin bool
 
 	linesOnce  sync.Once
 	lines      []string
