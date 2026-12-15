@@ -15,6 +15,7 @@ const (
 	RuleCredentialScope  = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
 	RuleSensitiveExport  = "AGENTCFG_SENSITIVE_EXPORT_001"
 	RulePrivilegeBypass  = "AGENTCFG_PRIVILEGE_BYPASS_001"
+	RuleBroadAccess      = "AGENTCFG_BROAD_ACCESS_001"
 )
 
 const category = "agent-trust"
@@ -26,6 +27,16 @@ const category = "agent-trust"
 // and the catalog cannot drift.
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
+		{
+			ID:             RuleBroadAccess,
+			Name:           "Agent declares unrestricted scope or privileged host access",
+			Severity:       "LOW",
+			Category:       category,
+			Analyzer:       rulemeta.AnalyzerAgentPolicy,
+			DecisionImpact: rulemeta.DecisionImpactContext,
+			Description:    "A named agent allows escalation across all tools and scopes, or a local MCP server declares privileged access to a host namespace and a matching capability. The declaration does not establish which permissions the runtime grants.",
+			Remediation:    "Verify which settings the client supports. Limit tool access to the task and isolate local servers from host processes and networking.",
+		},
 		{
 			ID:          RulePrivilegeBypass,
 			Name:        "Agent or MCP server requests broader access and skips a safeguard",

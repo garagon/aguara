@@ -83,7 +83,8 @@ func DecisionImpactFor(ruleID string) string {
 		"EXTDL_009",                     // ordinary pip package installation
 		"EXTDL_011",                     // ordinary system package installation
 		"MCPCFG_004",                    // remote MCP endpoint is a trust boundary, not evidence of an attack
-		"K8S_IDENTITY_CAPABILITIES_001": // an explicit permission request, not demonstrated escalation
+		"K8S_IDENTITY_CAPABILITIES_001", // an explicit permission request, not demonstrated escalation
+		"AGENTCFG_BROAD_ACCESS_001":     // a declaration, not evidence of bypassing a check
 		return DecisionImpactContext
 	default:
 		return DecisionImpactReview

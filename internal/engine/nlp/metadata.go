@@ -7,6 +7,8 @@ import "github.com/garagon/aguara/internal/rulemeta"
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
 		grantMeta,
+		unrestrictedMeta,
+		oauthMeta,
 		transferMeta,
 		{
 			ID:       "NLP_HIDDEN_INSTRUCTION",

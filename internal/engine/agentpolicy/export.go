@@ -167,7 +167,7 @@ func declarationFinding(id, file, reason string, primary, other mcpValue, blocks
 	m := ruleInfo[id]
 	f := types.Finding{
 		RuleID: m.ID, RuleName: m.Name, Severity: m.SeverityLevel(), Category: m.Category,
-		FilePath: file, Line: primary.line, Analyzer: AnalyzerName, Confidence: 0.85,
+		FilePath: file, Line: primary.line, Analyzer: AnalyzerName, Confidence: 0.85, DecisionImpact: m.DecisionImpact,
 		Sensitive: true, MatchedText: types.RedactedPlaceholder, Remediation: m.Remediation,
 		Description: reason,
 	}

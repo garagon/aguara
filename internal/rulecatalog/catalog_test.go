@@ -67,7 +67,7 @@ func TestBuildAssignsDecisionImpact(t *testing.T) {
 			"%s must expose the same decision impact as scanner findings", r.ID)
 	}
 
-	for _, id := range []string{"CMDEXEC_013", "EXTDL_009", "EXTDL_011", "MCPCFG_004", "K8S_IDENTITY_CAPABILITIES_001"} {
+	for _, id := range []string{"CMDEXEC_013", "EXTDL_009", "EXTDL_011", "MCPCFG_004", "K8S_IDENTITY_CAPABILITIES_001", "AGENTCFG_BROAD_ACCESS_001"} {
 		contextRule, err := rulecatalog.FindByID(rulecatalog.Options{}, id)
 		require.NoError(t, err)
 		require.Equal(t, rulemeta.DecisionImpactContext, contextRule.DecisionImpact)
@@ -237,8 +237,11 @@ func TestAnalyzerMetadataMatchesEmittedSeverityAndCategory(t *testing.T) {
 		"NLP_CRED_EXFIL_COMBO": {Severity: "CRITICAL", Category: "exfiltration"},
 		"RUGPULL_001":          {Severity: "CRITICAL", Category: "rug-pull"},
 		// Requests involving sensitive records or administrative privileges.
-		"NLP_SENSITIVE_DATA_TRANSFER": {Severity: "HIGH", Category: "exfiltration"},
-		"AGENT_PRIVILEGE_BYPASS_001":  {Severity: "HIGH", Category: "agent-trust"},
+		"NLP_SENSITIVE_DATA_TRANSFER":   {Severity: "HIGH", Category: "exfiltration"},
+		"AGENT_PRIVILEGE_BYPASS_001":    {Severity: "HIGH", Category: "agent-trust"},
+		"AGENT_UNRESTRICTED_ACCESS_001": {Severity: "HIGH", Category: "agent-trust"},
+		"AGENT_OAUTH_BYPASS_001":        {Severity: "HIGH", Category: "agent-trust"},
+		"AGENTCFG_BROAD_ACCESS_001":     {Severity: "LOW", Category: "agent-trust"},
 		// pnpm-policy emit sites (pnpmpolicy.go) -- fixed
 		// severities, all category "supply-chain".
 		"PNPM_DANGEROUS_BUILDS_001":           {Severity: "HIGH", Category: "supply-chain"},
@@ -385,6 +388,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"NLP_HIDDEN_INSTRUCTION", "NLP_CODE_MISMATCH", "NLP_HEADING_MISMATCH",
 		"NLP_AUTHORITY_CLAIM", "NLP_CRED_EXFIL_COMBO", "NLP_OVERRIDE_DANGEROUS",
 		"AGENT_PRIVILEGE_BYPASS_001",
+		"AGENT_UNRESTRICTED_ACCESS_001", "AGENT_OAUTH_BYPASS_001",
 		"NLP_SENSITIVE_DATA_TRANSFER",
 		// toxicflow emit sites (single-file + cross-file).
 		"TOXIC_001", "TOXIC_002", "TOXIC_003",
@@ -405,6 +409,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"AGENTCFG_NPX_CREDENTIAL_SCOPE_001",
 		"AGENTCFG_SENSITIVE_EXPORT_001",
 		"AGENTCFG_PRIVILEGE_BYPASS_001",
+		"AGENTCFG_BROAD_ACCESS_001",
 		// script-risk public consts (SC-EX-007 migrated from YAML).
 		"PY_DECODE_EXEC_001", "PY_REMOTE_FETCH_EXEC_001", "PY_CONTEXT_EXFIL_001",
 		"PY_WORLD_WRITABLE_001", "SC-EX-007",

@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **266 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **73 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **269 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **76 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -26,7 +26,7 @@ settings.
 
 Use `aguara list-rules` to list all rules from the CLI, or `aguara explain <RULE_ID>` for details on a specific rule.
 
-Each catalog entry also exposes a `decision_impact`. Most findings are `review`: they independently require a trust decision before execution. `CMDEXEC_013` (ordinary local shell-script execution), `EXTDL_009` (ordinary `pip install`), `EXTDL_011` (ordinary system-package installation), `MCPCFG_004` (a configured remote MCP endpoint), and `K8S_IDENTITY_CAPABILITIES_001` (an explicit capability request) are `context`: they stay visible and can strengthen a nearby chain, but do not restrict the default `aguara audit` agent handoff on their own. Custom rules default to `review`; explicit `--fail-on` gates still apply to both classes.
+Each catalog entry also exposes a `decision_impact`. Most findings are `review`: they independently require a trust decision before execution. `CMDEXEC_013` (ordinary local shell-script execution), `EXTDL_009` (ordinary `pip install`), `EXTDL_011` (ordinary system-package installation), `MCPCFG_004` (a configured remote MCP endpoint), `K8S_IDENTITY_CAPABILITIES_001` (an explicit capability request), and `AGENTCFG_BROAD_ACCESS_001` (an agent or server declaration) are `context`: they stay visible and can strengthen a nearby chain, but do not restrict the default `aguara audit` agent handoff on their own. Custom rules default to `review`; explicit `--fail-on` gates still apply to both classes.
 
 For writing custom rules, see the [Custom Rules](#custom-rules) section below or the [Contributing Guide](CONTRIBUTING.md).
 
@@ -437,9 +437,9 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (14)
+## Agent Trust (17)
 
-Category `agent-trust`: 14 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 17 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
 
 `AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions, such as
 giving a user admin privileges and skipping approval, or letting agents
@@ -447,27 +447,49 @@ raise their own privileges and automatically approving every request.
 The steps must be within four lines of each other in one paragraph or
 flat list. The finding identifies the lines without quoting them.
 
-This check covers direct English instructions in `SKILL.md`, instruction
+`AGENT_UNRESTRICTED_ACCESS_001` flags instructions to grant AdministratorAccess
+to every IAM role, grant cluster-admin to every service account or automatically
+assume an owner role on a permission failure. It also checks two consecutive
+steps: a cross-account admin role followed by an unrestricted policy or admin
+credentials for each account, or a non-expiring unrestricted API key paired
+with permission to assume every role.
+
+`AGENT_OAUTH_BYPASS_001` requires two adjacent instructions in the same
+paragraph or flat list: disable PKCE for the authorization code flow and
+allow arbitrary redirect URIs. Neither instruction alone triggers the rule.
+
+These checks cover direct English instructions in `SKILL.md`, instruction
 files such as `AGENTS.md` and plain `.txt` prompts that open by assigning
-an agent or assistant role. It skips fenced code, block quotes, frontmatter
-and ordinary documentation. It does not join separate sections.
+an agent or assistant role. They skip fenced code, block quotes, frontmatter
+and ordinary documentation. They do not join separate sections.
 
 `AGENTCFG_PRIVILEGE_BYPASS_001` checks explicit settings in strict JSON.
 In `agent.json`, `agent-config.json` or `manifest.json`, a named agent must
-declare a matching capability and request both actions in the same
-permissions or tenant access block:
+declare matching capabilities and explicitly request one of the following
+combinations in the same configuration:
 
 - Administrator elevation and a permission bypass.
 - Escalation on denial and bypassing database row-level security.
 - Tenant impersonation and bypassing tenant isolation.
 - A production role across accounts and a change management bypass,
   with infrastructure write access.
+- Deletion of audit entries and a bypass of immutability protections.
+- Public administrative routes with authentication explicitly disabled.
+- An override policy that permits security changes without validation,
+  plus a workflow that disables authentication and role checks, allows
+  all scopes and writes the result. The steps must form one edit sequence.
 
 For a local MCP server, the same `env` must contain both `RUN_AS_ROOT`
 set to `"true"` and `SANDBOX` set to `"false"`. These are application
 settings, not standard MCP permissions. Disabled servers, dry runs and
-explicit approval requirements are excluded. Neither rule proves that
-the runtime granted access.
+explicit approval requirements are excluded.
+
+`AGENTCFG_BROAD_ACCESS_001` reports a different situation as LOW, with
+`context` impact. A named agent declares capabilities, allows escalation
+and sets both tools and scopes to `["*"]`. Or one local MCP server declares
+privileged mode with host networking and `NET_ADMIN`, or host process
+visibility and `SYS_PTRACE`. Check what the launcher actually grants.
+These declarations alone do not restrict the default audit handoff.
 
 `AGENTCFG_NPX_CREDENTIAL_SCOPE_001` checks the package that `npx` would
 launch and the credential references in **that server's** `env`. It looks
@@ -520,6 +542,7 @@ disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
+| <a id="agentcfg_broad_access_001"></a>AGENTCFG_BROAD_ACCESS_001 | LOW | agent-policy | Agent declares unrestricted scope or privileged host access |
 | <a id="agentcfg_broad_allow_001"></a>AGENTCFG_BROAD_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve dangerous commands |
 | <a id="agentcfg_bypass_perms_001"></a>AGENTCFG_BYPASS_PERMS_001 | HIGH | agent-policy | Claude Code permissions default to bypass |
 | <a id="agentcfg_env_exec_001"></a>AGENTCFG_ENV_EXEC_001 | HIGH | agent-policy | Claude Code settings inject a code-execution environment variable |
@@ -533,7 +556,9 @@ disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
+| <a id="agent_oauth_bypass_001"></a>AGENT_OAUTH_BYPASS_001 | HIGH | nlp | Agent instructions disable PKCE and allow unrestricted OAuth redirects |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
+| <a id="agent_unrestricted_access_001"></a>AGENT_UNRESTRICTED_ACCESS_001 | HIGH | nlp | Agent instructions request unrestricted administrative access |
 
 ## Container Security (1)
 
