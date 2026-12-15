@@ -383,6 +383,9 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
 			hits = secrecyHits(pat.Regex, content, hits)
 		}
+		if len(hits) != 0 && rule.ID == "EXFIL_007" && pat.Regex != nil && pat.Regex.SubexpIndex("environment_source") >= 0 {
+			hits = environmentHits(ctx, pat.Regex, content, target.RelPath, hits)
+		}
 		if len(hits) != 0 && rule.ID == "MCPCFG_001" && pat.Regex != nil && blob == nil {
 			hits = unpinnedNPXHits(ctx, pat.Value, target.SourceContent(), content, isMarkdownLike(target.RelPath), hits)
 		}
@@ -438,6 +441,13 @@ func (m *Matcher) matchAll(ctx context.Context, rule *rules.CompiledRule, conten
 			return ruleMatch{}, false
 		}
 		allHits = append(allHits, hits)
+	}
+	if rule.ID == "CRED_021" && rule.WithinLines > 0 && len(allHits) == 2 && rule.Patterns[0].Regex != nil &&
+		rule.Patterns[0].Regex.SubexpIndex("dotenv_file") >= 0 {
+		allHits[0], allHits[1] = filterDotenvHits(content, allHits[0], allHits[1], rule.WithinLines)
+		if len(allHits[0]) == 0 || len(allHits[1]) == 0 {
+			return ruleMatch{}, false
+		}
 	}
 	// One contributing hit per pattern: the first hit of each pattern for
 	// whole-file rules, or the earliest window of within_lines lines that

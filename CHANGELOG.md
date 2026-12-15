@@ -196,6 +196,10 @@ them pattern rules.
 
 ### Upgrade Notes
 
+- **Alert routing:** if you filter findings by rule ID, include both
+  `CRED_021` (dotenv files) and `EXFIL_007` (runtime environment).
+  Some HIGH findings previously classified as file exposure now appear
+  under the second ID. Both rules retain their original severity.
 - **Monitor history:** scan a trusted revision of each project after upgrading.
   Old hashes lack a project identity. Aguara preserves them separately and
   starts a [new history](doc/scanning.md#monitoring-local-changes) per file

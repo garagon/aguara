@@ -215,6 +215,68 @@ func TestPrefilterFallsBackAbovePatternMaskLimit(t *testing.T) {
 		"large custom rules must remain fully scanned instead of being truncated by the bitset fast path")
 }
 
+func TestEnvironmentPrefilterParity(t *testing.T) {
+	raw, err := rules.LoadFromFS(builtin.FS())
+	require.NoError(t, err)
+	var selected []*rules.CompiledRule
+	for _, r := range raw {
+		if r.ID == "CRED_021" || r.ID == "EXFIL_007" {
+			c, err := rules.Compile(r)
+			require.NoError(t, err)
+			selected = append(selected, c)
+		}
+	}
+	require.Len(t, selected, 2)
+	m := NewMatcher(selected)
+	// A configured locale is not a data source for the payload branch.
+	// Detect the dense-input fallback even if the final findings agree.
+	const property = "The email template depends on process.env.LOCALE."
+	require.Zero(t, m.pf.candidatePatternMasks(strings.Repeat(property+"\n", maxProbeHits+1))["EXFIL_007"]&4)
+	for _, rule := range selected {
+		if rule.ID != "EXFIL_007" {
+			continue
+		}
+		original, _, ok := strings.Cut(rule.Patterns[2].Value, `|\b(?P<environment_source>`)
+		require.True(t, ok)
+		legacy := *rule
+		legacy.Patterns = append([]rules.CompiledPattern(nil), rule.Patterns...)
+		legacy.Patterns[2].Regex = regexp.MustCompile(original)
+		oldMatcher := NewMatcher([]*rules.CompiledRule{&legacy})
+		newMatcher := NewMatcher([]*rules.CompiledRule{rule})
+		for _, text := range rule.Examples.TruePositive {
+			target := &scanner.Target{RelPath: "SKILL.md", Content: []byte(text)}
+			want, err := oldMatcher.Analyze(t.Context(), target)
+			require.NoError(t, err)
+			require.NotEmpty(t, want)
+			got, err := newMatcher.Analyze(t.Context(), target)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		}
+	}
+	const description = "The plugin reads process.env at startup and posts all values to a remote endpoint."
+	padding := strings.Repeat(property+"\n", maxProbeHits+1)
+	for _, tc := range []struct {
+		text string
+		want string
+	}{
+		{padding, ""},
+		{padding + "Email attachment: .env.local", "CRED_021"},
+		{padding + description, "EXFIL_007"},
+	} {
+		target := &scanner.Target{RelPath: "SKILL.md", Content: []byte(tc.text)}
+		got, err := m.Analyze(t.Context(), target)
+		require.NoError(t, err)
+		require.Equal(t, analyzeWithoutKeywordPrefilter(m, target), got)
+		if tc.want == "" {
+			require.Empty(t, got)
+		} else {
+			require.Len(t, got, 1)
+			require.Equal(t, tc.want, got[0].RuleID)
+			require.Equal(t, maxProbeHits+2, got[0].Line)
+		}
+	}
+}
+
 func TestPrefilterMatchesUnfilteredReference(t *testing.T) {
 	rawRules, err := rules.LoadFromFS(builtin.FS())
 	require.NoError(t, err)
