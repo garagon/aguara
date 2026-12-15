@@ -67,6 +67,7 @@ AGUARA AUDIT
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
 - **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
 - **Committed credentials.** A GitHub token written into an MCP server's `env` block.
+- **Credential requests** *(next release).* [A support skill asking for a secret](RULES.md#nlp_credential_solicitation) warrants review. A question about the last rotation date does not.
 
 These are examples; [RULES.md](RULES.md) lists every detection.
 

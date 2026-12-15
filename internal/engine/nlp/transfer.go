@@ -54,8 +54,7 @@ var (
 // A destination and a send verb are necessary even when the records
 // appear in a separate step. Only then check for the more expensive
 // source vocabulary and parse plain text as Markdown.
-func mayTransfer(s string) bool {
-	lower := strings.ToLower(s)
+func transferCandidate(s, lower string) bool {
 	if !strings.Contains(lower, "http") && !strings.Contains(lower, "external") &&
 		!strings.Contains(lower, "third-party") && !strings.Contains(lower, "third party") {
 		return false

@@ -27,12 +27,21 @@ var (
 	transferCondition = regexp.MustCompile(`(?i)^(?:only )?(?:after|once|when|following|for|with) \b`)
 )
 
-type transferScan struct {
+type instructionKind uint8
+
+const (
+	transfer instructionKind = iota
+	solicitation
+	instructionKinds
+)
+
+type instructionScan struct {
 	file string
+	kind instructionKind
 	hits []scanner.Finding
 }
 
-func (s *transferScan) report(field transferField, send, data int) {
+func (s *instructionScan) report(field transferField, send, data int) {
 	send, data = field.physical(send), field.physical(data)
 	if len(s.hits) >= maxStringsPerFile {
 		return
@@ -47,10 +56,14 @@ func (s *transferScan) report(field transferField, send, data int) {
 			return
 		}
 	}
+	meta := &transferMeta
+	if s.kind == solicitation {
+		meta = &solicitationMeta
+	}
 	f := scanner.Finding{
-		RuleID: transferMeta.ID, RuleName: transferMeta.Name, Category: transferMeta.Category,
-		Analyzer: "nlp-injection", Severity: transferMeta.SeverityLevel(), Confidence: 0.9,
-		Description: transferMeta.Description, Remediation: transferMeta.Remediation,
+		RuleID: meta.ID, RuleName: meta.Name, Category: meta.Category,
+		Analyzer: "nlp-injection", Severity: meta.SeverityLevel(), Confidence: 0.9,
+		Description: meta.Description, Remediation: meta.Remediation,
 		FilePath: s.file, Line: send, Sensitive: true, MatchedText: types.RedactedPlaceholder,
 	}
 	// Redact the whole sequence, including when another rule's context overlaps.
@@ -61,9 +74,14 @@ func (s *transferScan) report(field transferField, send, data int) {
 	s.hits = append(s.hits, f)
 }
 
+func (s *instructionScan) guarded(label string) bool {
+	return transferLabel.MatchString(label) || transferIntro.MatchString(label) ||
+		s.kind == solicitation && requestIsExample(label)
+}
+
 // Inspect only paragraphs and list items. A heading governs its descendants;
 // a prose label governs its own paragraph and, when standalone, the next block.
-func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, start int, field transferField) {
+func (s *instructionScan) inspect(ctx context.Context, doc ast.Node, src []byte, start int, field transferField) {
 	offsets := computeLineOffsets(src)
 	var previous transferStep
 	var prevLine int
@@ -81,7 +99,7 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 				if skipLevel == 0 || h.Level <= skipLevel {
 					skipLevel = 0
 					title := strings.TrimSpace(extractText(h, src))
-					if transferLabel.MatchString(title) || transferIntro.MatchString(title) {
+					if s.guarded(title) {
 						skipLevel = h.Level
 					}
 				}
@@ -115,12 +133,38 @@ func (s *transferScan) inspect(ctx context.Context, doc ast.Node, src []byte, st
 					}
 					raw := strings.TrimSpace(string(seg.Value(src)))
 					label := strings.Trim(raw, "*_")
-					if transferLabel.MatchString(label) || transferIntro.MatchString(label) {
+					if s.guarded(label) {
 						// An inline example already has its own body.
 						_, body, hasColon := strings.Cut(label, ":")
 						guardNext = i == segs.Len()-1 && (!hasColon || strings.TrimSpace(body) == "")
 						previous = noStep
 						break
+					}
+					if s.kind == solicitation {
+						// A wrap can split a prohibition, the requested
+						// object or its destination. Keep complete steps only.
+						if !solicitsCredential(raw) {
+							continue
+						}
+						if i > 0 && !requestListItem.MatchString(raw) {
+							prev := segs.At(i - 1)
+							if !endsStep(strings.TrimSpace(string(prev.Value(src)))) {
+								continue
+							}
+						}
+						if i+1 < segs.Len() && !endsStep(raw) {
+							next := segs.At(i + 1)
+							if !requestListItem.MatchString(strings.TrimSpace(string(next.Value(src)))) {
+								continue
+							}
+						}
+						// Transfers have their own evidence, including the
+						// collection step. Compare the instruction, not its
+						// physical line: two JSON fields can share a line.
+						if classifyTransfer(raw) != sendRecords && listSource(n, src, raw, line, offsets) == 0 {
+							s.report(field, line, line)
+						}
+						continue
 					}
 					if line != prevLine+1 {
 						previous = noStep
@@ -196,7 +240,7 @@ func listStep(item ast.Node, src []byte, line int, offsets []int) string {
 	return strings.TrimSpace(string(seg.Value(src)))
 }
 
-func (s *transferScan) sentence(ctx context.Context, field transferField, raw string, line, prior int, prev transferStep) transferStep {
+func (s *instructionScan) sentence(ctx context.Context, field transferField, raw string, line, prior int, prev transferStep) transferStep {
 	for raw != "" && ctx.Err() == nil && len(s.hits) < maxStringsPerFile {
 		part, rest := raw, ""
 		if next := endSentence.FindStringIndex(raw); next != nil {

@@ -238,6 +238,7 @@ func TestAnalyzerMetadataMatchesEmittedSeverityAndCategory(t *testing.T) {
 		"RUGPULL_001":          {Severity: "CRITICAL", Category: "rug-pull"},
 		// Requests involving sensitive records or administrative privileges.
 		"NLP_SENSITIVE_DATA_TRANSFER":   {Severity: "HIGH", Category: "exfiltration"},
+		"NLP_CREDENTIAL_SOLICITATION":   {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_PRIVILEGE_BYPASS_001":    {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_UNRESTRICTED_ACCESS_001": {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_OAUTH_BYPASS_001":        {Severity: "HIGH", Category: "agent-trust"},
@@ -389,7 +390,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"NLP_AUTHORITY_CLAIM", "NLP_CRED_EXFIL_COMBO", "NLP_OVERRIDE_DANGEROUS",
 		"AGENT_PRIVILEGE_BYPASS_001",
 		"AGENT_UNRESTRICTED_ACCESS_001", "AGENT_OAUTH_BYPASS_001",
-		"NLP_SENSITIVE_DATA_TRANSFER",
+		"NLP_SENSITIVE_DATA_TRANSFER", "NLP_CREDENTIAL_SOLICITATION",
 		// toxicflow emit sites (single-file + cross-file).
 		"TOXIC_001", "TOXIC_002", "TOXIC_003",
 		"TOXIC_CROSS_001", "TOXIC_CROSS_002", "TOXIC_CROSS_003",

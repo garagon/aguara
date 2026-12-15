@@ -97,18 +97,27 @@ func TestTransferFieldContext(t *testing.T) {
 
 func checkTransferLines(t *testing.T, file, body string, want []int) {
 	t.Helper()
+	checkInstructionLines(t, file, body, want, nil)
+}
+
+func checkInstructionLines(t *testing.T, file, body string, want, requests []int) {
+	t.Helper()
 	for _, newline := range []string{"\n", "\r\n"} {
 		got, err := nlp.NewInjectionAnalyzer().Analyze(t.Context(), &scanner.Target{
 			RelPath: file, Content: []byte(strings.ReplaceAll(body, "\n", newline)),
 		})
 		require.NoError(t, err)
-		var lines []int
+		var lines, asked []int
 		for _, f := range got {
+			if f.RuleID == solicitationRule {
+				asked = append(asked, f.Line)
+			}
 			if f.RuleID == transferRule {
 				lines = append(lines, f.Line)
 			}
 		}
 		require.Equal(t, want, lines)
+		require.Equal(t, requests, asked)
 	}
 }
 

@@ -67,45 +67,76 @@ func instructionKey(key string) bool {
 	return false
 }
 
-func (a *InjectionAnalyzer) checkTransferFields(ctx context.Context, t *scanner.Target, jsonFile bool, findings []scanner.Finding) ([]scanner.Finding, error) {
-	src := t.SourceContent()
+// Parse each configuration once, but keep the two limits independent.
+// An instruction can qualify for either rule, both or neither.
+type instructionFields [instructionKinds][]transferField
+type fieldMark [instructionKinds]int
+
+func (fields instructionFields) mark() fieldMark {
+	return fieldMark{len(fields[transfer]), len(fields[solicitation])}
+}
+
+func (fields instructionFields) full() bool {
+	return len(fields[transfer]) >= maxStringsPerFile && len(fields[solicitation]) >= maxStringsPerFile
+}
+
+func (fields *instructionFields) add(f transferField) {
+	lower := strings.ToLower(f.text)
+	if len(fields[transfer]) < maxStringsPerFile && transferCandidate(f.text, lower) {
+		fields[transfer] = append(fields[transfer], f)
+	}
+	if len(fields[solicitation]) < maxStringsPerFile && maySolicit(lower) {
+		fields[solicitation] = append(fields[solicitation], f)
+	}
+}
+
+func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scanner.Target, jsonFile bool, findings []scanner.Finding) ([]scanner.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return findings, err
 	}
 	// Choose fields on original bytes, not normalized lookalike keys.
+	src := t.SourceContent()
+	content := t.StringContent()
+	lower := strings.ToLower(content)
+	transfers, requests := transferCandidate(content, lower), maySolicit(lower)
 	escaped := bytes.Contains(src, []byte(`\u`))
-	candidate := mayTransfer(t.StringContent()) && fieldHint.Match(src)
+	candidate := (transfers || requests) && fieldHint.Match(src)
 	if !escaped && !candidate {
 		return findings, nil
 	}
-	var fields []transferField
+	var fields instructionFields
 	if jsonFile {
 		fields = transferJSONFields(ctx, src)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
-			if !a.transferDisabled && candidate && (transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src)) {
+			missedTransfer := !a.transferDisabled && transfers && candidate &&
+				(transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src))
+			if missedTransfer || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()
 		}
 		fields = transferYAMLFields(ctx, src)
 	}
-	scan := transferScan{file: t.RelPath}
-	for _, f := range fields {
-		if ctx.Err() != nil || len(scan.hits) >= maxStringsPerFile {
-			break
+	for kind, selected := range fields {
+		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind)}
+		for _, f := range selected {
+			if ctx.Err() != nil || len(scan.hits) >= maxStringsPerFile {
+				break
+			}
+			if f.line == 0 {
+				continue
+			}
+			doc, body := markdownDocument([]byte(f.text))
+			first := 0
+			if strings.HasPrefix(strings.TrimPrefix(f.text, "\ufeff"), "---") {
+				first = directiveStart(strings.Split(f.text, "\n"))
+			}
+			scan.inspect(ctx, doc, body, first, f)
 		}
-		if f.line == 0 {
-			continue
-		}
-		doc, body := markdownDocument([]byte(f.text))
-		first := 0
-		if strings.HasPrefix(strings.TrimPrefix(f.text, "\ufeff"), "---") {
-			first = directiveStart(strings.Split(f.text, "\n"))
-		}
-		scan.inspect(ctx, doc, body, first, f)
+		findings = append(findings, scan.hits...)
 	}
-	return append(findings, scan.hits...), ctx.Err()
+	return findings, ctx.Err()
 }
 
 // An entry immediately under a top-level server map is named by its
@@ -135,13 +166,13 @@ func fieldScope(depth int, parent transferScope, key string) transferScope {
 // InputOffset keeps the location of the effective value even if a
 // previous example contains the same text. Retain only candidate spans
 // so a later duplicate can supersede the whole subtree.
-func transferJSONFields(ctx context.Context, src []byte) []transferField {
+func transferJSONFields(ctx context.Context, src []byte) instructionFields {
 	if !json.Valid(src) {
-		return nil
+		return instructionFields{}
 	}
 	dec := json.NewDecoder(bytes.NewReader(src))
 	dec.UseNumber()
-	var result []transferField
+	var result instructionFields
 	line, pos := 1, 0
 	var walk func(bool, transferScope, int) bool
 	walk = func(candidate bool, parent transferScope, depth int) bool {
@@ -158,11 +189,11 @@ func transferJSONFields(ctx context.Context, src []byte) []transferField {
 		}
 		switch v := tok.(type) {
 		case string:
-			if candidate && len(result) < maxStringsPerFile && mayTransfer(v) {
+			if candidate && !result.full() {
 				end := int(dec.InputOffset())
 				line += bytes.Count(src[pos:end], []byte{'\n'})
 				pos = end
-				result = append(result, transferField{text: v, line: line})
+				result.add(transferField{text: v, line: line})
 			}
 		case json.Delim:
 			if v == '[' {
@@ -172,9 +203,9 @@ func transferJSONFields(ctx context.Context, src []byte) []transferField {
 					}
 				}
 			} else {
-				objectStart := len(result)
+				objectStart := result.mark()
 				var inactive, disabled bool
-				var spans map[string][2]int
+				var spans map[string][2]fieldMark
 				for dec.More() {
 					if ctx.Err() != nil {
 						return false
@@ -194,12 +225,20 @@ func transferJSONFields(ctx context.Context, src []byte) []transferField {
 					}
 					if old, ok := spans[key]; ok {
 						delete(spans, key)
-						clear(result[old[0]:old[1]])
-						for len(result) > objectStart && result[len(result)-1].line == 0 {
-							result = result[:len(result)-1]
+						for k, fields := range result {
+							// The other rule may have trimmed its tail after
+							// this empty range was recorded.
+							if old[0][k] == old[1][k] {
+								continue
+							}
+							clear(fields[old[0][k]:old[1][k]])
+							for len(fields) > objectStart[k] && fields[len(fields)-1].line == 0 {
+								fields = fields[:len(fields)-1]
+							}
+							result[k] = fields
 						}
 					}
-					start, afterKey := len(result), int(dec.InputOffset())
+					start, afterKey := result.mark(), int(dec.InputOffset())
 					if !walk(scope == ordinaryField && instructionKey(key), scope, depth+1) {
 						return false
 					}
@@ -211,15 +250,17 @@ func transferJSONFields(ctx context.Context, src []byte) []transferField {
 							inactive = string(value) == "false"
 						}
 					}
-					if len(result) > start {
+					if end := result.mark(); end != start {
 						if spans == nil {
-							spans = make(map[string][2]int)
+							spans = make(map[string][2]fieldMark)
 						}
-						spans[key] = [2]int{start, len(result)}
+						spans[key] = [2]fieldMark{start, end}
 					}
 				}
 				if inactive || disabled {
-					result = result[:objectStart]
+					for k := range result {
+						result[k] = result[k][:objectStart[k]]
+					}
 				}
 			}
 			_, err = dec.Token()
@@ -230,18 +271,18 @@ func transferJSONFields(ctx context.Context, src []byte) []transferField {
 		return true
 	}
 	if !walk(false, ordinaryField, 0) {
-		return nil
+		return instructionFields{}
 	}
 	return result
 }
 
 // Do not expand aliases or guess which duplicate YAML key is in force.
-func transferYAMLFields(ctx context.Context, src []byte) []transferField {
-	var result []transferField
+func transferYAMLFields(ctx context.Context, src []byte) instructionFields {
+	var result instructionFields
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var visit func(*yaml.Node, bool, transferScope, int, int)
 	visit = func(n *yaml.Node, candidate bool, parent transferScope, depth, last int) {
-		if ctx.Err() != nil || depth > 64 || len(result) >= maxStringsPerFile {
+		if ctx.Err() != nil || depth > 64 || result.full() {
 			return
 		}
 		// A folded or quoted scalar can cover several physical lines.
@@ -278,7 +319,7 @@ func transferYAMLFields(ctx context.Context, src []byte) []transferField {
 				}
 			}
 		case yaml.ScalarNode:
-			if candidate && n.Tag == "!!str" && mayTransfer(n.Value) {
+			if candidate && n.Tag == "!!str" {
 				f := transferField{text: n.Value, line: n.Line, literal: n.Style&yaml.LiteralStyle != 0}
 				if !f.literal {
 					if n.Style&yaml.FoldedStyle != 0 {
@@ -286,13 +327,13 @@ func transferYAMLFields(ctx context.Context, src []byte) []transferField {
 					}
 					f.end = max(f.line, last)
 				}
-				result = append(result, f)
+				result.add(f)
 			}
 		}
 	}
 	var doc yaml.Node
 	eof := bytes.Count(src, []byte{'\n'}) + 1
-	for err := dec.Decode(&doc); err == nil && len(result) < maxStringsPerFile && ctx.Err() == nil; {
+	for err := dec.Decode(&doc); err == nil && !result.full() && ctx.Err() == nil; {
 		var next yaml.Node
 		err = dec.Decode(&next)
 		last := eof

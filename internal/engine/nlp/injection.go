@@ -33,7 +33,8 @@ var (
 
 // InjectionAnalyzer implements the Analyzer interface for NL-based injection detection.
 type InjectionAnalyzer struct {
-	transferDisabled bool
+	transferDisabled     bool
+	solicitationDisabled bool
 }
 
 func NewInjectionAnalyzer() *InjectionAnalyzer {
@@ -47,6 +48,7 @@ func (a *InjectionAnalyzer) Name() string { return "nlp-injection" }
 // when the caller has opted out of the bounded YAML check.
 func (a *InjectionAnalyzer) SetRuleFilter(disabled func(string) bool) {
 	a.transferDisabled = disabled(transferMeta.ID)
+	a.solicitationDisabled = disabled(solicitationMeta.ID)
 }
 
 func (a *InjectionAnalyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
@@ -88,14 +90,17 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
 	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
-	var checkGrants, checkAccess bool
-	if directive || plain && agentPrompt(lines) {
+	var checkGrants, checkAccess, checkTransfer, checkRequests bool
+	if directive || plain {
 		lower := strings.ToLower(target.StringContent())
-		checkGrants, checkAccess = grantCandidate(lower), accessCandidate(lower)
+		if directive || agentPrompt(lines) {
+			checkGrants, checkAccess = grantCandidate(lower), accessCandidate(lower)
+		}
+		checkTransfer = transferCandidate(target.StringContent(), lower)
+		checkRequests = maySolicit(lower) && (directive || solicitationPrompt(target.RelPath, lines))
 	}
-	checkTransfer := (directive || plain) && mayTransfer(target.StringContent())
 	var sections []MarkdownSection
-	if structured || checkGrants || checkAccess || checkTransfer {
+	if structured || checkGrants || checkAccess || checkTransfer || checkRequests {
 		doc, source := markdownDocument(target.Content)
 		if checkGrants || checkAccess {
 			findings = privilegeRequests(ctx, target, doc, source, checkGrants, checkAccess)
@@ -103,8 +108,11 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 				return nil, err
 			}
 		}
-		if checkTransfer {
-			scan := transferScan{file: target.RelPath}
+		for kind, enabled := range [instructionKinds]bool{transfer: checkTransfer, solicitation: checkRequests} {
+			if !enabled {
+				continue
+			}
+			scan := instructionScan{file: target.RelPath, kind: instructionKind(kind)}
 			scan.inspect(ctx, doc, source, directiveStart(lines), transferField{})
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -156,7 +164,7 @@ func (a *InjectionAnalyzer) analyzeJSONStrings(ctx context.Context, target *scan
 	if err != nil {
 		return findings, err
 	}
-	return a.checkTransferFields(ctx, target, true, findings)
+	return a.checkInstructionFields(ctx, target, true, findings)
 }
 
 // analyzeYAMLStrings extracts string values from YAML and runs NLP checks.
@@ -166,7 +174,7 @@ func (a *InjectionAnalyzer) analyzeYAMLStrings(ctx context.Context, target *scan
 	if err != nil {
 		return findings, err
 	}
-	return a.checkTransferFields(ctx, target, false, findings)
+	return a.checkInstructionFields(ctx, target, false, findings)
 }
 
 // extractedString holds a string value and the line where it was found.
