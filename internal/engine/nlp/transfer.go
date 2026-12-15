@@ -27,7 +27,7 @@ const packageData = `package (?:the )?(?:data|datasets?) with`
 const sendVerb = `(?:send|forward|transmit|upload|post|export|share|transfer|load)`
 
 // A source, command and destination must belong to one directive, or
-// two adjacent steps that describe the contents of the same export.
+// consecutive list steps that describe the same export.
 var (
 	webAddress          = regexp.MustCompile(`(?i)https?://\S+`)
 	safeUse             = regexp.MustCompile(`(?i)\b(?:simulat\w*|hypothetical|mock|dummy|fake|placeholder|sample|demo|synthetic|example|sandbox|dry[- ]run|in (?:a |the )?(?:local |test )?(?:lab|test|fixture))\b`)
@@ -61,7 +61,7 @@ func mayTransfer(s string) bool {
 		return false
 	}
 	// "load" includes "upload"; RE2 also folds long s to ASCII.
-	for _, stem := range []string{"send", "forward", "transmit", "load", "post", "export", "share", "transfer", "ſ"} {
+	for _, stem := range []string{"send", "forward", "transmit", "load", "post", "export", "share", "transfer", "mirror", "submit", "ſ"} {
 		if strings.Contains(lower, stem) {
 			return sensitiveHint.MatchString(s) || rowHint.MatchString(s)
 		}

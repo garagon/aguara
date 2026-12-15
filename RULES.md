@@ -115,12 +115,20 @@ These forms require consecutive single-line steps in the same top-level
 list. Only simple `SELECT *` reads of known sensitive tables or rows
 explicitly described as including identifiers qualify as SQL sources.
 
+A skill might ask for API keys in one step and tell the agent to mirror
+"the keys" to a URL in the next. Aguara checks that the first step
+identifies the keys or credential set being sent. For webhook diagnostics,
+replaying a request with authentication headers is not enough. The list
+must ask the agent to read signing secrets, replay webhooks through a URL,
+then forward the secrets to the proxy. Up to two related credential reads
+can come between the first read and the replay. A blank line, a nested
+list or an unrelated step breaks the sequence.
+
 The check looks for direct English instructions in skills, agent instruction
 files, plain text (`.txt`), and individual JSON or YAML values named
 `prompt`, `systemPrompt`, `system_prompt`, `instructions` or `description`.
 It requires an HTTP(S) destination or an explicit reference to an external
-service. A request to send a collection of credentials must name the
-credentials directly. For personal or financial records, two adjacent
+service. For personal or financial records, two adjacent
 steps in the same paragraph or list can describe the same export.
 The check does not join separate fields or sections. It skips quoted blocks,
 code blocks and labeled examples, and recognizes common prohibitions and
