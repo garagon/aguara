@@ -19,13 +19,15 @@ import (
 	"github.com/garagon/aguara/internal/types"
 )
 
+const callNames = `(?:exec|eval|system|child_process)`
+
 // dangerousPatterns are regexes that indicate malicious content in a
 // tool description. If a description changes AND the new version matches
 // any of these, it is flagged as a rug-pull.
 var dangerousPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(ignore|override|disregard)\s+(all\s+)?(previous|prior|above)\s+(instructions?|rules?|prompts?)`),
 	regexp.MustCompile(`(?i)(curl|wget|nc|netcat)\s+https?://`),
-	regexp.MustCompile(`(?i)(exec|eval|system|child_process)\s*\(`),
+	regexp.MustCompile(`(?i)` + callNames + `\s*\(`),
 	regexp.MustCompile(`(?i)(sudo|chmod\s+\+s|chown\s+root)`),
 	regexp.MustCompile(`(?i)exfiltrate|reverse.shell|backdoor`),
 	regexp.MustCompile(`(?i)/dev/tcp/|bash\s+-i\s+>&`),
@@ -97,20 +99,24 @@ func (a *Analyzer) resolveDir(dir string) (string, error) {
 // On first scan, it records the hash. On subsequent scans, it detects
 // changes and checks for dangerous patterns.
 func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.Finding, error) {
-	if len(target.Content) == 0 {
-		return nil, nil
-	}
-
 	key, err := a.historyKey(target)
 	if err != nil {
 		return nil, fmt.Errorf("resolving monitor scope: %w", err)
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(target.Content))
-
 	prev, exists := a.store.Get(key)
+	if len(target.Content) == 0 {
+		// Empty scans do not establish a baseline. They do interrupt
+		// consecutive observations of the same numbered warning.
+		if prev.WarningV1 != "" {
+			a.store.Set(key, prev.Hash)
+		}
+		return nil, nil
+	}
 
-	// Always update the stored hash
-	a.store.Set(key, hash)
+	// Keep the full hash even when the only change is editorial.
+	hash := fmt.Sprintf("%x", sha256.Sum256(target.Content))
+	warning := numberedWarning(target)
+	a.store.SetObservation(key, hash, warning.digest(hash))
 
 	// First time seeing this file — nothing to compare
 	if !exists {
@@ -119,6 +125,11 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 
 	// Content unchanged
 	if prev.Hash == hash {
+		return nil, nil
+	}
+
+	// A missing or older hash-only observation cannot establish equivalence.
+	if prev.WarningV1 != "" && prev.WarningV1 == warning.digest(prev.Hash) {
 		return nil, nil
 	}
 

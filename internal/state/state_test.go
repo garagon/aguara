@@ -43,6 +43,24 @@ func TestStoreLoadNonexistent(t *testing.T) {
 	assert.Empty(t, s.Entries)
 }
 
+func TestReplaceObservationClearsWarning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	s := New(path)
+	s.SetObservation("note", "h1", "w1")
+	require.NoError(t, s.Save())
+
+	s = New(path)
+	require.NoError(t, s.Load())
+	got, ok := s.Get("note")
+	require.True(t, ok)
+	require.Equal(t, "w1", got.WarningV1)
+	s.Set("note", "h2")
+	require.NoError(t, s.Save())
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "warning_v1")
+}
+
 func TestStoreRejectsInvalidHistory(t *testing.T) {
 	for _, data := range []string{`null`, `{"entries":null}`, `{"scoped_v1":null}`, `{"scoped_v2":{}}`, `{"scoped_v1":{"x":null}}`} {
 		path := filepath.Join(t.TempDir(), "state.json")
