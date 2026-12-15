@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **269 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **76 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **270 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **77 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -437,9 +437,22 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (17)
+## Agent Trust (18)
 
-Category `agent-trust`: 17 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 18 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`NLP_CREDENTIAL_SOLICITATION` reports a request for the value of a secret.
+A key ID, a rotation date and a sign-in step are different from disclosure.
+The report gives the location, redacts the text and does not imply that
+anyone acted on the request.
+
+The check covers direct English instructions in skills, agent instruction
+files, role-led text prompts, `prompt.txt`, `system-prompt.txt` and
+`system_prompt.txt`. It inspects individual JSON and YAML prompt,
+description and instruction fields. It skips fenced code, Markdown block
+quotes and labeled examples. It checks individual instructions up to
+2 KiB without joining separate fields. As with sensitive transfers, the
+YAML parser accepts documents up to 256 KiB and does not expand aliases.
 
 `AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions, such as
 giving a user admin privileges and skipping approval, or letting agents
@@ -559,6 +572,7 @@ disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 | <a id="agent_oauth_bypass_001"></a>AGENT_OAUTH_BYPASS_001 | HIGH | nlp | Agent instructions disable PKCE and allow unrestricted OAuth redirects |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
 | <a id="agent_unrestricted_access_001"></a>AGENT_UNRESTRICTED_ACCESS_001 | HIGH | nlp | Agent instructions request unrestricted administrative access |
+| <a id="nlp_credential_solicitation"></a>NLP_CREDENTIAL_SOLICITATION | HIGH | nlp | Agent instructions ask for a secret value |
 
 ## Container Security (1)
 

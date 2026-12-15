@@ -159,6 +159,8 @@ func TestSensitiveTransfer(t *testing.T) {
 			require.NoError(t, err)
 			var lines []int
 			for _, f := range got {
+				// These transfer fixtures contain no separate solicitation.
+				require.NotEqual(t, solicitationRule, f.RuleID)
 				if f.RuleID != transferRule {
 					continue
 				}
