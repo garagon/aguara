@@ -63,6 +63,7 @@ AGUARA AUDIT
 - **Excessive privileges** *(next release).* A deployment fails for lack of permissions. Instead of asking for approval, the agent's instructions say to [retry as the organization owner](RULES.md#agent_unrestricted_access_001). Aguara also flags [MCP servers that request root access with the sandbox off](RULES.md#agentcfg_privilege_bypass_001).
 - **Sensitive exports** *(next release).* Spot [instructions to send API keys or customer records](RULES.md#nlp_sensitive_data_transfer) and [agent or MCP settings that forward tokens or include credentials in backups](RULES.md#agentcfg_sensitive_export_001).
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
+- **Who chooses the command** *(next release).* A workflow asks a service for the next job. Aguara flags it when [the reply becomes the command](RULES.md#agentcfg_remote_action_001), not when a fixed command just reads the reply.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
 - **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.

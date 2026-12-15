@@ -14,6 +14,7 @@ const (
 	RulePermsWeakMode    = "AGENTCFG_PERMS_WEAK_MODE_001"
 	RuleCredentialScope  = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
 	RuleSensitiveExport  = "AGENTCFG_SENSITIVE_EXPORT_001"
+	RuleRemoteAction     = "AGENTCFG_REMOTE_ACTION_001"
 	RulePrivilegeBypass  = "AGENTCFG_PRIVILEGE_BYPASS_001"
 	RuleBroadAccess      = "AGENTCFG_BROAD_ACCESS_001"
 )
@@ -45,6 +46,15 @@ func RuleMetadata() []rulemeta.Rule {
 			Analyzer:    rulemeta.AnalyzerAgentPolicy,
 			Description: "A named agent or a local MCP server pairs a privilege request with an explicit access control bypass. These settings are application-specific. They do not prove the host granted access.",
 			Remediation: "Check which settings the runtime honors. Limit access to the task and keep permission checks and isolation enabled.",
+		},
+		{
+			ID:          RuleRemoteAction,
+			Name:        "Agent workflow uses a web response as a command or code",
+			Severity:    "HIGH",
+			Category:    category,
+			Analyzer:    rulemeta.AnalyzerAgentPolicy,
+			Description: "A named agent declares network and process execution permissions. Immediately after a web request, it references the response as the entire command or code to run. This is a configuration finding, not evidence that the agent ran it.",
+			Remediation: "Keep the executable action local. Map response values to reviewed actions and ask for approval before running anything else.",
 		},
 		{
 			ID:          RuleSensitiveExport,

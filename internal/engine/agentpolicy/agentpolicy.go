@@ -10,7 +10,7 @@
 // manifests it checks whether an npx server with a lookalike publisher
 // scope also requests a credential through its own environment. It also
 // checks explicit export and privilege requests in local MCP servers and
-// named agent manifests.
+// named agent manifests, including use of remote responses as executable actions.
 //
 // Threat model (verified against current Claude Code docs): the
 // project-level .claude/settings.json can be committed with a repo and
@@ -141,7 +141,7 @@ var credentialHelpers = []string{
 
 // Analyzer implements scanner.Analyzer.
 type Analyzer struct {
-	exportDisabled, privilegeDisabled, broadAccessDisabled bool
+	exportDisabled, privilegeDisabled, broadAccessDisabled, remoteActionDisabled bool
 }
 
 // New constructs the agent-policy analyzer.
@@ -151,6 +151,7 @@ func New() *Analyzer { return &Analyzer{} }
 // Still collect sensitive spans so adjacent findings cannot expose them.
 func (a *Analyzer) SetRuleFilter(disabled func(string) bool) {
 	a.exportDisabled = disabled(RuleSensitiveExport)
+	a.remoteActionDisabled = disabled(RuleRemoteAction)
 	a.privilegeDisabled = disabled(RulePrivilegeBypass)
 	a.broadAccessDisabled = disabled(RuleBroadAccess)
 }

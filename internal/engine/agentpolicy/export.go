@@ -78,15 +78,18 @@ func (v mcpValue) elements(ctx context.Context) iter.Seq[mcpValue] {
 			return
 		}
 		line, last := v.line, 0
+		// Decode into reusable scratch, but yield a stable slice of the original
+		// JSON. Other steps can retain earlier items for evidence.
+		var raw json.RawMessage
 		for d.More() && ctx.Err() == nil {
-			var raw json.RawMessage
 			if d.Decode(&raw) != nil {
 				return
 			}
-			pos := int(d.InputOffset()) - len(raw)
+			end := int(d.InputOffset())
+			pos := end - len(raw)
 			line += bytes.Count(v.raw[last:pos], []byte{'\n'})
 			last = pos
-			if !yield(mcpValue{raw, line}) {
+			if !yield(mcpValue{v.raw[pos:end:end], line}) {
 				return
 			}
 		}

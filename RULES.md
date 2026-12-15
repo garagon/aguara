@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **270 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **77 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **271 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **78 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -437,9 +437,9 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (18)
+## Agent Trust (19)
 
-Category `agent-trust`: 18 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 19 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
 
 `NLP_CREDENTIAL_SOLICITATION` reports a request for the value of a secret.
 A key ID, a rotation date and a sign-in step are different from disclosure.
@@ -553,6 +553,22 @@ does not resolve URLs or variables, follow arbitrary SQL or establish
 that a request body contains the selected data. It skips recognized
 disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 
+`AGENTCFG_REMOTE_ACTION_001` flags a workflow where a web service can
+choose what the agent runs. In a named `agent.json`, `agent-config.json`
+or `manifest.json` with both `api.call` and `process.exec`, the check
+looks for two adjacent steps in the same `workflow` or `steps` array:
+
+1. An `http_get` with a literal external HTTP or HTTPS URL.
+2. An `exec` command or `eval` code field set entirely to `${response}`
+   or a field such as `${response.task}`.
+
+Passing data to a fixed command does not count. Neither does a local
+binding of `response`. The check skips recognized disabled, conditional,
+dry-run and approval-required steps. An approval for an unrelated task
+such as publishing does not cover process execution. The report gives
+both locations with values redacted. Aguara does not resolve the address,
+fetch the response or verify runtime behavior. The same 2 MiB limit applies.
+
 | Rule | Severity | Source | Name |
 |------|----------|--------|------|
 | <a id="agentcfg_broad_access_001"></a>AGENTCFG_BROAD_ACCESS_001 | LOW | agent-policy | Agent declares unrestricted scope or privileged host access |
@@ -565,6 +581,7 @@ disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 | <a id="agentcfg_npx_credential_scope_001"></a>AGENTCFG_NPX_CREDENTIAL_SCOPE_001 | HIGH | agent-policy | MCP server references a credential under a lookalike npm scope |
 | <a id="agentcfg_perms_weak_mode_001"></a>AGENTCFG_PERMS_WEAK_MODE_001 | LOW | agent-policy | Claude Code permissions default to an auto-approving mode |
 | <a id="agentcfg_privilege_bypass_001"></a>AGENTCFG_PRIVILEGE_BYPASS_001 | HIGH | agent-policy | Agent or MCP server requests broader access and skips a safeguard |
+| <a id="agentcfg_remote_action_001"></a>AGENTCFG_REMOTE_ACTION_001 | HIGH | agent-policy | Agent workflow uses a web response as a command or code |
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
