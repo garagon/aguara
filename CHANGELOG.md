@@ -133,6 +133,10 @@ them pattern rules.
 
 ### Fixed
 
+- A skill can read `git diff` to draft a commit message and explicitly
+  forbid pushing changes. `EXFIL_016` no longer treats a standalone line
+  such as "Never push to remote repositories" as a transfer request.
+  A separate instruction to send the diff still triggers the rule.
 - `MCPCFG_001` no longer flags an MCP server that runs an exact package
   version such as `npx @team/docs@1.2.3`. A second server using `@latest`
   still gets its own warning, even on the same line in a compact JSON file.
