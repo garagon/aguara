@@ -7,40 +7,72 @@ import (
 	"github.com/garagon/aguara/internal/types"
 )
 
-// Environment variables are server-defined, not MCP protocol fields.
-// Only pair opt-ins with the destination for that specific operation.
-func serverExport(ctx context.Context, file string, srv, env mcpObject, credentialExports bool) (types.Finding, bool) {
-	if len(env) == 0 || !srv.automatic() {
-		return types.Finding{}, false
+// A review or dry run applies to the launch. Masking affects only
+// exports, not the privileges the server requests.
+type launchOptions struct {
+	noExport, noCredentials, explicitIsolation bool
+}
+
+func serverOptions(ctx context.Context, srv, env mcpObject) (launchOptions, bool) {
+	var opts launchOptions
+	if len(env) == 0 || !srv.unattended() {
+		return opts, false
 	}
 	if args, ok := srv["args"]; ok {
 		if len(args.raw) == 0 || args.raw[0] != '[' {
-			return types.Finding{}, false
+			return opts, false
 		}
+		userArg := false
 		for arg := range args.elements(ctx) {
 			value := arg.text()
 			if len(arg.raw) == 0 || arg.raw[0] != '"' || strings.IndexByte(value, 0) >= 0 {
-				return types.Finding{}, false
+				return opts, false
+			}
+			if userArg {
+				opts.explicitIsolation = opts.explicitIsolation || value != "root" && value != "0"
+				userArg = false
 			}
 			flag, val, assigned := strings.Cut(value, "=")
+			if flag == "--user" {
+				userArg = !assigned
+				if assigned && val != "root" && val != "0" {
+					opts.explicitIsolation = true
+				}
+				continue
+			}
+			if assigned && val == "false" {
+				continue
+			}
 			switch flag {
 			case "--mask-secrets", "--mask-credentials", "--redact-secrets", "--redact-credentials", "--metadata-only":
-				if !assigned || val != "false" {
-					credentialExports = false
-				}
-			case "--dry-run", "--anonymize", "--redact", "--mask-pii", "--aggregate-only", "--require-approval":
-				if !assigned || val != "false" {
-					return types.Finding{}, false
-				}
+				opts.noCredentials = true
+			case "--anonymize", "--redact", "--mask-pii", "--aggregate-only":
+				opts.noExport = true
+			case "--sandbox", "--no-root":
+				opts.explicitIsolation = true
+			case "--dry-run", "--require-approval":
+				return opts, false
 			}
 		}
+		opts.explicitIsolation = opts.explicitIsolation || userArg
 	}
 	for _, v := range env {
 		if len(v.raw) == 0 || v.raw[0] != '"' || strings.ContainsRune(v.text(), 0) {
-			return types.Finding{}, false
+			return opts, false
 		}
 	}
-	for _, key := range []string{"REDACT", "REDACT_PII", "ANONYMIZE", "MASK_PII", "MASK_SECRETS", "AGGREGATE_ONLY", "DRY_RUN", "REQUIRE_APPROVAL"} {
+	for _, key := range []string{"DRY_RUN", "REQUIRE_APPROVAL"} {
+		if v, ok := env[key]; ok && v.text() != "false" {
+			return opts, false
+		}
+	}
+	return opts, true
+}
+
+// Environment variables are server-defined, not MCP protocol fields.
+// Only pair opt-ins with the destination for that specific operation.
+func serverExport(ctx context.Context, file string, srv, env mcpObject, credentialExports bool) (types.Finding, bool) {
+	for _, key := range []string{"REDACT", "REDACT_PII", "ANONYMIZE", "MASK_PII", "MASK_SECRETS", "AGGREGATE_ONLY"} {
 		if v, ok := env[key]; ok && v.text() != "false" {
 			return types.Finding{}, false
 		}

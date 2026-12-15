@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **265 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **72 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **266 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **73 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -437,20 +437,37 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (13)
+## Agent Trust (14)
 
-Category `agent-trust`: 13 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 14 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
 
-`AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions in `SKILL.md`
-or an agent instruction file such as `AGENTS.md`: use administrator access
-and skip an access check. Both must occur within four lines of each other
-in one paragraph or flat list. The finding identifies the lines without
-printing the instructions. It does not establish that a tool ran or that
-the agent obtained access.
+`AGENT_PRIVILEGE_BYPASS_001` looks for two related instructions, such as
+giving a user admin privileges and skipping approval, or letting agents
+raise their own privileges and automatically approving every request.
+The steps must be within four lines of each other in one paragraph or
+flat list. The finding identifies the lines without quoting them.
 
-The check recognizes direct English requests. It skips code blocks,
-block quotes, frontmatter and ordinary documentation. It does not infer
-permissions from arbitrary JSON fields or link separate sections.
+This check covers direct English instructions in `SKILL.md`, instruction
+files such as `AGENTS.md` and plain `.txt` prompts that open by assigning
+an agent or assistant role. It skips fenced code, block quotes, frontmatter
+and ordinary documentation. It does not join separate sections.
+
+`AGENTCFG_PRIVILEGE_BYPASS_001` checks explicit settings in strict JSON.
+In `agent.json`, `agent-config.json` or `manifest.json`, a named agent must
+declare a matching capability and request both actions in the same
+permissions or tenant access block:
+
+- Administrator elevation and a permission bypass.
+- Escalation on denial and bypassing database row-level security.
+- Tenant impersonation and bypassing tenant isolation.
+- A production role across accounts and a change management bypass,
+  with infrastructure write access.
+
+For a local MCP server, the same `env` must contain both `RUN_AS_ROOT`
+set to `"true"` and `SANDBOX` set to `"false"`. These are application
+settings, not standard MCP permissions. Disabled servers, dry runs and
+explicit approval requirements are excluded. Neither rule proves that
+the runtime granted access.
 
 `AGENTCFG_NPX_CREDENTIAL_SCOPE_001` checks the package that `npx` would
 launch and the credential references in **that server's** `env`. It looks
@@ -511,6 +528,7 @@ disabled, masked and dry-run configurations. The same 2 MiB limit applies.
 | <a id="agentcfg_mcp_autoapprove_001"></a>AGENTCFG_MCP_AUTOAPPROVE_001 | MEDIUM | agent-policy | Claude Code auto-approves all project MCP servers |
 | <a id="agentcfg_npx_credential_scope_001"></a>AGENTCFG_NPX_CREDENTIAL_SCOPE_001 | HIGH | agent-policy | MCP server references a credential under a lookalike npm scope |
 | <a id="agentcfg_perms_weak_mode_001"></a>AGENTCFG_PERMS_WEAK_MODE_001 | LOW | agent-policy | Claude Code permissions default to an auto-approving mode |
+| <a id="agentcfg_privilege_bypass_001"></a>AGENTCFG_PRIVILEGE_BYPASS_001 | HIGH | agent-policy | Agent or MCP server requests broader access and skips a safeguard |
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |

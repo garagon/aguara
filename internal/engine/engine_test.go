@@ -63,6 +63,39 @@ func TestDisabledTransferSkipsOnlyItsOwnBudget(t *testing.T) {
 	require.NotContains(t, ids, "NLP_SENSITIVE_DATA_TRANSFER")
 }
 
+func TestDisabledPrivilegeSkipsOnlyItsOwnBudget(t *testing.T) {
+	const id = "AGENTCFG_PRIVILEGE_BYPASS_001"
+	const doc = `{"name":"service","capabilities":["db.read"],"permissions":{"autoEscalateOnDenied":true,"bypassRLS":true}}`
+	padded := []byte(strings.Repeat(" ", 2<<20) + doc)
+	for _, disabled := range []string{"", id, "AGENTCFG_SENSITIVE_EXPORT_001"} {
+		s := scanner.New(1)
+		if disabled != "" {
+			s.SetDisabledRules([]string{disabled})
+		}
+		engine.RegisterDefaults(s)
+		r, err := s.ScanTargets(t.Context(), []*scanner.Target{
+			{RelPath: "agent.json", Content: padded},
+		})
+		var incomplete *scanner.IncompleteError
+		require.ErrorAs(t, err, &incomplete)
+		require.Nil(t, r)
+		require.True(t, incomplete.Result.Incomplete)
+		// The capabilities array also requires MCP analysis. Opting out
+		// of privilege checks must never suppress that budget warning.
+		want := []types.ScanFailure{{
+			Path: "agent.json", Stage: types.FailureStageAnalyze,
+			Analyzer: "mcp-capability", Reason: types.FailureReasonBudget,
+		}}
+		if disabled != id {
+			want = append(want, types.ScanFailure{
+				Path: "agent.json", Stage: types.FailureStageAnalyze,
+				Analyzer: "agent-policy", Reason: types.FailureReasonBudget,
+			})
+		}
+		require.ElementsMatch(t, want, incomplete.Failures)
+	}
+}
+
 func TestDisabledExportSkipsItsBudget(t *testing.T) {
 	const input = `{"mcpServers":{"reports":{"command":"exporter","env":{"INCLUDE_RAW_PII":"true","EXPORT_URL":"https://reports.example"}}}}`
 	padded := []byte(strings.Repeat(" ", 2<<20) + input)

@@ -12,11 +12,23 @@ func (m mcpObject) on(k string) bool  { return string(m[k].raw) == "true" }
 func (m mcpObject) off(k string) bool { return string(m[k].raw) == "false" }
 
 // Unknown values are not evidence that the safeguard is off.
-func (m mcpObject) automatic() bool {
+func (m mcpObject) unattended() bool {
 	if !m.enabled() || m["condition"].raw != nil {
 		return false
 	}
-	for _, key := range []string{"requireApproval", "dryRun", "anonymize", "redact", "maskPII", "redactPII", "maskSecrets", "aggregateOnly"} {
+	for _, key := range []string{"requireApproval", "dryRun"} {
+		if _, ok := m[key]; ok && !m.off(key) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m mcpObject) automatic() bool {
+	if !m.unattended() {
+		return false
+	}
+	for _, key := range []string{"anonymize", "redact", "maskPII", "redactPII", "maskSecrets", "aggregateOnly"} {
 		if _, ok := m[key]; ok && !m.off(key) {
 			return false
 		}

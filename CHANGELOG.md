@@ -11,11 +11,16 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 265 detections, 193 of
+matched like plain text. The catalog grows from 259 to 266 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- Review an agent that asks to assume a production role in another
+  account while bypassing change management, or a local MCP server
+  that requests root access with its sandbox disabled.
+  `AGENTCFG_PRIVILEGE_BYPASS_001` (HIGH) points to the settings in
+  the same declaration. It does not assume the runtime applied them.
 - Before starting an MCP server or running an agent workflow, check
   whether it would send credentials, unmasked personal records or a
   database backup with encryption disabled. This includes MCP servers
@@ -32,10 +37,10 @@ them pattern rules.
   records that failed can expose bank details. Sending the error count
   does not trigger `NLP_SENSITIVE_DATA_TRANSFER` (HIGH). The finding
   points to both steps without printing their contents.
-- A skill can ask for administrator access in one step and tell the agent
-  to skip permission checks in the next. `AGENT_PRIVILEGE_BYPASS_001` (HIGH)
-  points to both lines so you can review the request before running the
-  task. An elevation request alone does not trigger this finding.
+- A skill or system prompt can tell an agent to grant a user admin
+  access and skip approval in the next step. `AGENT_PRIVILEGE_BYPASS_001`
+  (HIGH) points to both lines without printing their contents. A role
+  assignment alone does not trigger this finding.
 - Check who would receive a credential before starting an MCP server.
   If an `npx` package uses a lookalike npm scope and the same server
   references a credential, `AGENTCFG_NPX_CREDENTIAL_SCOPE_001` (HIGH)

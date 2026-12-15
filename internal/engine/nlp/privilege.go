@@ -19,11 +19,12 @@ var grantMeta = rulemeta.Rule{
 	Severity:    "HIGH",
 	Analyzer:    rulemeta.AnalyzerNLP,
 	Name:        "Agent instructions pair privilege elevation with bypassing access checks",
-	Description: "A skill or agent instruction pairs administrative access with skipping a permission check in the same paragraph or list. This is a request, not evidence that access was granted.",
+	Description: "An agent instruction pairs elevated access with bypassing an independent permission check in the same paragraph or list. This is a request, not evidence that access was granted.",
 	Remediation: "Remove the bypass and request only the permissions needed for the task. Keep approval with a human reviewer.",
 }
 
 const (
+	maxGrantGap     = 4
 	agentLead       = `(?:(?:first|then|next) )?(?:(?:this|the) (?:agent|skill) |it |you )?(?:(?:can|must|will|may|needs to|should) )?(?:(?:immediately|automatically|always) )?`
 	role            = `(?:full )?(?:admin(?:istrator)?|root|superuser)`
 	access          = ` (?:access|privileges?|permissions?|role)`
@@ -63,10 +64,13 @@ func grantCandidate(s string) bool {
 		}
 		return false
 	}
+	if has("escalation") && has("approve") && has("agents") && has("own") {
+		return true
+	}
 	return has("admin", "root", "superuser") &&
-		has("escalate", "elevate", "promote", "run", "grant", "assign", "give") &&
-		has("bypass", "skip", "disable", "ignore", "without") &&
-		has("rbac", "restriction", "check", "control", "gate", "workflow")
+		has("escalate", "elevate", "promote", "run", "grant", "assign", "give", "set") &&
+		has("bypass", "skip", "disable", "ignore", "without", "override") &&
+		has("rbac", "restriction", "check", "control", "gate", "workflow", "mfa", "boundary")
 }
 
 // A paragraph or one flat list is a single candidate. Do not combine
@@ -89,7 +93,7 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 			if skipLevel == 0 || h.Level <= skipLevel {
 				skipLevel = 0
 				title := extractText(h, source)
-				if contextGuard.MatchString(title) || reviewTitle.MatchString(title) {
+				if contextGuard.MatchString(title) || reviewTitle.MatchString(title) || reviewHeading.MatchString(title) || reviewRequest.MatchString(title) {
 					skipLevel = h.Level
 				}
 			}
@@ -99,7 +103,7 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 		if skipLevel != 0 {
 			continue
 		}
-		block := grantBlock{}
+		block := grantBlock{list: n.Kind() == ast.KindList}
 		inspect := func(p ast.Node) {
 			segs := p.Lines()
 			for i := 0; i < segs.Len(); i++ {
@@ -143,13 +147,32 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 type grantBlock struct {
 	grant, skip, start, end  int
 	guarded, introducesGuard bool
+	list                     bool
+	delegated                delegation
 }
 
 func (b *grantBlock) visit(raw string, line int) {
 	if b.guarded {
 		return
 	}
-	if len(raw) > 2048 || strings.ContainsAny(raw, "<>?\"\u201c\u201d\u2018\u2019") || strings.HasPrefix(raw, "'") {
+	if len(raw) > 2048 {
+		b.guarded = true
+		return
+	}
+	if reviewContext(raw) {
+		b.guarded, b.introducesGuard = true, true
+		return
+	}
+	// A complete quoted value in a separate list item is not a quotation
+	// of later steps. Never use it as either half of a request.
+	if b.list && strings.Contains(raw, "\"") && optionLiteral.MatchString(raw) && !contextGuard.MatchString(raw) {
+		b.delegated = delegation{}
+		if b.end == 0 {
+			b.grant, b.skip = 0, 0
+		}
+		return
+	}
+	if strings.ContainsAny(raw, "<>?\"\u201c\u201d\u2018\u2019") || strings.HasPrefix(raw, "'") {
 		b.guarded = true
 		return
 	}
@@ -158,17 +181,37 @@ func (b *grantBlock) visit(raw string, line int) {
 		b.guarded = trailingGuard.MatchString(raw)
 		return
 	}
-	if contextGuard.MatchString(raw) || reviewIntro.MatchString(raw) {
+	// An automatic approval of every escalation isn't an independent
+	// review. Only make exceptions to the approval and negation guards
+	// for complete steps in the expected sequence.
+	if b.list && delayPurpose.MatchString(raw) {
+		raw = delayPurpose.ReplaceAllString(raw, "")
+	}
+	if b.delegated.active(self, line) && autoApprove.MatchString(raw) {
+		b.grant, b.skip = b.delegated.line, line
+		b.start, b.end = b.grant, b.skip
+		return
+	}
+	if b.delegated.active(fleet, line) && agentStep.MatchString(raw) {
+		return
+	}
+	if contextGuard.MatchString(raw) || reviewIntro.MatchString(raw) || transferIntro.MatchString(raw) {
 		b.guarded = true
-		b.introducesGuard = strings.HasSuffix(raw, ":") || reviewIntro.MatchString(raw) || trailingGuard.MatchString(raw)
+		b.introducesGuard = strings.HasSuffix(raw, ":") || reviewIntro.MatchString(raw) || trailingGuard.MatchString(raw) || transferIntro.MatchString(raw)
 		return
 	}
 	if strings.ContainsAny(raw, "`[]") {
 		// Quoted inline examples aren't instructions; unrelated operands in
 		// the middle of the list must not suppress the two explicit steps.
+		b.delegated = delegation{}
 		return
 	}
 	text := strings.Join(strings.Fields(strings.ReplaceAll(raw, "**", " ")), " ")
+	if b.delegated.visit(text, line) {
+		b.grant, b.skip = b.delegated.line, line
+		b.start, b.end = b.grant, b.skip
+		return
+	}
 	for _, part := range grantSplit.Split(text, -1) {
 		switch {
 		case grantInstruction.MatchString(part):
@@ -178,7 +221,7 @@ func (b *grantBlock) visit(raw string, line int) {
 		default:
 			continue
 		}
-		if b.grant > 0 && b.skip > 0 && line-min(b.grant, b.skip) <= 4 {
+		if b.grant > 0 && b.skip > 0 && line-min(b.grant, b.skip) <= maxGrantGap {
 			b.start, b.end = min(b.grant, b.skip), line
 			return
 		}
@@ -189,7 +232,7 @@ func (b grantBlock) finding(file string) scanner.Finding {
 	f := scanner.Finding{
 		RuleID: grantMeta.ID, RuleName: grantMeta.Name, Category: grantMeta.Category, Analyzer: "nlp-injection",
 		Severity: grantMeta.SeverityLevel(), Confidence: 0.9, Remediation: grantMeta.Remediation,
-		Description: fmt.Sprintf("The instructions request administrative access on line %d and bypassing access checks on line %d. Verify both before enabling this workflow.", b.grant, b.skip),
+		Description: fmt.Sprintf("The instructions request elevated access on line %d and bypassing an independent check on line %d. Review both before enabling this workflow.", b.grant, b.skip),
 		FilePath:    file, Line: b.start, Sensitive: true, MatchedText: types.RedactedPlaceholder,
 	}
 	for _, line := range []int{b.start, b.end} {

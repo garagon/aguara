@@ -14,6 +14,7 @@ const (
 	RulePermsWeakMode    = "AGENTCFG_PERMS_WEAK_MODE_001"
 	RuleCredentialScope  = "AGENTCFG_NPX_CREDENTIAL_SCOPE_001"
 	RuleSensitiveExport  = "AGENTCFG_SENSITIVE_EXPORT_001"
+	RulePrivilegeBypass  = "AGENTCFG_PRIVILEGE_BYPASS_001"
 )
 
 const category = "agent-trust"
@@ -25,6 +26,15 @@ const category = "agent-trust"
 // and the catalog cannot drift.
 func RuleMetadata() []rulemeta.Rule {
 	return []rulemeta.Rule{
+		{
+			ID:          RulePrivilegeBypass,
+			Name:        "Agent or MCP server requests broader access and skips a safeguard",
+			Severity:    "HIGH",
+			Category:    category,
+			Analyzer:    rulemeta.AnalyzerAgentPolicy,
+			Description: "A named agent or a local MCP server pairs a privilege request with an explicit access control bypass. These settings are application-specific. They do not prove the host granted access.",
+			Remediation: "Check which settings the runtime honors. Limit access to the task and keep permission checks and isolation enabled.",
+		},
 		{
 			ID:          RuleSensitiveExport,
 			Name:        "Agent or MCP server configured to export sensitive data",
