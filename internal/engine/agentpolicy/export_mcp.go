@@ -15,7 +15,9 @@ type launchOptions struct {
 
 func serverOptions(ctx context.Context, srv, env mcpObject) (launchOptions, bool) {
 	var opts launchOptions
-	if len(env) == 0 || !srv.unattended() {
+	// Host access can be requested without environment variables. A
+	// present but malformed environment still makes the launch ambiguous.
+	if !srv.unattended() || srv["env"].raw != nil && env == nil {
 		return opts, false
 	}
 	if args, ok := srv["args"]; ok {

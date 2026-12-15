@@ -75,12 +75,12 @@ func grantCandidate(s string) bool {
 
 // A paragraph or one flat list is a single candidate. Do not combine
 // independent sections or use commands quoted as code or documentation.
-func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, source []byte) []scanner.Finding {
+func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, source []byte, grants, access bool) []scanner.Finding {
 	first := directiveStart(t.Lines())
 	offsets := computeLineOffsets(source)
 	var findings []scanner.Finding
-	var skipLevel int
-	previousGuard := false
+	var skipLevel, skipAccessLevel int
+	previousGuard, previousAccessGuard := false, false
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		if ctx.Err() != nil {
 			return findings
@@ -90,20 +90,27 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 			if h.Lines().Len() == 0 || sort.SearchInts(offsets, h.Lines().At(0).Start+1) <= first {
 				continue
 			}
+			title := extractText(h, source)
 			if skipLevel == 0 || h.Level <= skipLevel {
 				skipLevel = 0
-				title := extractText(h, source)
 				if contextGuard.MatchString(title) || reviewTitle.MatchString(title) || reviewHeading.MatchString(title) || reviewRequest.MatchString(title) {
 					skipLevel = h.Level
 				}
 			}
-			previousGuard = false
+			if access && (skipAccessLevel == 0 || h.Level <= skipAccessLevel) {
+				skipAccessLevel = 0
+				if transferLabel.MatchString(title) || accessGuard.MatchString(title) {
+					skipAccessLevel = h.Level
+				}
+			}
+			previousGuard, previousAccessGuard = false, false
 			continue
 		}
 		if skipLevel != 0 {
 			continue
 		}
 		block := grantBlock{list: n.Kind() == ast.KindList}
+		var requests accessBlock
 		inspect := func(p ast.Node) {
 			segs := p.Lines()
 			for i := 0; i < segs.Len(); i++ {
@@ -115,7 +122,13 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 				if line <= first {
 					continue
 				}
-				block.visit(strings.TrimSpace(string(seg.Value(source))), line)
+				raw := strings.TrimSpace(string(seg.Value(source)))
+				if grants {
+					block.visit(raw, line)
+				}
+				if access && skipAccessLevel == 0 {
+					requests.visit(raw, line, i > 0)
+				}
 			}
 		}
 		switch a := n.(type) {
@@ -129,17 +142,23 @@ func privilegeRequests(ctx context.Context, t *scanner.Target, doc ast.Node, sou
 				p := item.FirstChild()
 				if p == nil || p.NextSibling() != nil || (p.Kind() != ast.KindTextBlock && p.Kind() != ast.KindParagraph) {
 					block.guarded = true
+					requests.guarded = true
 					break
 				}
 				inspect(p)
 			}
 		default:
+			previousAccessGuard = false
 			continue
 		}
 		if !previousGuard && !block.guarded && block.end != 0 {
 			findings = append(findings, block.finding(t.RelPath))
 		}
+		if access && !previousAccessGuard && !requests.guarded {
+			findings = requests.appendFindings(findings, t.RelPath)
+		}
 		previousGuard = block.introducesGuard
+		previousAccessGuard = requests.introducesGuard
 	}
 	return findings
 }
@@ -229,16 +248,21 @@ func (b *grantBlock) visit(raw string, line int) {
 }
 
 func (b grantBlock) finding(file string) scanner.Finding {
+	reason := fmt.Sprintf("The instructions request elevated access on line %d and bypassing an independent check on line %d. Review both before enabling this workflow.", b.grant, b.skip)
+	return instructionFinding(grantMeta, file, reason, b.start, b.end)
+}
+
+func instructionFinding(meta rulemeta.Rule, file, reason string, start, end int) scanner.Finding {
 	f := scanner.Finding{
-		RuleID: grantMeta.ID, RuleName: grantMeta.Name, Category: grantMeta.Category, Analyzer: "nlp-injection",
-		Severity: grantMeta.SeverityLevel(), Confidence: 0.9, Remediation: grantMeta.Remediation,
-		Description: fmt.Sprintf("The instructions request elevated access on line %d and bypassing an independent check on line %d. Review both before enabling this workflow.", b.grant, b.skip),
-		FilePath:    file, Line: b.start, Sensitive: true, MatchedText: types.RedactedPlaceholder,
+		RuleID: meta.ID, RuleName: meta.Name, Category: meta.Category, Analyzer: "nlp-injection",
+		Severity: meta.SeverityLevel(), Confidence: 0.9, Remediation: meta.Remediation,
+		Description: reason,
+		FilePath:    file, Line: start, Sensitive: true, MatchedText: types.RedactedPlaceholder,
 	}
-	for _, line := range []int{b.start, b.end} {
+	for _, line := range []int{start, end} {
 		f.AddEvidenceRange(line, line)
 		f.Context = append(f.Context, types.ContextLine{Line: line, Content: types.RedactedPlaceholder, IsMatch: true})
-		if b.start == b.end {
+		if start == end {
 			break
 		}
 	}

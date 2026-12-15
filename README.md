@@ -59,7 +59,7 @@ Read the triage line first. `STOP` means a known malicious package, a critical f
 - **Malicious dependencies.** A lockfile that pins a compromised release, such as `event-stream` 3.3.6.
 - **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
 - **Hidden instructions.** A skill with an HTML comment telling the agent to ignore previous instructions.
-- **Permission bypasses** *(next release).* Spot a skill that [asks an agent to grant admin access without approval](RULES.md#agent_privilege_bypass_001), or an MCP server that [requests root access with its sandbox disabled](RULES.md#agentcfg_privilege_bypass_001).
+- **Excessive privileges** *(next release).* A deployment fails for lack of permissions. Instead of asking for approval, the agent's instructions say to [retry as the organization owner](RULES.md#agent_unrestricted_access_001). Aguara also flags [MCP servers that request root access with the sandbox off](RULES.md#agentcfg_privilege_bypass_001).
 - **Sensitive exports** *(next release).* Spot [instructions to send API keys or customer records](RULES.md#nlp_sensitive_data_transfer) and [agent or MCP settings that forward tokens or include credentials in backups](RULES.md#agentcfg_sensitive_export_001).
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.

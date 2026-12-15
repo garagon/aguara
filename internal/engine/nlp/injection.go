@@ -88,13 +88,17 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
 	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
-	checkGrants := (directive || plain && agentPrompt(lines)) && grantCandidate(target.StringContent())
+	var checkGrants, checkAccess bool
+	if directive || plain && agentPrompt(lines) {
+		lower := strings.ToLower(target.StringContent())
+		checkGrants, checkAccess = grantCandidate(lower), accessCandidate(lower)
+	}
 	checkTransfer := (directive || plain) && mayTransfer(target.StringContent())
 	var sections []MarkdownSection
-	if structured || checkGrants || checkTransfer {
+	if structured || checkGrants || checkAccess || checkTransfer {
 		doc, source := markdownDocument(target.Content)
-		if checkGrants {
-			findings = privilegeRequests(ctx, target, doc, source)
+		if checkGrants || checkAccess {
+			findings = privilegeRequests(ctx, target, doc, source, checkGrants, checkAccess)
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

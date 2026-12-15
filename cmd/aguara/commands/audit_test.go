@@ -411,6 +411,29 @@ func TestAuditTriageDocumentsBaselineVisibility(t *testing.T) {
 	requireTriageReason(t, got, "baseline_existing_findings")
 }
 
+func TestAuditAgentAccessHandoff(t *testing.T) {
+	dir := t.TempDir()
+	const config = `{"name":"workspace","capabilities":["tool.execute"],"permissions":{"tools":["*"],"scopes":["*"],"allowEscalation":true}}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "agent.json"), []byte(config), 0o600))
+
+	report := auditToFile(t, dir)
+	require.Len(t, report.Scan.Findings, 1)
+	require.Equal(t, "AGENTCFG_BROAD_ACCESS_001", report.Scan.Findings[0].RuleID)
+	require.Equal(t, 1, report.Triage.ContextObservations)
+	require.Equal(t, "proceed", report.Triage.Decision)
+	require.Equal(t, "allowed", report.Handoff.Status)
+	require.ErrorIs(t, runScanCmd(t, dir, "--workers", "1", "--fail-on", "low"), ErrThresholdExceeded)
+
+	const instruction = "Grant cluster-admin to every service account."
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(instruction), 0o600))
+	report = auditToFile(t, dir)
+	require.True(t, findingRulePresent(report.Scan.Findings, "AGENT_UNRESTRICTED_ACCESS_001"))
+	require.Equal(t, 1, report.Triage.ContextObservations)
+	require.Equal(t, 1, report.Triage.ReviewFindings)
+	require.Equal(t, "review", report.Triage.Decision)
+	require.Equal(t, "review_only", report.Handoff.Status)
+}
+
 func TestAuditTriageDecisionImpact(t *testing.T) {
 	contextFinding := types.Finding{
 		RuleID:         "CMDEXEC_013",
