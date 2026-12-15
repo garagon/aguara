@@ -110,7 +110,9 @@ Important options:
   never matches). Repeated use accumulates; earlier versions kept only the last call.
 - `WithCustomRules(dirs...)`: additional YAML rules. Repeated use accumulates
   directories; it does not replace earlier ones.
-- `WithStateDir(dir)`: enables stateful rug-pull tracking.
+- `WithStateDir(dir)`: enables [rug-pull tracking](doc/scanning.md#monitoring-local-changes).
+  Use separate directories or stable, distinct names for unrelated inline inputs.
+  Observations are not approvals.
 - `WithRedaction(false)`: exposes raw sensitive evidence; do not use by default.
 - `WithLenientConfig()`: skip invalid rule configuration instead of failing;
   the skipped problems are returned by `Scanner.ConfigProblems()`.

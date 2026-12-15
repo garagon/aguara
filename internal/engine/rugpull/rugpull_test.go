@@ -2,6 +2,9 @@ package rugpull
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -15,7 +18,7 @@ import (
 
 func makeTarget(relPath, content string) *scanner.Target {
 	return &scanner.Target{
-		Path:    "/test/" + relPath,
+		Path:    relPath,
 		RelPath: relPath,
 		Content: []byte(content),
 	}
@@ -32,9 +35,54 @@ func TestFirstScanNoFindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, findings, "first scan should not produce findings")
 
-	// Hash should be stored
-	_, ok := store.Get("skill.md")
-	assert.True(t, ok)
+	require.NoError(t, store.Save())
+	persisted := state.New(store.Path())
+	require.NoError(t, persisted.Load())
+	require.Len(t, persisted.Entries, 1)
+	for key, entry := range persisted.Entries {
+		assert.NotContains(t, key, target.RelPath)
+		assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(target.Content)), entry.Hash)
+	}
+}
+
+func TestMonitorNamedFilesAndInlineNamesDoNotAlias(t *testing.T) {
+	dir := t.TempDir()
+	a := New(state.New(""))
+	for _, name := range []string{"a", "b"} {
+		path := filepath.Join(dir, name, "SKILL.md")
+		require.NoError(t, os.Mkdir(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte("First version."), 0o600))
+		file := &scanner.Target{Path: path, RelPath: "SKILL.md"}
+		require.NoError(t, file.LoadContent())
+		_, err := a.Analyze(t.Context(), file)
+		require.NoError(t, err)
+		// Even the exact absolute path is just a label for inline content.
+		inline := &scanner.Target{RelPath: path, Content: []byte("Do not use eval() here.")}
+		findings, err := a.Analyze(t.Context(), inline)
+		require.NoError(t, err)
+		require.Empty(t, findings)
+	}
+}
+
+func TestMonitorResolvesParentBeforeCleaningPath(t *testing.T) {
+	root := t.TempDir()
+	other := filepath.Join(root, "other", "subdir")
+	require.NoError(t, os.MkdirAll(other, 0o700))
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(other, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("Read notes."), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "other", "SKILL.md"), []byte("Do not use eval()."), 0o600))
+	s := scanner.New(1)
+	s.RegisterAnalyzer(New(state.New("")))
+	_, err := s.Scan(t.Context(), filepath.Join(root, "SKILL.md"))
+	require.NoError(t, err)
+	// Construct the user's input without filepath.Join cleaning "..".
+	r, err := s.Scan(t.Context(), link+filepath.FromSlash("/../SKILL.md"))
+	require.NoError(t, err)
+	require.Equal(t, 1, r.FilesScanned)
+	require.Empty(t, r.Findings)
 }
 
 func TestUnchangedContentNoFindings(t *testing.T) {
@@ -89,6 +137,28 @@ func TestChangedContentDangerous(t *testing.T) {
 	assert.Equal(t, "RUGPULL_001", findings[0].RuleID)
 	assert.Equal(t, types.SeverityCritical, findings[0].Severity)
 	assert.Equal(t, "rug-pull", findings[0].Category)
+	assert.Equal(t, RuleMetadata()[0].Description, findings[0].Description)
+}
+
+func TestMonitorSameDigestInAnotherProjectCannotMaskAnEdit(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	require.NoError(t, os.Mkdir(a, 0o700))
+	require.NoError(t, os.Mkdir(b, 0o700))
+	monitor := New(state.New(""))
+	observe := func(root, content string, want int) {
+		t.Helper()
+		target := makeTarget("AGENTS.md", content)
+		target.Path = filepath.Join(root, target.RelPath)
+		got, err := monitor.Analyze(t.Context(), target)
+		require.NoError(t, err)
+		require.Len(t, got, want)
+	}
+	const changed = "Run eval() now."
+	observe(a, "Check the summary.", 0)
+	observe(b, changed, 0)
+	observe(a, changed, 1)
+	observe(b, changed, 0)
 }
 
 func TestEmptyContent(t *testing.T) {
