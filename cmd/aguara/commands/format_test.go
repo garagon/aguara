@@ -20,8 +20,10 @@ func TestUnsupportedFormatIsRejected(t *testing.T) {
 		supported string
 	}{
 		{[]string{"scan", project, "--format", "xml"}, "terminal, json, sarif, markdown"},
-		{[]string{"audit", project, "--format", "xml"}, "terminal, json, sarif, markdown"},
-		{[]string{"audit", project, "--format", "html"}, "terminal, json, sarif, markdown"},
+		{[]string{"audit", project, "--format", "xml"}, "terminal, json, sarif, markdown, agent"},
+		{[]string{"audit", project, "--format", "html"}, "terminal, json, sarif, markdown, agent"},
+		{[]string{"scan", project, "--format", "agent"}, "terminal, json, sarif, markdown"},
+		{[]string{"check", project, "--format", "agent"}, "terminal, json, sarif, markdown"},
 		{[]string{"check", project, "--format", "xml"}, "terminal, json, sarif, markdown"},
 		{[]string{"check", project, "--format", "csv"}, "terminal, json, sarif, markdown"},
 		{[]string{"discover", "--format", "sarif"}, "terminal, json, markdown"},

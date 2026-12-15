@@ -29,30 +29,31 @@ Then, from the project directory:
 aguara audit .
 ```
 
-`audit` matches the project's dependencies against known malicious releases and scans its files for risky content, without installing or running anything. On a project that pins a compromised `event-stream` release and lets Claude Code run any shell command without asking, it reports:
+Look at the triage decision first. A project can have both a compromised dependency and a setting that lets an agent run shell commands without asking. In this example, the package needs attention first.
 
 ```text
-...
+AGUARA AUDIT
+  Triage: STOP    Agent handoff: BLOCKED
+  Known malicious dependency. Do not install or run this project.
+  Next: Remove or replace the flagged package.
+  Actions: install=no  execute=no  edit=no
+  Target: .
+
 ── PACKAGE CHECK ───────────────────────────────────────────────────────
-
-  Coverage: npm package-lock.json: 1 packages
-
+  Coverage: npm package-lock.json: 1 package
   ✖ CRITICAL event-stream 3.3.6 is a known compromised npm package (GHSA-mh6f-8j2x-4483)
              package-lock.json
 
 ── CONTENT SCAN ────────────────────────────────────────────────────────
-
-  Coverage: 3 files scanned
-
-  ■ AGENTCFG_BROAD_ALLOW_001 Claude Code permissions pre-approve dangerous commands .claude/settings.json:3
-...
-  ✖ Triage: STOP
-  Do not install, execute CI, or hand this repository to an agent until the critical findings are resolved.
-...
-  Next: aguara explain AGENTCFG_BROAD_ALLOW_001
+  Coverage: 2 files scanned
+  ■ MEDIUM AGENTCFG_BROAD_ALLOW_001
+    Claude Code permissions pre-approve dangerous commands
+    .claude/settings.json:4
 ```
 
-Read the triage line first. `STOP` means a known malicious package, a critical finding or a failed gate: install and run nothing yet. `REVIEW` means a person should decide before anything is installed or run, also when something could not be evaluated. `PROCEED` means nothing needs review. The `Coverage` lines say what each half of the audit read. For a known malicious package, look up the advisory named in the finding and remove or replace the package before anything installs it. `aguara explain <RULE_ID>` says what a rule looks for and how to fix it. [Getting started](doc/getting-started.md) walks through the whole report.
+*Excerpt from the next release.* `STOP` means do not install or run the project. `REVIEW` asks for a human decision, including when Aguara could not check something. `PROCEED` means nothing in the audit requires review. [Read the report](doc/getting-started.md#read-the-report) for coverage and limits.
+
+**Using a coding agent?** With the next release, `aguara audit . --format agent` returns the [decision and action flags](doc/output.md#agent-decisions) without putting project text in the agent's prompt. Exit code 0 alone does not mean the agent should run code.
 
 ## What It Catches
 

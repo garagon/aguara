@@ -121,7 +121,7 @@ func noPackageFindingsLine(st output.Style, c *packagecheck.Coverage) string {
 		var msg string
 		switch {
 		case len(unparsed) == 0 && len(noIntel) == 0:
-			msg = "No resolved versions were checked: the dependency manifests found have no lockfile, so an install would resolve versions nothing checked."
+			msg = "No resolved versions were checked."
 		case len(manifests) > 0:
 			msg = "No resolved versions were checked: the dependency files found are manifests without a lockfile, formats Aguara cannot parse, or ecosystems it has no package intelligence for."
 		case len(noIntel) == 0:
@@ -230,7 +230,7 @@ func packageCoverageLine(c *packagecheck.Coverage) string {
 	}
 	parts := make([]string, 0, len(c.PackageEvidence))
 	for _, e := range c.PackageEvidence {
-		part := fmt.Sprintf("%s %s: %d packages", e.Ecosystem, e.Source, e.PackagesRead)
+		part := fmt.Sprintf("%s %s: %d %s", e.Ecosystem, e.Source, e.PackagesRead, plural(e.PackagesRead, "package", "packages"))
 		if e.Targets > 1 {
 			part += fmt.Sprintf(" from %d files", e.Targets)
 		}

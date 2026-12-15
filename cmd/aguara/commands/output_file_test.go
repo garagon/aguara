@@ -35,6 +35,7 @@ func TestOutputFlagWritesEveryFormatToFile(t *testing.T) {
 		{[]string{"scan", project}, "markdown", "## Aguara Security Scan"},
 		{[]string{"audit", project}, "terminal", "AGUARA AUDIT"},
 		{[]string{"audit", project}, "json", `"verdict"`},
+		{[]string{"audit", project}, "agent", `"report_type":"audit_decision"`},
 		{[]string{"check", project}, "terminal", "AGUARA CHECK"},
 		{[]string{"check", project}, "json", `"ecosystems"`},
 		{[]string{"discover"}, "terminal", "Found 1 MCP configuration"},

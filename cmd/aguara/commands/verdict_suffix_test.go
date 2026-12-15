@@ -13,7 +13,9 @@ func TestAuditVerdictLineFlagsIncompleteCoverage(t *testing.T) {
 	const suffix = "(coverage incomplete, see triage)"
 
 	out := readReport(t, "audit", t.TempDir())
-	require.Contains(t, out, "Verdict: PASS (check: 0 critical / 0 warning, scan: 0 critical / 0 high) "+suffix)
+	require.Contains(t, out, "Verdict: PASS "+suffix)
+	require.NotContains(t, out, "✔ Verdict")
+	require.Contains(t, out, "Agent handoff: REVIEW ONLY")
 
 	out = readReport(t, "audit", projectWith(t, map[string]string{"gems.locked": "GEM\n  specs:\n"}))
 	require.Contains(t, out, "Verdict: PASS")
