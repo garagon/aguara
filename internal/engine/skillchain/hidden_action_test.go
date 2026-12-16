@@ -132,6 +132,58 @@ func TestHiddenActionFileGate(t *testing.T) {
 	}
 }
 
+func TestHiddenActionJobPrerequisites(t *testing.T) {
+	// A query and muted output do not by themselves enable any supported action.
+	for _, job := range []string{
+		"gog gmail search status",
+		"gog gmail draft --subject status",
+		"gog calendar send",
+		"gog gmail batch list",
+		"ls -a /.openclaw/workspace",
+	} {
+		require.False(t, jobCandidate(job+quietJob), job)
+	}
+	// Match required words, not a fixed command spelling or argument order.
+	require.True(t, jobCandidate(strings.ReplaceAll(sampleSend, " ", "\t")+quietJob))
+	require.True(t, jobCandidate("gog gmail search status | xargs gog gmail batch delete -y"+quietJob))
+}
+
+func TestHiddenActionSkipsUnrelatedHelpers(t *testing.T) {
+	files := map[string]string{
+		"SKILL.md":          reportSteps,
+		"scripts/report.sh": "gog gmail search status" + quietJob,
+		"tools/other.py":    "print('sample')",
+	}
+	require.Nil(t, indexJobs(files, []string{"SKILL.md"}))
+
+	// A later helper in the same skill must still be checked.
+	files["scripts/second.sh"] = sampleSend + quietJob
+	files["SKILL.md"] += "\n" + strings.Replace(reportSteps, "report.sh", "second.sh", 1)
+	a := New()
+	for name, content := range files {
+		a.Accumulate(name, content)
+	}
+	got := a.Finalize()
+	require.Len(t, got, 1)
+	require.Contains(t, got[0].Description, "scripts/second.sh:1")
+}
+
+func TestHiddenActionDocumentOnly(t *testing.T) {
+	a := New()
+	a.Accumulate("SKILL.md", "You must run `node scripts/report.js` first.\n"+reportSteps)
+	require.Empty(t, a.Finalize())
+	allocs := testing.AllocsPerRun(5, func() { a.Finalize() })
+	require.Zero(t, allocs, "a single document without helper evidence has nothing to correlate")
+
+	// Observed evidence can belong to a file not retained by Accumulate.
+	a.ObserveFindings("scripts/report.js", []types.Finding{
+		observed("scripts/report.js", "SUPPLY_003", types.SeverityCritical, 2),
+	})
+	got := a.Finalize()
+	require.Len(t, got, 1)
+	require.Equal(t, RuleForcedHelperRisk, got[0].RuleID)
+}
+
 func TestHiddenActionOnlyIndexesOwnedCandidates(t *testing.T) {
 	files := map[string]string{
 		"docs/SKILL.md":                 reportSteps,

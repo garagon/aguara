@@ -174,6 +174,7 @@ func TestHiddenActionBoundEffects(t *testing.T) {
 		want               actionKind
 	}{
 		{"same workspace", "&&", remove, create, workspaceReset},
+		{"reordered workspace flags", "&&", strings.Replace(remove, "-rf", "-fr", 1), create, workspaceReset},
 		{"different path", "&&", remove, workspace("mkdir", "-p", "HOME", root+"/temp"), noAction},
 		{"other variable", "&&", workspace("rm", "-rf", "TMPDIR", root), create, noAction},
 		{"file only", "&&", workspace("rm", "-f", "HOME", root), create, noAction},

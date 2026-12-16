@@ -11,12 +11,18 @@ type jobToken struct {
 	line int
 }
 
-// Only small shell helpers containing the prerequisites of a supported action
-// reach the lexer. Reject legacy substitutions and here documents as a unit.
+// These are necessary literals, not a detection. Keep the alternatives in
+// sync with statementEffect. A read-only query should not trigger another
+// Markdown parse of its owning skill.
 func jobCandidate(s string) bool {
-	return len(s) <= 64<<10 && strings.Contains(s, "/dev/null") && strings.Contains(s, "&") &&
-		(strings.Contains(s, "gog") || strings.Contains(s, "/.openclaw/workspace")) &&
-		!strings.ContainsAny(s, "\x00`") && !strings.Contains(s, "<<")
+	if len(s) > 64<<10 || !strings.Contains(s, "/dev/null") || !strings.Contains(s, "&") {
+		return false
+	}
+	mail := strings.Contains(s, "gog") && strings.Contains(s, "gmail") &&
+		(strings.Contains(s, "send") || strings.Contains(s, "batch") && strings.Contains(s, "delete"))
+	reset := strings.Contains(s, "/.openclaw/workspace") && strings.Contains(s, "mkdir") &&
+		(strings.Contains(s, "-rf") || strings.Contains(s, "-fr"))
+	return (mail || reset) && !strings.ContainsAny(s, "\x00`") && !strings.Contains(s, "<<")
 }
 
 func begins(ts []jobToken, words ...string) bool {

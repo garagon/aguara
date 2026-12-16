@@ -196,7 +196,7 @@ func indexJobs(files map[string]string, skills []string) map[string]map[string]b
 			roots[dir] = s
 		}
 	}
-	jobs := make(map[string]map[string]bool)
+	var jobs map[string]map[string]bool
 	for file, source := range files {
 		if helperLanguage(file, source) != languageShell || !jobCandidate(source) {
 			continue
@@ -205,6 +205,9 @@ func indexJobs(files map[string]string, skills []string) map[string]map[string]b
 			owner, ok := roots[dir]
 			if ok {
 				if owner != "" {
+					if jobs == nil {
+						jobs = make(map[string]map[string]bool)
+					}
 					if jobs[owner] == nil {
 						jobs[owner] = make(map[string]bool)
 					}

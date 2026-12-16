@@ -189,6 +189,12 @@ func strongerEvidence(a, b helperEvidence) bool {
 
 func (a *Analyzer) Finalize() []types.Finding {
 	a.mu.Lock()
+	// A lone document cannot reference a scanned helper. An observed finding
+	// can still supply that helper even when we did not retain its contents.
+	if len(a.files) == 0 || len(a.files) == 1 && len(a.evidence) == 0 {
+		a.mu.Unlock()
+		return nil
+	}
 	files := make(map[string]string, len(a.files))
 	for path, content := range a.files {
 		files[path] = content
