@@ -11,11 +11,15 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 271 detections, 193 of
+matched like plain text. The catalog grows from 259 to 272 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- A directory scan can now show both sides of a discrepancy between
+  a skill's stated purpose and a local script's behavior. The report
+  gives the line in the instructions and the line in the script.
+  Scanning a single document cannot establish that relationship.
 - `AGENTCFG_REMOTE_ACTION_001` (HIGH) flags agent workflows that use
   a web response as the next command or code to run without approval.
   Both steps are shown with values redacted. Passing data to a fixed

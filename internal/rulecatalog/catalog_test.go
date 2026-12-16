@@ -44,6 +44,7 @@ func TestBuildIncludesYAMLAndAnalyzerRules(t *testing.T) {
 		"K8S_IDENTITY_CAPABILITIES_001":  rulemeta.AnalyzerKubePolicy,
 		"PY_DECODE_EXEC_001":             rulemeta.AnalyzerScriptRisk,
 		"AGENT_FORCED_HELPER_RISK_001":   rulemeta.AnalyzerSkillChain,
+		"AGENT_HIDDEN_HELPER_ACTION_001": rulemeta.AnalyzerSkillChain,
 		// And one pattern rule from the YAML catalog (analyzer
 		// stays empty for these).
 		"PROMPT_INJECTION_001": rulemeta.AnalyzerPattern,
@@ -423,6 +424,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"MCP_009",
 		// skill-chain cross-file correlation.
 		"AGENT_FORCED_HELPER_RISK_001",
+		"AGENT_HIDDEN_HELPER_ACTION_001",
 	}
 	for _, id := range emitted {
 		_, err := rulecatalog.FindByID(rulecatalog.Options{}, id)

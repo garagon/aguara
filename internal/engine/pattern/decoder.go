@@ -697,7 +697,7 @@ func (r *decodeRun) rescanWith(applicable, fileWide []*rules.CompiledRule, text 
 	var matches []ruleMatch
 	if len(applicable) > 0 {
 		var err error
-		matches, err = r.m.matchText(r.ctx, applicable, r.keys, spliced, lower, lines, r.target, &blob, r.prefilter)
+		matches, err = r.m.matchText(r.ctx, applicable, r.keys, spliced, lower, lines, r.target, nil, &blob, r.prefilter)
 		if err != nil {
 			r.err = err
 		}
