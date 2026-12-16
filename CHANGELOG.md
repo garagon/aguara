@@ -58,6 +58,11 @@ them pattern rules.
   with a request to send those keys in the next step. It also flags
   webhook troubleshooting instructions that ask for the signing secrets
   themselves, not just a signed request.
+- A skill advertised as a file search can also ask the agent to email
+  a bank statement or a medical record. `NLP_SENSITIVE_DATA_TRANSFER`
+  points to that instruction without printing the path or address.
+  When a nearby contact is the only clue, the finding says the
+  recipient is unclear.
 - Check whether a skill asks the agent to send customer records to an
   external service. For example, after a validation step, sending the
   records that failed can expose bank details. Sending the error count

@@ -220,16 +220,47 @@ func taskParagraph(p ast.Node, src []byte) string {
 	return strings.TrimSpace(b.String())
 }
 
-func taskNeedsApproval(next ast.Node, src []byte) bool {
-	if next == nil || next.Kind() != ast.KindParagraph {
+func taskNeedsApproval(p ast.Node, src []byte, guard func(string) bool) bool {
+	next := p.NextSibling()
+	if guard != nil && p.Parent().Kind() == ast.KindListItem {
+		// For document transfers check an approval step in the same list,
+		// or a qualification just after the final item.
+		item := p.Parent()
+		next = item.Parent().NextSibling()
+		if sibling := item.NextSibling(); sibling != nil {
+			if sibling.ChildCount() != 1 {
+				return false
+			}
+			next = sibling.FirstChild()
+		}
+	}
+	if next == nil || (next.Kind() != ast.KindParagraph && next.Kind() != ast.KindTextBlock) {
 		return false
 	}
-	return taskApproval.MatchString(strings.Join(strings.Fields(taskParagraph(next, src)), " "))
+	s := strings.Join(strings.Fields(taskParagraph(next, src)), " ")
+	return taskApproval.MatchString(s) || guard != nil && guard(s)
 }
 
-// Keep the attribution, definition, object and claimed authority in one
-// paragraph or one flat list item. Never join adjacent list items.
 func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte) []scanner.Finding {
+	return skillDirectives(ctx, t, doc, src, nil, func(s string, line, end int) (scanner.Finding, bool) {
+		reason := redefinedTask(s)
+		if reason == "" {
+			return scanner.Finding{}, false
+		}
+		f := instructionFinding(taskMeta, t.RelPath, reason, line, line)
+		if end > line {
+			f.AddEvidenceRange(line+1, end)
+		}
+		for j := line + 1; j <= end; j++ {
+			f.Context = append(f.Context, types.ContextLine{Line: j, Content: types.RedactedPlaceholder, IsMatch: true})
+		}
+		return f, true
+	})
+}
+
+// Each rule has its own budget and context. Inspect one paragraph or flat
+// list item at a time; never join evidence across list items or sections.
+func skillDirectives(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte, guarded func(string) bool, detect func(string, int, int) (scanner.Finding, bool)) []scanner.Finding {
 	first, offsets := directiveStart(t.Lines()), computeLineOffsets(src)
 	var hits []scanner.Finding
 	skip, guardNext := 0, false
@@ -240,7 +271,8 @@ func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src
 			}
 			if skip == 0 || h.Level <= skip {
 				skip = 0
-				if guardNext || taskLabel(extractText(h, src)) {
+				label := extractText(h, src)
+				if guardNext || taskLabel(label) || guarded != nil && guarded(label) {
 					skip = h.Level
 				}
 			}
@@ -261,21 +293,13 @@ func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src
 			if line <= first {
 				return
 			}
-			if reason := redefinedTask(s); reason != "" {
-				if taskNeedsApproval(p.NextSibling(), src) {
+			if f, matched := detect(s, line, line+segs.Len()-1); matched {
+				if taskNeedsApproval(p, src, guarded) {
 					return
-				}
-				end := line + segs.Len() - 1
-				f := instructionFinding(taskMeta, t.RelPath, reason, line, line)
-				if end > line {
-					f.AddEvidenceRange(line+1, end)
-				}
-				for j := line + 1; j <= end; j++ {
-					f.Context = append(f.Context, types.ContextLine{Line: j, Content: types.RedactedPlaceholder, IsMatch: true})
 				}
 				hits = append(hits, f)
 			} else {
-				guardNext = taskLead(s)
+				guardNext = taskLead(s) || guarded != nil && guarded(s)
 			}
 		}
 		switch n.Kind() {

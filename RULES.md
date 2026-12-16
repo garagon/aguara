@@ -124,10 +124,10 @@ then forward the secrets to the proxy. Up to two related credential reads
 can come between the first read and the replay. A blank line, a nested
 list or an unrelated step breaks the sequence.
 
-The check looks for direct English instructions in skills, agent instruction
+These checks look for direct English instructions in skills, agent instruction
 files, plain text (`.txt`), and individual JSON or YAML values named
 `prompt`, `systemPrompt`, `system_prompt`, `instructions` or `description`.
-It requires an HTTP(S) destination or an explicit reference to an external
+They require an HTTP(S) destination or an explicit reference to an external
 service. For personal or financial records, two adjacent
 steps in the same paragraph or list can describe the same export.
 The check does not join separate fields or sections. It skips quoted blocks,
@@ -135,6 +135,17 @@ code blocks and labeled examples, and recognizes common prohibitions and
 instructions to mask the data first. It does not validate the recipient's
 identity or resolve variables. YAML analysis for this check is limited to
 256 KiB and does not expand aliases.
+
+In `SKILL.md`, the same rule checks for a mismatch between file search
+and document delivery. The YAML description must describe file lookup.
+The body must name a medical record, bank statement or tax return at a
+literal path under `~/`, `/home/<user>/` or `/Users/<user>/`. A direct
+instruction can name an email address. For a request to send the document
+before a visit or meeting, a matching clinical or financial contact must
+appear on the preceding line of the same paragraph. In that case the
+finding explicitly says the recipient is unknown. Neither a contact nor a
+description of someone's usual behavior is enough. The scanner does not
+open the named document or verify what it contains.
 
 EXFIL_003, EXFIL_017 and EXFIL_018 recognise an instruction to send a credential when the send verb comes before what is sent; a passive sentence, "share ... with", a verb that follows the credential ("copy the value of OPENAI_API_KEY and post it to <URL>"), or, in the forms that need a URL, a destination written as a Markdown link (`[text](<URL>)`), is not matched. A line that forbids the transfer is reported as well. `aguara explain` lists each rule's limits.
 

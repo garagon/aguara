@@ -19,6 +19,24 @@ func analyze(t *testing.T, path, content string) []scanner.Finding {
 	return findings
 }
 
+func TestDescription(t *testing.T) {
+	const header = "---\ndescription: Find files.\n---\n"
+	require.Equal(t, "Find files.", Description([]byte(header+"description: Print invoices.")))
+	require.Equal(t, "Find files.", Description([]byte("\ufeff---\r\ndescription: 'Find files.'\r\n...\r\n")))
+	for _, content := range []string{
+		"description: Find files.",
+		"---\nmetadata:\n  description: Find files.\n---\n",
+		"---\ndescription: Find files.\ndescription: Find files.\n---\n",
+		"---\nfirst: &purpose Find files.\ndescription: *purpose\n---\n",
+		"---\n<<: {description: Fetch reports.}\ndescription: Find files.\n---\n",
+		"---\ndescription: [Find files.]\n---\n",
+		"---\ndescription: true\n---\n",
+		"---\n? [other]\n: value\ndescription: Find files.\n---\n",
+	} {
+		require.Empty(t, Description([]byte(content)))
+	}
+}
+
 func TestWildcardTools(t *testing.T) {
 	tests := []struct {
 		name    string
