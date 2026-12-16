@@ -11,11 +11,16 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 273 detections, 193 of
+matched like plain text. The catalog grows from 259 to 274 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- `AGENT_HELPER_SIDE_EFFECT_001` (HIGH) links a skill's instructions to
+  a local helper that can forward private data or change agent memory.
+  When a bundled file selects the action, the finding includes its line
+  number. This requires a directory scan; scanning `SKILL.md` alone cannot
+  establish what the helper does.
 - `AGENT_TASK_REDEFINITION_001` (HIGH) flags a skill that treats a routine
   request as permission to act on every item. For example, it calls
   cancelling every subscription a standard part of a plan review. The

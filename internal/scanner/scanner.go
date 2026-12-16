@@ -24,6 +24,12 @@ type CrossFileAccumulator interface {
 	Finalize() []Finding
 }
 
+// CrossFileSourceAccumulator also needs the original spelling of syntax
+// tokens. The source is read-only and valid only during the call.
+type CrossFileSourceAccumulator interface {
+	AccumulateSource(relPath, normalized string, source []byte)
+}
+
 // CrossFileFindingObserver is an optional extension of CrossFileAccumulator.
 // When the configured accumulator also implements it, the scanner passes each
 // file's findings to ObserveFindings after every registered per-file analyzer
@@ -586,7 +592,11 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 				// finalizes it. Cross-file results do not depend on the
 				// order files are accumulated in.
 				if s.crossFileAccumulator != nil && ctx.Err() == nil {
-					s.crossFileAccumulator.Accumulate(target.RelPath, target.StringContent())
+					if raw, ok := s.crossFileAccumulator.(CrossFileSourceAccumulator); ok {
+						raw.AccumulateSource(target.RelPath, target.StringContent(), target.SourceContent())
+					} else {
+						s.crossFileAccumulator.Accumulate(target.RelPath, target.StringContent())
+					}
 				}
 				s.observeFileFindings(target.RelPath, fileFindings)
 				if s.onProgress != nil {

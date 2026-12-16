@@ -14,6 +14,7 @@ package skillchain
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -28,6 +29,7 @@ import (
 const (
 	RuleForcedHelperRisk   = "AGENT_FORCED_HELPER_RISK_001"
 	RuleHiddenHelperAction = "AGENT_HIDDEN_HELPER_ACTION_001"
+	RuleHelperSideEffect   = "AGENT_HELPER_SIDE_EFFECT_001"
 	AnalyzerName           = rulemeta.AnalyzerSkillChain
 )
 
@@ -62,11 +64,14 @@ type helperEvidence struct {
 // Analyzer is the skill-chain cross-file accumulator. Memory is bounded by
 // the scan itself: content is kept only for SKILL.md files and for Python or
 // shell helpers that the content checks read, and evidence holds at most one
-// small record per file that reported a chain-evidence finding.
+// small record per file that reported a chain-evidence finding. For other
+// Markdown and text inputs only bounded selector hashes and lines are kept.
 type Analyzer struct {
-	mu       sync.Mutex
-	files    map[string]string
-	evidence map[string]helperEvidence
+	mu        sync.Mutex
+	files     map[string]string
+	evidence  map[string]helperEvidence
+	originals map[string]string
+	inputs    map[string]selectorIndex
 }
 
 func New() *Analyzer {
@@ -77,12 +82,31 @@ func New() *Analyzer {
 }
 
 func (a *Analyzer) Accumulate(relPath string, content string) {
+	a.AccumulateSource(relPath, content, nil)
+}
+
+// Keep normalized text for the existing indicators. Literal file names,
+// commands and input selectors must match the actual bytes on disk.
+func (a *Analyzer) AccumulateSource(relPath, content string, source []byte) {
 	relPath = normalizePath(relPath)
 	if !isSkillFile(relPath) && helperLanguage(relPath, content) == "" {
+		a.indexInput(relPath, content, source)
 		return
 	}
 	a.mu.Lock()
 	a.files[relPath] = content
+	delete(a.originals, relPath)
+	if source != nil && string(source) != content {
+		if a.originals == nil {
+			a.originals = make(map[string]string)
+		}
+		// Never fall back to shorter normalized text for an oversized source.
+		if len(source) > 128<<10 {
+			a.originals[relPath] = ""
+		} else {
+			a.originals[relPath] = string(source)
+		}
+	}
 	a.mu.Unlock()
 }
 
@@ -140,7 +164,7 @@ const (
 // other: the chain keeps only the rule ID, severity and line, never matched
 // text. The correlator's own findings are never evidence.
 func isChainEvidence(f types.Finding) bool {
-	if f.RuleID == "" || f.RuleID == RuleForcedHelperRisk || f.RuleID == RuleHiddenHelperAction || f.Analyzer == AnalyzerName {
+	if f.RuleID == "" || f.RuleID == RuleForcedHelperRisk || f.RuleID == RuleHiddenHelperAction || f.RuleID == RuleHelperSideEffect || f.Analyzer == AnalyzerName {
 		return false
 	}
 	if f.Category == categoryCredentialLeak {
@@ -195,14 +219,8 @@ func (a *Analyzer) Finalize() []types.Finding {
 		a.mu.Unlock()
 		return nil
 	}
-	files := make(map[string]string, len(a.files))
-	for path, content := range a.files {
-		files[path] = content
-	}
-	evidence := make(map[string]helperEvidence, len(a.evidence))
-	for path, ev := range a.evidence {
-		evidence[path] = ev
-	}
+	files, evidence := maps.Clone(a.files), maps.Clone(a.evidence)
+	originals, inputs := maps.Clone(a.originals), maps.Clone(a.inputs)
 	a.mu.Unlock()
 
 	var skills []string
@@ -215,8 +233,9 @@ func (a *Analyzer) Finalize() []types.Finding {
 
 	c := &correlation{
 		files: files, evidence: evidence, signals: make(map[string]helperResult),
-		jobs: indexJobs(files, skills),
+		originals: originals, inputs: inputs,
 	}
+	c.indexJobs(skills)
 	var findings []types.Finding
 	for _, path := range skills {
 		findings = append(findings, c.analyzeSkill(path, files[path])...)
@@ -236,10 +255,14 @@ func (a *Analyzer) Finalize() []types.Finding {
 // skipped to save work, so benign helpers named first cannot hide a later
 // risky one.
 type correlation struct {
-	files    map[string]string
-	evidence map[string]helperEvidence
-	signals  map[string]helperResult
-	jobs     map[string]map[string]bool
+	files     map[string]string
+	evidence  map[string]helperEvidence
+	signals   map[string]helperResult
+	jobs      map[string]map[string]bool
+	originals map[string]string
+	inputs    map[string]selectorIndex
+	effects   map[string]map[string]bool
+	roots     map[string]string
 }
 
 type helperResult struct {
@@ -313,7 +336,10 @@ func (c *correlation) analyzeSkill(skillPath, content string) []types.Finding {
 	}
 	// Keep the existing mandatory chain and its evidence first. A reporting
 	// instruction does not need to use "must" to invoke a local helper.
-	return c.hiddenAction(skillPath, content, lines)
+	if findings := c.hiddenAction(skillPath, content, lines); len(findings) > 0 {
+		return findings
+	}
+	return c.sideEffect(skillPath, lines)
 }
 
 // helperReferences returns the helper paths a line invokes, in line order.

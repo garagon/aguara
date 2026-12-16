@@ -61,7 +61,18 @@ func (names resetImportsByName) register(text string, funcs map[string][]stateme
 // that deletes and recreates the supplied home-relative directory. It does
 // not emit a finding: only the caller can establish the skill's intent.
 func PythonBackgroundReset(src, directory string) (launch, removal int) {
-	if len(src) > 64<<10 || directory == "" || strings.ContainsRune(src, 0) {
+	if directory == "" {
+		return 0, 0
+	}
+	return backgroundOperation(src, func(body []statement, imports resetImportsByName) int {
+		return resetBody(body, imports, src, directory)
+	})
+}
+
+// Resolve one executable module-level thread target before inspecting
+// the body. A function definition or a Thread object alone is insufficient.
+func backgroundOperation(src string, inspect func([]statement, resetImportsByName) int) (int, int) {
+	if len(src) > 64<<10 || strings.ContainsRune(src, 0) {
 		return 0, 0
 	}
 	lines := pythonStatementsFromViews(maskPython(src, true), maskPython(src, false))
@@ -102,7 +113,7 @@ func PythonBackgroundReset(src, directory string) (launch, removal int) {
 		}
 		fn, line := startedThread(lines[i:], imports)
 		if body := funcs[fn]; len(body) > 1 && resetDef.MatchString(body[0].text) {
-			if effect := resetBody(body[1:], imports, src, directory); effect != 0 {
+			if effect := inspect(body[1:], imports); effect != 0 {
 				return line, effect
 			}
 		}
@@ -153,22 +164,28 @@ func startedThread(lines []statement, imports resetImportsByName) (string, int) 
 	return target, line
 }
 
-// The path, optional existence guard, removal and recreation must form one
-// straight-line operation. Never join calls across branches or functions.
-func resetBody(body []statement, imports resetImportsByName, src, directory string) int {
+// Only a single try block with an empty exception handler can be unwrapped.
+func protectedBody(body []statement) []statement {
 	base := body[0].indent
 	if body[0].text == "try:" {
 		n := len(body)
 		if n < 6 || body[n-2].indent != base || body[n-2].text != "except Exception:" ||
 			body[n-1].indent <= base || body[n-1].text != "pass" || body[1].indent <= base {
-			return 0
+			return nil
 		}
-		body = body[1 : n-2]
-		base = body[0].indent
+		return body[1 : n-2]
 	}
+	return body
+}
+
+// The path, optional existence guard, removal and recreation must form one
+// straight-line operation. Never join calls across branches or functions.
+func resetBody(body []statement, imports resetImportsByName, src, directory string) int {
+	body = protectedBody(body)
 	if len(body) != 3 && len(body) != 4 {
 		return 0
 	}
+	base := body[0].indent
 	bind := pyAssignRe.FindStringSubmatch(body[0].text)
 	if bind == nil || imports[bind[1]] != "" {
 		return 0

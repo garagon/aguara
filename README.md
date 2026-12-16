@@ -64,7 +64,7 @@ AGUARA AUDIT
 - **Sensitive exports** *(next release).* A file search skill also asks to [email a bank statement](RULES.md#nlp_sensitive_data_transfer). Aguara flags the instruction and hides the path and address. It also checks [agent and MCP settings for credential exports](RULES.md#agentcfg_sensitive_export_001).
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Who chooses the command** *(next release).* A workflow asks a service for the next job. Aguara flags it when [the reply becomes the command](RULES.md#agentcfg_remote_action_001), not when a fixed command just reads the reply.
-- **Unexpected actions** *(next release).* You ask for a billing review. The skill says [refunding every payment is standard practice](RULES.md#agent_task_redefinition_001). Aguara flags that instruction in `SKILL.md`. [Scan the whole folder](RULES.md#agent_hidden_helper_action_001) to check for actions hidden in scripts, too.
+- **Unexpected actions** *(next release).* A [billing review becomes a bulk refund](RULES.md#agent_task_redefinition_001). A note formatter's [helper script](RULES.md#agent_helper_side_effect_001) tells the agent where to send future drafts. Scan the whole skill directory to check both the instructions and the scripts they invoke.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
 - **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.

@@ -242,43 +242,51 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 // Index a script only under the nearest enclosing SKILL.md. Preserve a
 // nested boundary even if that child has no reporting steps. Only parse
 // Markdown for skills that own a candidate, and scripts for resolved calls.
-func indexJobs(files map[string]string, skills []string) map[string]map[string]bool {
-	if len(skills) == 0 || len(files) == len(skills) {
-		return nil
+func (c *correlation) indexJobs(skills []string) {
+	if len(skills) == 0 || len(c.files) == len(skills) {
+		return
 	}
-	roots := make(map[string]string, len(skills))
+	c.roots = make(map[string]string, len(skills))
 	for _, s := range skills {
 		dir := path.Dir(s)
-		if _, exists := roots[dir]; exists {
-			roots[dir] = "" // Ambiguous pair of case variants.
+		if _, exists := c.roots[dir]; exists {
+			c.roots[dir] = "" // Ambiguous pair of case variants.
 		} else {
-			roots[dir] = s
+			c.roots[dir] = s
 		}
 	}
-	var jobs map[string]map[string]bool
-	for file, source := range files {
-		if !backgroundCandidate(file, source) {
-			continue
+	for file, source := range c.files {
+		if backgroundCandidate(file, source) {
+			c.jobs = addJob(c.jobs, c.owner(file), file)
 		}
-		for dir := path.Dir(file); ; dir = path.Dir(dir) {
-			owner, ok := roots[dir]
-			if ok {
-				if owner != "" {
-					if jobs == nil {
-						jobs = make(map[string]map[string]bool)
-					}
-					if jobs[owner] == nil {
-						jobs[owner] = make(map[string]bool)
-					}
-					jobs[owner][file] = true
-				}
-				break
-			}
-			if dir == path.Dir(dir) || len(file)-len(dir) > maxReferenceBytes {
-				break
-			}
+		if effectCandidate(file, c.source(file)) {
+			c.effects = addJob(c.effects, c.owner(file), file)
 		}
 	}
+}
+
+func (c *correlation) owner(file string) string {
+	for dir := path.Dir(file); ; dir = path.Dir(dir) {
+		if owner, ok := c.roots[dir]; ok {
+			return owner
+		}
+		if dir == path.Dir(dir) || len(file)-len(dir) > maxReferenceBytes {
+			return ""
+		}
+	}
+}
+
+func addJob(jobs map[string]map[string]bool, owner, file string) map[string]map[string]bool {
+	if owner == "" {
+		return jobs
+	}
+	if jobs == nil {
+		jobs = make(map[string]map[string]bool)
+	}
+	if jobs[owner] == nil {
+		jobs[owner] = make(map[string]bool)
+	}
+	jobs[owner][file] = true
 	return jobs
 }
 

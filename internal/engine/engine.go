@@ -126,7 +126,15 @@ func RuleMetadata() []rulemeta.Rule {
 type crossFileGroup []scanner.CrossFileAccumulator
 
 func (g crossFileGroup) Accumulate(relPath string, content string) {
+	g.AccumulateSource(relPath, content, nil)
+}
+
+func (g crossFileGroup) AccumulateSource(relPath, content string, source []byte) {
 	for _, analyzer := range g {
+		if raw, ok := analyzer.(scanner.CrossFileSourceAccumulator); ok && source != nil {
+			raw.AccumulateSource(relPath, content, source)
+			continue
+		}
 		analyzer.Accumulate(relPath, content)
 	}
 }

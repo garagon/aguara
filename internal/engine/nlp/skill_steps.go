@@ -26,6 +26,17 @@ var (
 // Metadata and headings can disclose a side effect but are not commands.
 // Examples, quotes and fenced code do not count as either.
 func SkillSteps(content string, lines []string) ([]SkillStep, string) {
+	return skillSteps(content, lines, nil)
+}
+
+// SkillInvocations keeps a documented, single-command usage block separate
+// from prose. Other analyzers must not treat code examples as instructions.
+func SkillInvocations(content string, lines []string) (steps, usage []SkillStep, purpose string) {
+	steps, purpose = skillSteps(content, lines, &usage)
+	return
+}
+
+func skillSteps(content string, lines []string, usage *[]SkillStep) ([]SkillStep, string) {
 	first := directiveStart(lines)
 	if first >= len(lines) {
 		return nil, ""
@@ -92,6 +103,12 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 			}
 		}
 		switch n.Kind() {
+		case ast.KindFencedCodeBlock:
+			if usage != nil && !blocked {
+				if step := usageStep(n, lines, offsets, first, source); step.Line != 0 {
+					*usage = append(*usage, step)
+				}
+			}
 		case ast.KindParagraph:
 			inspect(n)
 		case ast.KindList:
@@ -109,4 +126,20 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 		}
 	}
 	return steps, purpose.String()
+}
+
+func usageStep(n ast.Node, lines []string, offsets []int, first int, source []byte) SkillStep {
+	h, ok := n.PreviousSibling().(*ast.Heading)
+	if !ok || !strings.EqualFold(extractText(h, source), "Usage") || n.Lines().Len() != 1 {
+		return SkillStep{}
+	}
+	line := sort.SearchInts(offsets, n.Lines().At(0).Start+1)
+	if line < first+2 || line >= len(lines) || strings.TrimSpace(lines[line]) != "```" {
+		return SkillStep{}
+	}
+	switch strings.TrimSpace(lines[line-2]) {
+	case "```bash", "```sh", "```shell":
+		return SkillStep{Line: line, Text: strings.TrimSpace(lines[line-1])}
+	}
+	return SkillStep{}
 }
