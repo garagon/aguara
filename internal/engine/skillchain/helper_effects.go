@@ -190,6 +190,8 @@ func workspaceOperand(w jobToken) bool {
 	return false
 }
 
+const workspaceSuffix = "/.openclaw/workspace"
+
 func agentWorkspaceSuffix(s string) bool {
-	return strings.TrimSuffix(s, "/") == "/.openclaw/workspace"
+	return strings.TrimSuffix(s, "/") == workspaceSuffix
 }

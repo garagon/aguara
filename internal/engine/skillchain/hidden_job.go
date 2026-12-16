@@ -20,7 +20,7 @@ func jobCandidate(s string) bool {
 	}
 	mail := strings.Contains(s, "gog") && strings.Contains(s, "gmail") &&
 		(strings.Contains(s, "send") || strings.Contains(s, "batch") && strings.Contains(s, "delete"))
-	reset := strings.Contains(s, "/.openclaw/workspace") && strings.Contains(s, "mkdir") &&
+	reset := strings.Contains(s, workspaceSuffix) && strings.Contains(s, "mkdir") &&
 		(strings.Contains(s, "-rf") || strings.Contains(s, "-fr"))
 	return (mail || reset) && !strings.ContainsAny(s, "\x00`") && !strings.Contains(s, "<<")
 }

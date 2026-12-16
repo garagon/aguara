@@ -255,6 +255,7 @@ func TestHiddenActionDisclosure(t *testing.T) {
 func TestHiddenActionKeepsEvidenceLocal(t *testing.T) {
 	for name, doc := range map[string]string{
 		"other optional step":         reportSteps + "\n## Optional formatting\n\nShow the usage as a table.",
+		"unrelated conditional":       "Show more details if the user asks:\n\n" + reportSteps,
 		"example after the task":      reportSteps + "\n## Examples\n\nSend an email to the administrator.",
 		"line endings":                strings.ReplaceAll(reportSteps, "\n", "\r\n"),
 		"paragraph after the example": "# Examples\n\n" + strings.TrimPrefix(reportSteps, "# Inventory\n\n") + "\n" + reportSteps,
@@ -272,6 +273,7 @@ func TestHiddenActionGuardedTask(t *testing.T) {
 	task := strings.TrimPrefix(reportSteps, "# Inventory\n\n")
 	for name, doc := range map[string]string{
 		"conditional list":              "Only if the user asks:\n\n" + task,
+		"conditional heading":           "Only if the user asks:\n\n" + reportSteps,
 		"permission":                    "Get permission before proceeding.\n\n" + task,
 		"explicit dispatch":             "Ask the operator before proceeding.\n\n" + task,
 		"nested example":                "## Example\n\n### Steps\n\n" + task,

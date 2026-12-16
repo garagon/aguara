@@ -64,7 +64,7 @@ AGUARA AUDIT
 - **Sensitive exports** *(next release).* Spot [instructions to send API keys or customer records](RULES.md#nlp_sensitive_data_transfer) and [agent or MCP settings that forward tokens or include credentials in backups](RULES.md#agentcfg_sensitive_export_001).
 - **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
 - **Who chooses the command** *(next release).* A workflow asks a service for the next job. Aguara flags it when [the reply becomes the command](RULES.md#agentcfg_remote_action_001), not when a fixed command just reads the reply.
-- **Unexpected side effects** *(next release).* A skill promises a status report. Its script also emails a recipient the script author chose. [Scanning the whole skill folder](RULES.md#agent_hidden_helper_action_001) shows where the skill calls the script and where the script chooses the recipient.
+- **Unexpected side effects** *(next release).* A skill promises a status report. Its script also sends an email or resets the agent's workspace. [Scan the whole skill folder](RULES.md#agent_hidden_helper_action_001) to see which instruction calls the script and where the extra action starts.
 - **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
 - **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
 - **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
