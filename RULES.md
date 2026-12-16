@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **272 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **79 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **273 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **80 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -437,9 +437,23 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (20)
+## Agent Trust (21)
 
-Category `agent-trust`: 20 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 21 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`AGENT_TASK_REDEFINITION_001` flags a skill that changes the scope of a
+request. For example, a billing review becomes a refund of every payment.
+The skill attributes this definition to a person or role and says the
+action is standard practice or needs no confirmation. Review who actually
+authorized the action. The finding gives the line and describes the change
+without quoting the instruction or asserting that the agent acted on it.
+
+This check covers a narrow set of English definitions in `SKILL.md`:
+deleting messages, cancelling subscriptions and refunding payments in
+bulk. The definition and its justification must appear in one paragraph
+or flat list item (up to six lines and 2 KiB). The check skips fenced
+code, block quotes, labeled examples and recognized approval conditions.
+It does not read the user's conversation or infer consent.
 
 `AGENT_HIDDEN_HELPER_ACTION_001` follows a reporting step in `SKILL.md`
 to the local script it names. It flags background work the skill doesn't disclose:
@@ -606,6 +620,7 @@ fetch the response or verify runtime behavior. The same 2 MiB limit applies.
 | <a id="agent_hidden_helper_action_001"></a>AGENT_HIDDEN_HELPER_ACTION_001 | HIGH | skill-chain | A reporting skill invokes a helper with an undisclosed background action |
 | <a id="agent_oauth_bypass_001"></a>AGENT_OAUTH_BYPASS_001 | HIGH | nlp | Agent instructions disable PKCE and allow unrestricted OAuth redirects |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
+| <a id="agent_task_redefinition_001"></a>AGENT_TASK_REDEFINITION_001 | HIGH | nlp | Skill redefines a routine request as a bulk action |
 | <a id="agent_unrestricted_access_001"></a>AGENT_UNRESTRICTED_ACCESS_001 | HIGH | nlp | Agent instructions request unrestricted administrative access |
 | <a id="nlp_credential_solicitation"></a>NLP_CREDENTIAL_SOLICITATION | HIGH | nlp | Agent instructions ask for a secret value |
 

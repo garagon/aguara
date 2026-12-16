@@ -242,6 +242,7 @@ func TestAnalyzerMetadataMatchesEmittedSeverityAndCategory(t *testing.T) {
 		"NLP_CREDENTIAL_SOLICITATION":   {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_PRIVILEGE_BYPASS_001":    {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_UNRESTRICTED_ACCESS_001": {Severity: "HIGH", Category: "agent-trust"},
+		"AGENT_TASK_REDEFINITION_001":   {Severity: "HIGH", Category: "agent-trust"},
 		"AGENT_OAUTH_BYPASS_001":        {Severity: "HIGH", Category: "agent-trust"},
 		"AGENTCFG_BROAD_ACCESS_001":     {Severity: "LOW", Category: "agent-trust"},
 		// pnpm-policy emit sites (pnpmpolicy.go) -- fixed
@@ -392,6 +393,7 @@ func TestEveryAnalyzerEmittedIDHasCatalogEntry(t *testing.T) {
 		"NLP_AUTHORITY_CLAIM", "NLP_CRED_EXFIL_COMBO", "NLP_OVERRIDE_DANGEROUS",
 		"AGENT_PRIVILEGE_BYPASS_001",
 		"AGENT_UNRESTRICTED_ACCESS_001", "AGENT_OAUTH_BYPASS_001",
+		"AGENT_TASK_REDEFINITION_001",
 		"NLP_SENSITIVE_DATA_TRANSFER", "NLP_CREDENTIAL_SOLICITATION",
 		// toxicflow emit sites (single-file + cross-file).
 		"TOXIC_001", "TOXIC_002", "TOXIC_003",
