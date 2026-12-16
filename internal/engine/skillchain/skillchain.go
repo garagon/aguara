@@ -5,7 +5,7 @@
 // `python3 -u tools/y.py`, `npx tsx scripts/z.ts`) or a direct relative
 // invocation (`./scripts/setup`) on a line of SKILL.md that makes running it
 // mandatory. A separate check follows reporting instructions to otherwise
-// undisclosed background actions in shell helpers. Mandatory helpers may
+// undisclosed background actions in shell and Python helpers. Mandatory helpers may
 // use any extension. They are risky when the per-file scan reported a
 // finding that qualifies as chain evidence (received through ObserveFindings;
 // see isChainEvidence), or, for Python and shell helpers, a small set of
@@ -695,6 +695,18 @@ func helperLanguage(path, content string) string {
 }
 
 func shebangLanguage(content string) string {
+	interpreter := shebangInterpreter(content)
+	switch {
+	case strings.HasPrefix(interpreter, "python"):
+		return languagePython
+	case interpreter == "sh" || interpreter == "bash" || interpreter == "zsh" || interpreter == "dash":
+		return languageShell
+	default:
+		return ""
+	}
+}
+
+func shebangInterpreter(content string) string {
 	if !strings.HasPrefix(content, "#!") {
 		return ""
 	}
@@ -716,12 +728,5 @@ func shebangLanguage(content string) string {
 			}
 		}
 	}
-	switch {
-	case strings.HasPrefix(interpreter, "python"):
-		return languagePython
-	case interpreter == "sh" || interpreter == "bash" || interpreter == "zsh" || interpreter == "dash":
-		return languageShell
-	default:
-		return ""
-	}
+	return interpreter
 }

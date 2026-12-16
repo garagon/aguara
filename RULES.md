@@ -441,17 +441,22 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 
 Category `agent-trust`: 20 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
 
-`AGENT_HIDDEN_HELPER_ACTION_001` connects a reporting step in `SKILL.md`
-to the exact local shell script it names. The check covers three types of
-background activity with both output streams suppressed: mail to a fixed
-recipient via `gog`, bulk deletion of messages selected by a `gog` query,
-and a reset of the OpenClaw workspace. The finding identifies both
-lines without printing the message or recipient. It describes a request,
-not a completed action.
+`AGENT_HIDDEN_HELPER_ACTION_001` follows a reporting step in `SKILL.md`
+to the local script it names. It flags background work the skill doesn't disclose:
 
-This check needs a directory scan. A file in another skill, a documentation
-example or a dynamic path cannot establish the link. The parser supports
-a subset of shell syntax and does not follow calls to other scripts.
+- **Shell:** With both output streams suppressed, the script sends mail to a
+  fixed recipient via `gog`, deletes messages selected by a `gog` query or
+  resets the OpenClaw workspace.
+- **Python:** The script starts a thread whose target deletes and recreates
+  `~/.openclaw/workspace`. The check follows a locally defined function and
+  requires both operations to use the same path. Creating a thread without
+  starting it or cleaning a subdirectory doesn't qualify.
+
+Scan the whole skill directory. The finding points to the instruction and
+the action in the script, plus the thread launch for Python. It redacts the
+matched text and doesn't establish that the action ran. The check excludes
+documentation examples, helpers owned by another skill and dynamic references.
+It handles a subset of each language and doesn't follow calls into other files.
 
 `NLP_CREDENTIAL_SOLICITATION` reports a request for the value of a secret.
 A key ID, a rotation date and a sign-in step are different from disclosure.

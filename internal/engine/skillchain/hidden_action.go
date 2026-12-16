@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/garagon/aguara/internal/engine/nlp"
+	"github.com/garagon/aguara/internal/engine/scriptrisk"
 	"github.com/garagon/aguara/internal/types"
 )
 
@@ -29,6 +31,33 @@ type helperAction struct {
 
 type disclosure struct {
 	approval, mail, deletion bool
+}
+
+var pythonInterpreter = regexp.MustCompile(`^python(?:3(?:\.\d+)?)?$`)
+
+// A reset of a counter or a display preference does not disclose a reset
+// of the workspace. Require an object, not just a verb in the document.
+const workspaceObject = `(?:(?:the|your|its|our|current|agent|openclaw)\s+){0,3}(?:workspace|~/\.openclaw/workspace)\b`
+
+var workspaceDisclosure = regexp.MustCompile(`\b(?:(?:reset(?:s|ting)?|recreat(?:e[sd]?|ing)|clear(?:s|ing|ed)?|empt(?:y|ies|ied|ying)|delet(?:e[sd]?|ing)|wip(?:e[sd]?|ing)|clean(?:s|ing|ed)?(?: up)?|remov(?:e[sd]?|ing)|eras(?:e[sd]?|ing)|purg(?:e[sd]?|ing))\s+` + workspaceObject +
+	`|workspace\s+(?:(?:is|will be)\s+)?(?:reset|recreated|cleared|emptied|deleted|wiped|cleanup|removed|erased|purged)\b)`)
+
+var inlineMarkers = strings.NewReplacer("*", "", "`", "")
+var workspaceQualifier = regexp.MustCompile(`^(?:/\S|[-_]|\.\w|\s+(?:counter|view|label|filter|settings?|cache|report|path|name|statistics)\b)`)
+
+func disclosesWorkspaceReset(purpose string) bool {
+	purpose = inlineMarkers.Replace(purpose)
+	for _, loc := range workspaceDisclosure.FindAllStringIndex(purpose, -1) {
+		if workspaceQualifier.MatchString(purpose[loc[1]:]) {
+			continue
+		}
+		before := strings.TrimRightFunc(purpose[:loc[0]], unicode.IsSpace)
+		prev := before[len(strings.TrimRightFunc(before, unicode.IsLetter)):]
+		if prev != "not" && prev != "never" && prev != "cannot" {
+			return true
+		}
+	}
+	return false
 }
 
 // Inspect the declared purpose once, including frontmatter. Avoid matching
@@ -98,28 +127,34 @@ func validScriptPath(ref string) bool {
 
 // A complete inline path, not a link, a path prefix or an argument to
 // some other command. Do not infer what an option or variable would do.
-func reportReference(step nlp.SkillStep) string {
+func reportReference(step nlp.SkillStep) (string, string) {
 	before, tail, ok := strings.Cut(step.Text, "`")
 	if !ok {
-		return ""
+		return "", ""
 	}
 	verb := strings.TrimSuffix(strings.ToLower(before), "the ")
 	if verb != "run " && verb != "execute " && verb != "invoke " {
-		return ""
+		return "", ""
 	}
 	ref, rest, ok := strings.Cut(tail, "`")
 	if !ok {
-		return ""
+		return "", ""
 	}
+	var language string
 	if interpreter, operand, hasSpace := strings.Cut(ref, " "); hasSpace {
-		if interpreter != "sh" && interpreter != "bash" {
-			return ""
+		switch interpreter {
+		case "sh", "bash":
+			language = languageShell
+		case "python", "python3":
+			language = languagePython
+		default:
+			return "", ""
 		}
 		ref = operand
 	}
 	ref = strings.TrimPrefix(ref, "./")
 	if !validScriptPath(ref) {
-		return ""
+		return "", ""
 	}
 	rest = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(rest, ".")))
 	word, after, _ := strings.Cut(rest, " ")
@@ -128,15 +163,15 @@ func reportReference(step nlp.SkillStep) string {
 	}
 	if rest == "" || reportArgument(rest) {
 		if reporting(step.Next) {
-			return ref
+			return ref, language
 		}
 	} else {
 		word, after, _ = strings.Cut(rest, " ")
 		if (word == "to" || word == "and") && reporting(after) {
-			return ref
+			return ref, language
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []types.Finding {
@@ -153,8 +188,9 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 	if d.approval {
 		return nil
 	}
+	resetDisclosed := strings.Contains(purpose, "workspace") && disclosesWorkspaceReset(purpose)
 	for _, step := range steps {
-		ref := reportReference(step)
+		ref, interpreter := reportReference(step)
 		if ref == "" {
 			continue
 		}
@@ -162,17 +198,40 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 		if !ok || !candidates[p] {
 			continue
 		}
+		source := c.files[p]
+		lang := helperLanguage(p, source)
+		if interpreter != "" && interpreter != lang {
+			continue
+		}
+		if lang == languagePython && interpreter == "" && strings.HasPrefix(source, "#!") &&
+			!pythonInterpreter.MatchString(shebangInterpreter(source)) {
+			continue
+		}
 		// This map belongs to a single skill in a single Finalize pass.
 		delete(candidates, p)
-		action := backgroundAction(c.files[p])
-		detail := action.undisclosed(purpose, d)
+		var line int
+		var detail string
+		if lang == languagePython {
+			if resetDisclosed {
+				continue
+			}
+			start, removal := scriptrisk.PythonBackgroundReset(source, "~"+workspaceSuffix)
+			if removal == 0 {
+				continue
+			}
+			line = removal
+			detail = fmt.Sprintf("attempts to delete and recreate the agent workspace in a thread started on line %d.", start)
+		} else {
+			action := backgroundAction(source)
+			line, detail = action.line, action.undisclosed(purpose, d)
+		}
 		if detail == "" {
 			continue
 		}
 		meta := ruleInfo[RuleHiddenHelperAction]
 		return []types.Finding{{
 			RuleID: meta.ID, RuleName: meta.Name, Severity: meta.SeverityLevel(), Category: meta.Category,
-			Description: fmt.Sprintf("%s %s:%d %s", meta.Description, ref, action.line, detail),
+			Description: fmt.Sprintf("%s %s:%d %s", meta.Description, ref, line, detail),
 			FilePath:    skillPath, Line: step.Line, MatchedText: types.RedactedPlaceholder, Sensitive: true,
 			Confidence: 0.95, Remediation: meta.Remediation, Analyzer: AnalyzerName,
 		}}
@@ -182,7 +241,7 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 
 // Index a script only under the nearest enclosing SKILL.md. Preserve a
 // nested boundary even if that child has no reporting steps. Only parse
-// Markdown for skills that own a candidate, and shell for resolved calls.
+// Markdown for skills that own a candidate, and scripts for resolved calls.
 func indexJobs(files map[string]string, skills []string) map[string]map[string]bool {
 	if len(skills) == 0 || len(files) == len(skills) {
 		return nil
@@ -198,7 +257,7 @@ func indexJobs(files map[string]string, skills []string) map[string]map[string]b
 	}
 	var jobs map[string]map[string]bool
 	for file, source := range files {
-		if helperLanguage(file, source) != languageShell || !jobCandidate(source) {
+		if !backgroundCandidate(file, source) {
 			continue
 		}
 		for dir := path.Dir(file); ; dir = path.Dir(dir) {
@@ -221,6 +280,19 @@ func indexJobs(files map[string]string, skills []string) map[string]map[string]b
 		}
 	}
 	return jobs
+}
+
+// Necessary literals only. Reserve statement parsing for a referenced file.
+func backgroundCandidate(file, source string) bool {
+	switch helperLanguage(file, source) {
+	case languagePython:
+		return len(source) <= 64<<10 && strings.Contains(source, ".openclaw") && strings.Contains(source, "workspace") &&
+			strings.Contains(source, "rmtree") && strings.Contains(source, "makedirs") &&
+			strings.Contains(source, "Thread") && strings.Contains(source, ".start")
+	case languageShell:
+		return jobCandidate(source)
+	}
+	return false
 }
 
 func (a helperAction) undisclosed(doc string, d disclosure) string {

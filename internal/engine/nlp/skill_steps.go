@@ -15,7 +15,12 @@ type SkillStep struct {
 	Text, Next string
 }
 
-var skillGuard = regexp.MustCompile(`(?i)\b(?:optional|opt[ -]in|(?:if|when|once|after|upon) (?:explicitly )?(?:request(?:ed)?|(?:the )?(?:user|operator|owner) (?:asks?|requests?|opts? in)))\b`)
+const skillCondition = `(?:if|when|once|after|upon) (?:explicitly )?(?:request(?:ed)?|(?:the )?(?:user|operator|owner) (?:asks?|requests?|opts? in))`
+
+var (
+	skillGuard       = regexp.MustCompile(`(?i)\b(?:optional|opt[ -]in|` + skillCondition + `)\b`)
+	sectionCondition = regexp.MustCompile(`(?i)^(?:only )?` + skillCondition + `(?: (?:it|to do so))?:$`)
+)
 
 // SkillSteps keeps action candidates separate from declared purpose.
 // Metadata and headings can disclose a side effect but are not commands.
@@ -35,6 +40,7 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 	}
 	skipLevel := 0
 	guarded := false
+	guardHeading := false
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		if h, ok := n.(*ast.Heading); ok {
 			if h.Lines().Len() == 0 || sort.SearchInts(offsets, h.Lines().At(0).Start+1) <= first {
@@ -43,7 +49,7 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 			if skipLevel == 0 || h.Level <= skipLevel {
 				skipLevel = 0
 				title := extractText(h, source)
-				if contextGuard.MatchString(title) || reviewHeading.MatchString(title) || reviewRequest.MatchString(title) ||
+				if guardHeading || contextGuard.MatchString(title) || reviewHeading.MatchString(title) || reviewRequest.MatchString(title) ||
 					skillGuard.MatchString(title) || strings.HasPrefix(strings.ToLower(title), "review ") {
 					skipLevel = h.Level
 				} else {
@@ -51,7 +57,7 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 					purpose.WriteByte('\n')
 				}
 			}
-			guarded = false
+			guarded, guardHeading = false, false
 			continue
 		}
 		if skipLevel != 0 {
@@ -59,7 +65,7 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 		}
 		start := len(steps)
 		blocked := guarded
-		guarded = false
+		guarded, guardHeading = false, false
 		inspect := func(p ast.Node) {
 			segs := p.Lines()
 			for i := 0; i < segs.Len(); i++ {
@@ -71,9 +77,13 @@ func SkillSteps(content string, lines []string) ([]SkillStep, string) {
 				raw := strings.TrimSpace(string(seg.Value(source)))
 				purpose.WriteString(raw)
 				purpose.WriteByte('\n')
-				if contextGuard.MatchString(raw) || reviewRequest.MatchString(raw) || reviewIntro.MatchString(raw) || skillGuard.MatchString(raw) {
+				// Only a standalone condition introduces the next section.
+				// A qualifier on a previous instruction ends with that step.
+				conditional := skillGuard.MatchString(raw)
+				guardHeading = conditional && sectionCondition.MatchString(raw)
+				if contextGuard.MatchString(raw) || reviewRequest.MatchString(raw) || reviewIntro.MatchString(raw) || conditional {
 					blocked = true
-					guarded = strings.HasSuffix(raw, ":") || skillGuard.MatchString(raw) || reviewIntro.MatchString(raw)
+					guarded = strings.HasSuffix(raw, ":") || conditional || reviewIntro.MatchString(raw)
 				}
 				if len(steps) > start {
 					steps[len(steps)-1].Next = raw

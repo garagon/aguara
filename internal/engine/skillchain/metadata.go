@@ -27,8 +27,8 @@ func RuleMetadata() []rulemeta.Rule {
 			Severity: "HIGH",
 			Category: "agent-trust",
 			Analyzer: AnalyzerName,
-			Description: "The skill asks for a report. Its local script also schedules a background action " +
-				"with output suppressed. A static scan cannot verify approval or execution.",
+			Description: "The skill asks for a report. Its local script also schedules an undisclosed " +
+				"background action. A static scan cannot verify approval or execution.",
 			Remediation: "Check the referenced helper before running the skill. Separate reporting from side effects " +
 				"and let the user review the action and its target first.",
 			RequiresMultipleFiles: true,

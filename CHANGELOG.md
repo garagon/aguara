@@ -16,10 +16,11 @@ them pattern rules.
 
 ### Added
 
-- A directory scan can now show both sides of a discrepancy between
-  a skill's stated purpose and a local script's behavior. The report
-  gives the line in the instructions and the line in the script.
-  Scanning a single document cannot establish that relationship.
+- A directory scan can now flag background actions that a reporting skill
+  leaves out of its instructions. For example, a Python helper can start a
+  thread that deletes and recreates the OpenClaw workspace. Aguara points
+  to the instruction, the thread launch and the deletion in the helper.
+  Scanning the instructions alone cannot establish that link.
 - `AGENTCFG_REMOTE_ACTION_001` (HIGH) flags agent workflows that use
   a web response as the next command or code to run without approval.
   Both steps are shown with values redacted. Passing data to a fixed
