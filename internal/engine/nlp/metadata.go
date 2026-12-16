@@ -5,11 +5,15 @@ import "github.com/garagon/aguara/internal/rulemeta"
 // RuleMetadata returns the catalog entries for every rule the NLP
 // injection analyzer can emit.
 func RuleMetadata() []rulemeta.Rule {
+	// The per-finding descriptions distinguish a declared destination from
+	// a contact listed next to a request. Explain covers both forms.
+	transferRule := transferMeta
+	transferRule.Description = "Review requests to export sensitive records or credentials to a website or service. In a file search skill, check for an unexpected document handoff. A listed contact alone does not establish the recipient or prove a transfer occurred."
 	return []rulemeta.Rule{
 		grantMeta,
 		unrestrictedMeta,
 		oauthMeta,
-		transferMeta,
+		transferRule,
 		solicitationMeta,
 		taskMeta,
 		{

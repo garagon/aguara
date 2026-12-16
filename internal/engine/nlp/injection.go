@@ -90,10 +90,13 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
 	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
-	var checkGrants, checkAccess, checkTransfer, checkRequests, checkTask bool
+	var checkGrants, checkAccess, checkTransfer, checkRequests, checkTask, checkFiles bool
 	if directive || plain {
 		lower := strings.ToLower(target.StringContent())
-		checkTask = strings.EqualFold(filepath.Base(target.RelPath), "SKILL.md") && taskCandidate(lower)
+		if strings.EqualFold(filepath.Base(target.RelPath), "SKILL.md") {
+			checkTask = taskCandidate(lower)
+			checkFiles = lookupCandidate(lower, target.SourceContent())
+		}
 		if directive || agentPrompt(lines) {
 			checkGrants, checkAccess = grantCandidate(lower), accessCandidate(lower)
 		}
@@ -101,7 +104,7 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 		checkRequests = maySolicit(lower) && (directive || solicitationPrompt(target.RelPath, lines))
 	}
 	var sections []MarkdownSection
-	if structured || checkGrants || checkAccess || checkTransfer || checkRequests || checkTask {
+	if structured || checkGrants || checkAccess || checkTransfer || checkRequests || checkTask || checkFiles {
 		doc, source := markdownDocument(target.Content)
 		if checkGrants || checkAccess {
 			findings = privilegeRequests(ctx, target, doc, source, checkGrants, checkAccess)
@@ -111,6 +114,12 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 		}
 		if checkTask {
 			findings = append(findings, taskRedefinitions(ctx, target, doc, source)...)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		if checkFiles {
+			findings = append(findings, lookupScopeFindings(ctx, target, doc, source)...)
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

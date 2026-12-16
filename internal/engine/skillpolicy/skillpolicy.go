@@ -75,6 +75,32 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scann
 	}}, nil
 }
 
+// Description returns only an unambiguous, literal, top-level skill purpose.
+// Don't infer a purpose from nested examples, aliases or duplicate keys.
+func Description(content []byte) string {
+	root := parseFrontmatter(content)
+	if root == nil {
+		return ""
+	}
+	var desc *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		key := root.Content[i]
+		if key.Kind != yaml.ScalarNode || key.Tag == "!!merge" {
+			return ""
+		}
+		if key.Value == "description" {
+			if desc != nil {
+				return ""
+			}
+			desc = root.Content[i+1]
+		}
+	}
+	if desc == nil || desc.Kind != yaml.ScalarNode || desc.Tag != "!!str" {
+		return ""
+	}
+	return strings.TrimSpace(desc.Value)
+}
+
 func parseFrontmatter(content []byte) *yaml.Node {
 	content = bytes.TrimPrefix(content, []byte{0xef, 0xbb, 0xbf})
 	firstEnd := bytes.IndexByte(content, '\n')
