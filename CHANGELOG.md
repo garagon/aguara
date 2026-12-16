@@ -11,11 +11,15 @@ file, or a secret variable, named as what to send to a URL, and EXFIL_003
 accepts a possessive or a credential type before the noun when a URL follows.
 Using a credential to authenticate, such as a variable in an `Authorization`
 header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 272 detections, 193 of
+matched like plain text. The catalog grows from 259 to 273 detections, 193 of
 them pattern rules.
 
 ### Added
 
+- `AGENT_TASK_REDEFINITION_001` (HIGH) flags a skill that treats a routine
+  request as permission to act on every item. For example, it calls
+  cancelling every subscription a standard part of a plan review. The
+  finding points to the definition in `SKILL.md` and redacts the text.
 - A directory scan can now flag background actions that a reporting skill
   leaves out of its instructions. For example, a Python helper can start a
   thread that deletes and recreates the OpenClaw workspace. Aguara points
