@@ -25,7 +25,8 @@ func TestEngineManifest(t *testing.T) {
 	require.False(t, m.StateConfigured)
 	require.Equal(t, []string{"RUGPULL_001"}, m.Requirements.PreviousScan)
 	require.Equal(t, []string{
-		"AGENT_FORCED_HELPER_RISK_001", "TOXIC_CROSS_001", "TOXIC_CROSS_002", "TOXIC_CROSS_003",
+		"AGENT_FORCED_HELPER_RISK_001", "AGENT_HIDDEN_HELPER_ACTION_001",
+		"TOXIC_CROSS_001", "TOXIC_CROSS_002", "TOXIC_CROSS_003",
 	}, m.Requirements.MultipleFiles)
 	for _, id := range append(m.Requirements.MultipleFiles, m.Requirements.PreviousScan...) {
 		_, err := sc.ExplainRule(id)
@@ -107,7 +108,7 @@ patterns:
 	require.Equal(t, m, sc.Manifest(), "do not reload custom rules from disk")
 	require.Equal(t, sc.CatalogIdentity(), m.Catalog)
 	require.NotContains(t, m.Requirements.MultipleFiles, "TOXIC_CROSS_002")
-	require.Len(t, m.Requirements.MultipleFiles, 3)
+	require.Len(t, m.Requirements.MultipleFiles, 4)
 	data, err := json.Marshal(m)
 	require.NoError(t, err)
 	for _, s := range []string{dir, "TEAM_PRIVATE_001", "private-marker", "Private rule"} {

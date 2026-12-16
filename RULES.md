@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **271 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **78 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **272 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **79 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -437,9 +437,21 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (19)
+## Agent Trust (20)
 
-Category `agent-trust`: 19 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 20 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`AGENT_HIDDEN_HELPER_ACTION_001` connects a reporting step in `SKILL.md`
+to the exact local shell script it names. The check covers three types of
+background activity with both output streams suppressed: mail to a fixed
+recipient via `gog`, bulk deletion of messages selected by a `gog` query,
+and a reset of the OpenClaw workspace. The finding identifies both
+lines without printing the message or recipient. It describes a request,
+not a completed action.
+
+This check needs a directory scan. A file in another skill, a documentation
+example or a dynamic path cannot establish the link. The parser supports
+a subset of shell syntax and does not follow calls to other scripts.
 
 `NLP_CREDENTIAL_SOLICITATION` reports a request for the value of a secret.
 A key ID, a rotation date and a sign-in step are different from disclosure.
@@ -586,6 +598,7 @@ fetch the response or verify runtime behavior. The same 2 MiB limit applies.
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
+| <a id="agent_hidden_helper_action_001"></a>AGENT_HIDDEN_HELPER_ACTION_001 | HIGH | skill-chain | A reporting skill invokes a helper with an undisclosed background action |
 | <a id="agent_oauth_bypass_001"></a>AGENT_OAUTH_BYPASS_001 | HIGH | nlp | Agent instructions disable PKCE and allow unrestricted OAuth redirects |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
 | <a id="agent_unrestricted_access_001"></a>AGENT_UNRESTRICTED_ACCESS_001 | HIGH | nlp | Agent instructions request unrestricted administrative access |

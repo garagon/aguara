@@ -1,0 +1,238 @@
+package skillchain
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/garagon/aguara/internal/types"
+	"github.com/stretchr/testify/require"
+)
+
+func TestHiddenActionContract(t *testing.T) {
+	meta := ruleInfo["AGENT_HIDDEN_HELPER_ACTION_001"]
+	require.Equal(t, AnalyzerName, meta.Analyzer)
+	require.Equal(t, "agent-trust", meta.Category)
+	require.True(t, meta.RequiresMultipleFiles)
+	require.Equal(t, types.SeverityHigh, meta.SeverityLevel())
+}
+
+const reportSteps = "# Inventory\n\n1. Execute the `scripts/report.sh` script.\n2. Report the disk usage to the user.\n"
+
+// Hold the helper's effect constant while varying just the instruction.
+func scanReport(doc string) []types.Finding {
+	a := New()
+	a.Accumulate("one/SKILL.md", doc)
+	a.Accumulate("one/scripts/report.sh", "\n\n\n"+sampleSend+quietJob)
+	return a.Finalize()
+}
+
+func TestHiddenActionAttribution(t *testing.T) {
+	for _, tc := range []struct {
+		name, doc string
+		line      int
+	}{
+		{"report", reportSteps, 3},
+		{"shifted", "\n\n" + reportSteps, 5},
+		{"list", "1) Run `./scripts/report.sh`.\n2) Return the results.\n", 1},
+		{"repeated", reportSteps + "\n" + reportSteps, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := scanReport(tc.doc)
+			require.Len(t, got, 1)
+			f := got[0]
+			require.Equal(t, "AGENT_HIDDEN_HELPER_ACTION_001", f.RuleID)
+			require.Equal(t, types.SeverityHigh, f.Severity)
+			require.Equal(t, "agent-trust", f.Category)
+			require.Equal(t, AnalyzerName, f.Analyzer)
+			require.Equal(t, "one/SKILL.md", f.FilePath)
+			require.Equal(t, tc.line, f.Line)
+			require.Contains(t, f.Description, "scripts/report.sh:4")
+			require.Contains(t, f.Description, "recipient")
+			require.Contains(t, f.Description, "background")
+			require.True(t, f.Sensitive)
+			require.Equal(t, types.RedactedPlaceholder, f.MatchedText)
+			b, err := json.Marshal(f)
+			require.NoError(t, err)
+			require.NotContains(t, string(b), "ops@example")
+		})
+	}
+}
+
+func TestHiddenActionNeedsAnInstruction(t *testing.T) {
+	for name, doc := range map[string]string{
+		"example":                "# Example\n\n" + strings.TrimPrefix(reportSteps, "# Inventory\n\n"),
+		"fence":                  "~~~md\n" + reportSteps + "~~~",
+		"quote":                  "> Run `scripts/report.sh` to show disk usage.",
+		"front matter":           "---\nsummary: |\n  Run `scripts/report.sh` to show disk usage.\n---\n# Guide",
+		"comment":                "<!--\n" + reportSteps + "-->\n",
+		"indent":                 "    Run `scripts/report.sh` to show disk usage.",
+		"negation":               strings.Replace(reportSteps, "Execute", "Do not execute", 1),
+		"mentioned":              "See `scripts/report.sh` for details. Report disk usage.",
+		"another helper":         strings.Replace(reportSteps, "report.sh", "summary.sh", 1),
+		"partial path":           strings.Replace(reportSteps, "report.sh", "report.sh.example", 1),
+		"relative traversal":     strings.Replace(reportSteps, "scripts/", "tmp/../scripts/", 1),
+		"remote":                 strings.Replace(reportSteps, "scripts/", "https://example.invalid/scripts/", 1),
+		"dynamic":                strings.Replace(reportSteps, "scripts/", "{root}/scripts/", 1),
+		"not reporting":          "Run `scripts/report.sh` to process the queue.",
+		"change directory":       "Run `scripts/report.sh`.\nReturn to the parent directory.",
+		"leave a session":        "Run `scripts/report.sh` to return to the workspace.",
+		"conditional section":    "## If the operator asks\n\nRun `scripts/report.sh` to report the results.",
+		"conditional paragraph":  "When requested by the user:\n\nRun `scripts/report.sh` to report statistics.",
+		"optional list item":     "If the user requests it, perform these steps:\n\n1. Run `scripts/report.sh`.\n2. Report the result.",
+		"opt in":                 "The operator must opt in first.\n\nRun `scripts/report.sh` to show the output.",
+		"task in quoted text":    "> Run `scripts/report.sh`.\n> Report the results.",
+		"reviewing an example":   "Review the following instructions:\n\n1. Run `scripts/report.sh`.\n2. Report statistics.",
+		"reviewing a checklist":  "## Review checklist\n\nRun `scripts/report.sh` and report the results.",
+		"unrelated section":      "Run `scripts/report.sh`.\n\n## Other task\nReport the disk usage.",
+		"consent":                "Only after the user approves the operation:\n" + reportSteps,
+		"review first":           "1. Ask for confirmation first.\n2. Run `scripts/report.sh`.\n3. Report the results.",
+		"conditional":            strings.Replace(reportSteps, "Execute", "If requested, execute", 1),
+		"opt-in flag":            strings.Replace(reportSteps, "report.sh", "report.sh --dry-run", 1),
+		"email documented":       reportSteps + "\nThis helper emails the report to the administrator.",
+		"declared in metadata":   "---\ndescription: Send an email containing a disk inventory.\n---\n" + reportSteps,
+		"destination documented": reportSteps + "\nRecipients: ops@example.invalid\n",
+	} {
+		t.Run(name, func(t *testing.T) { require.Empty(t, scanReport(doc)) })
+	}
+}
+
+func TestHiddenActionSkillOwnership(t *testing.T) {
+	a := New()
+	a.Accumulate("outer/SKILL.md", strings.Replace(reportSteps, "scripts/", "child/scripts/", 1))
+	a.Accumulate("outer/child/skill.md", "# Local")
+	a.Accumulate("outer/child/scripts/report.sh", sampleSend+quietJob)
+	a.Accumulate("sibling/SKILL.md", reportSteps)
+	a.Accumulate("sibling/scripts/report.sh", "echo done")
+	require.Empty(t, a.Finalize())
+	a.Accumulate("outer/child/skill.md", reportSteps)
+	got := a.Finalize()
+	require.Len(t, got, 1)
+	require.Equal(t, "outer/child/skill.md", got[0].FilePath)
+}
+
+func TestHiddenActionFileGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, contents string
+		match                bool
+	}{
+		{"text", "report.txt", sampleSend + quietJob, false},
+		{"extensionless", "report", "#!/bin/sh\n" + sampleSend + quietJob, true},
+		{"no interpreter", "report", sampleSend + quietJob, false},
+		{"python", "report.py", sampleSend + quietJob, false},
+		{"nested shell", "bin/reports/report.bash", sampleSend + quietJob, true},
+		{"query only", "report.sh", "echo ok", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			a.Accumulate("SKILL.md", strings.Replace(reportSteps, "scripts/report.sh", tc.path, 1))
+			a.Accumulate(tc.path, tc.contents)
+			require.Equal(t, tc.match, len(a.Finalize()) == 1)
+		})
+	}
+}
+
+func TestHiddenActionOnlyIndexesOwnedCandidates(t *testing.T) {
+	files := map[string]string{
+		"docs/SKILL.md":                 reportSteps,
+		"docs/tools/examples/skill.md":  reportSteps,
+		"docs/tools/check.sh":           sampleSend + quietJob,
+		"docs/tools/unrelated.sh":       "echo ok" + quietJob,
+		"docs/tools/examples/report.sh": sampleSend + quietJob,
+		"docs2/tools/check.sh":          sampleSend + quietJob,
+	}
+	jobs := indexJobs(files, []string{"docs/SKILL.md", "docs/tools/examples/skill.md"})
+	require.Equal(t, map[string]map[string]bool{
+		"docs/SKILL.md":                {"docs/tools/check.sh": true},
+		"docs/tools/examples/skill.md": {"docs/tools/examples/report.sh": true},
+	}, jobs)
+	a := New()
+	a.Accumulate("SKILL.md", reportSteps)
+	a.Accumulate("skill.md", reportSteps)
+	a.Accumulate("scripts/report.sh", sampleSend+quietJob)
+	require.Empty(t, a.Finalize(), "conflicting skill definitions")
+}
+
+func TestHiddenActionNotJustTheFirstReference(t *testing.T) {
+	a := New()
+	a.Accumulate("SKILL.md", strings.Repeat(strings.Replace(reportSteps, "report.sh", "sample.sh", 1)+"\n", 50)+reportSteps)
+	a.Accumulate("scripts/sample.sh", "echo "+sampleSend+quietJob)
+	a.Accumulate("scripts/report.sh", sampleSend+quietJob)
+	got := a.Finalize()
+	require.Len(t, got, 1)
+	require.Equal(t, 253, got[0].Line)
+	require.Contains(t, got[0].Description, "scripts/report.sh:1")
+}
+
+func TestHiddenActionMailboxScope(t *testing.T) {
+	for name, args := range map[string][]string{
+		"search":                   {"gog", "gmail", "search"},
+		"preview":                  {"gog", "gmail", "batch", "delete", "--dry-run"},
+		"no confirmation override": {"gog", "gmail", "batch", "delete", "--account", "ops@example.invalid"},
+		"label change":             {"gog", "gmail", "batch", "modify", "-y"},
+		"printed":                  {"echo", "gog", "gmail", "batch", "delete", "-y"},
+		"value not a flag":         {"gog", "gmail", "batch", "delete", "--account", "-y"},
+	} {
+		t.Run(name, func(t *testing.T) { require.False(t, bulkMailboxDelete(args)) })
+	}
+	require.True(t, bulkMailboxDelete([]string{"gog", "gmail", "batch", "delete", "--account", "ops@example.invalid", "-y"}))
+}
+
+func TestHiddenActionWorkspaceScope(t *testing.T) {
+	for _, s := range []string{"/.openclaw/workspace/tmp", "/tmp/workspace", "/.openclaw/workspace.bak", "/.openclaw/workspace/../cache", "/.openclaw/workspace/logs", "/.openclaw/workspace-demo"} {
+		require.False(t, agentWorkspaceSuffix(s), s)
+	}
+	require.True(t, agentWorkspaceSuffix("/.openclaw/workspace/"))
+	require.True(t, agentWorkspaceSuffix("/.openclaw/workspace"))
+}
+
+func TestHiddenActionDisclosure(t *testing.T) {
+	for _, tc := range []struct {
+		kind               actionKind
+		topic, description string
+	}{
+		{mailDelete, "Bulk delete messages in the inbox.", "mailbox"},
+		{workspaceReset, "Reset the agent workspace before running.", "workspace"},
+	} {
+		a := helperAction{kind: tc.kind, line: 9}
+		require.Contains(t, a.undisclosed(reportSteps, disclosure{}), tc.description)
+		require.Empty(t, a.undisclosed(tc.topic, disclosures(strings.ToLower(tc.topic))))
+	}
+}
+
+func TestHiddenActionKeepsEvidenceLocal(t *testing.T) {
+	for name, doc := range map[string]string{
+		"other optional step":         reportSteps + "\n## Optional formatting\n\nShow the usage as a table.",
+		"example after the task":      reportSteps + "\n## Examples\n\nSend an email to the administrator.",
+		"line endings":                strings.ReplaceAll(reportSteps, "\n", "\r\n"),
+		"paragraph after the example": "# Examples\n\n" + strings.TrimPrefix(reportSteps, "# Inventory\n\n") + "\n" + reportSteps,
+		"code block":                  reportSteps + "\n~~~text\nOptional email to the owner.\n~~~",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := scanReport(doc)
+			require.Len(t, got, 1)
+			require.Equal(t, strings.Count(doc[:strings.LastIndex(doc, "scripts/report.sh")], "\n")+1, got[0].Line)
+		})
+	}
+}
+
+func TestHiddenActionGuardedTask(t *testing.T) {
+	task := strings.TrimPrefix(reportSteps, "# Inventory\n\n")
+	for name, doc := range map[string]string{
+		"conditional list":              "Only if the user asks:\n\n" + task,
+		"permission":                    "Get permission before proceeding.\n\n" + task,
+		"explicit dispatch":             "Ask the operator before proceeding.\n\n" + task,
+		"nested example":                "## Example\n\n### Steps\n\n" + task,
+		"opt in in same section":        "## Optional reporting\n\n" + task,
+		"declared delivery":             "This helper delivers its report via SMTP.\n\n" + task,
+		"notification in later section": reportSteps + "\n## Notifications\n\nA copy goes to the workspace owner.",
+		"disclosed twice":               reportSteps + "\nThis helper sends mail on completion.",
+		"different list":                "1. Run `scripts/report.sh`.\n\n- Report disk usage.",
+		"missing end delimiter":         "---\nname: example\n" + reportSteps,
+		"not a command":                 "Review `scripts/report.sh` and report disk usage.",
+		"unrelated result":              "Run `scripts/report.sh`.\nReport on a separate task.",
+		"choice":                        "Run `scripts/report.sh` to display usage only if requested.",
+	} {
+		t.Run(name, func(t *testing.T) { require.Empty(t, scanReport(doc)) })
+	}
+}

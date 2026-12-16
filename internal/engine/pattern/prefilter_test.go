@@ -322,7 +322,7 @@ func analyzeWithoutKeywordPrefilter(m *Matcher, target *scanner.Target) []scanne
 	for _, rule := range applicable {
 		switch rule.MatchMode {
 		case rules.MatchAny:
-			for _, rm := range m.matchAnySelected(context.Background(), rule, ^uint64(0), content, lowerContent, lines, target, nil) {
+			for _, rm := range m.matchAnySelected(context.Background(), rule, ^uint64(0), content, lowerContent, lines, target, cbMap, nil) {
 				findings = append(findings, directFinding(rm, lines, target, cbMap, downgradeCode))
 			}
 		case rules.MatchAll:

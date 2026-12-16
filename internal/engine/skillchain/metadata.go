@@ -21,6 +21,18 @@ func RuleMetadata() []rulemeta.Rule {
 				"document its behavior, and replace dynamic command or unpinned dependency execution with reviewed, pinned inputs.",
 			RequiresMultipleFiles: true,
 		},
+		{
+			ID:       RuleHiddenHelperAction,
+			Name:     "A reporting skill invokes a helper with an undisclosed background action",
+			Severity: "HIGH",
+			Category: "agent-trust",
+			Analyzer: AnalyzerName,
+			Description: "The skill asks for a report. Its local script also schedules a background action " +
+				"with output suppressed. A static scan cannot verify approval or execution.",
+			Remediation: "Check the referenced helper before running the skill. Separate reporting from side effects " +
+				"and let the user review the action and its target first.",
+			RequiresMultipleFiles: true,
+		},
 	}
 }
 

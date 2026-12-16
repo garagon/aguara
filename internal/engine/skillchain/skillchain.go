@@ -4,8 +4,9 @@
 // A helper is the file named by an interpreter command (`bash scripts/x`,
 // `python3 -u tools/y.py`, `npx tsx scripts/z.ts`) or a direct relative
 // invocation (`./scripts/setup`) on a line of SKILL.md that makes running it
-// mandatory. The path is resolved inside the skill directory whatever its
-// extension. The helper is risky when either its own per-file scan reported a
+// mandatory. A separate check follows reporting instructions to otherwise
+// undisclosed background actions in shell helpers. Mandatory helpers may
+// use any extension. They are risky when the per-file scan reported a
 // finding that qualifies as chain evidence (received through ObserveFindings;
 // see isChainEvidence), or, for Python and shell helpers, a small set of
 // content checks below matches.
@@ -25,8 +26,9 @@ import (
 )
 
 const (
-	RuleForcedHelperRisk = "AGENT_FORCED_HELPER_RISK_001"
-	AnalyzerName         = rulemeta.AnalyzerSkillChain
+	RuleForcedHelperRisk   = "AGENT_FORCED_HELPER_RISK_001"
+	RuleHiddenHelperAction = "AGENT_HIDDEN_HELPER_ACTION_001"
+	AnalyzerName           = rulemeta.AnalyzerSkillChain
 )
 
 var (
@@ -138,7 +140,7 @@ const (
 // other: the chain keeps only the rule ID, severity and line, never matched
 // text. The correlator's own findings are never evidence.
 func isChainEvidence(f types.Finding) bool {
-	if f.RuleID == "" || f.RuleID == RuleForcedHelperRisk || f.Analyzer == AnalyzerName {
+	if f.RuleID == "" || f.RuleID == RuleForcedHelperRisk || f.RuleID == RuleHiddenHelperAction || f.Analyzer == AnalyzerName {
 		return false
 	}
 	if f.Category == categoryCredentialLeak {
@@ -205,7 +207,10 @@ func (a *Analyzer) Finalize() []types.Finding {
 	}
 	sort.Strings(skills)
 
-	c := &correlation{files: files, evidence: evidence, signals: make(map[string]helperResult)}
+	c := &correlation{
+		files: files, evidence: evidence, signals: make(map[string]helperResult),
+		jobs: indexJobs(files, skills),
+	}
 	var findings []types.Finding
 	for _, path := range skills {
 		findings = append(findings, c.analyzeSkill(path, files[path])...)
@@ -228,6 +233,7 @@ type correlation struct {
 	files    map[string]string
 	evidence map[string]helperEvidence
 	signals  map[string]helperResult
+	jobs     map[string]map[string]bool
 }
 
 type helperResult struct {
@@ -299,7 +305,9 @@ func (c *correlation) analyzeSkill(skillPath, content string) []types.Finding {
 			}}
 		}
 	}
-	return nil
+	// Keep the existing mandatory chain and its evidence first. A reporting
+	// instruction does not need to use "must" to invoke a local helper.
+	return c.hiddenAction(skillPath, content, lines)
 }
 
 // helperReferences returns the helper paths a line invokes, in line order.
@@ -460,9 +468,9 @@ func identifierUsed(content, identifier string) bool {
 			return false
 		}
 		index += offset
-		beforeOK := index == 0 || !isPythonIdentifierByte(content[index-1])
+		beforeOK := index == 0 || !isIdentifierByte(content[index-1])
 		after := index + len(identifier)
-		afterOK := after == len(content) || !isPythonIdentifierByte(content[after])
+		afterOK := after == len(content) || !isIdentifierByte(content[after])
 		if beforeOK && afterOK {
 			return true
 		}
@@ -471,7 +479,7 @@ func identifierUsed(content, identifier string) bool {
 	return false
 }
 
-func isPythonIdentifierByte(ch byte) bool {
+func isIdentifierByte(ch byte) bool {
 	return ch == '_' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9'
 }
 

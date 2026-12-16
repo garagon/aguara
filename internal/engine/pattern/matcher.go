@@ -96,7 +96,7 @@ func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanne
 		return nil, err
 	}
 
-	matches, err := m.matchText(ctx, applicable, keys, content, lowerContent, lines, target, nil, true)
+	matches, err := m.matchText(ctx, applicable, keys, content, lowerContent, lines, target, cbMap, nil, true)
 	for _, rm := range matches {
 		findings = append(findings, directFinding(rm, lines, target, cbMap, downgradeCode))
 	}
@@ -116,7 +116,7 @@ func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanne
 // prerequisites are absent and reuse any verified match offsets;
 // without it every pattern runs, which tests use as the reference. A
 // non-nil blob restricts the matches to those with decoded evidence.
-func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRule, keys []string, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, blob *decodedSpan, prefilter bool) ([]ruleMatch, error) {
+func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRule, keys []string, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, cbMap []bool, blob *decodedSpan, prefilter bool) ([]ruleMatch, error) {
 	var keep func(matchHit) bool
 	if blob != nil {
 		keep = blob.touches
@@ -169,7 +169,7 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 
 		switch rule.MatchMode {
 		case rules.MatchAny:
-			matches = append(matches, m.matchAnySelected(ctx, rule, patternMask, content, lowerContent, lines, target, blob)...)
+			matches = append(matches, m.matchAnySelected(ctx, rule, patternMask, content, lowerContent, lines, target, cbMap, blob)...)
 		case rules.MatchAll:
 			if rm, ok := m.matchAll(ctx, rule, content, lowerContent, lines, keep); ok {
 				matches = append(matches, rm)
@@ -201,9 +201,30 @@ func (rm ruleMatch) matchedText() string {
 	return strings.Join(parts, " + ")
 }
 
+// A fence label can match as the interpreter on the line before the
+// actual helper. Use the operand line for reporting and deduplication,
+// but preserve the original snippet and its offsets for baselines.
+func shellReferenceLine(hit matchHit, lines []string, cbMap []bool, target *scanner.Target) int {
+	if hit.endLine > hit.line && !isInCodeBlock(cbMap, hit.line) && isInCodeBlock(cbMap, hit.endLine) &&
+		strings.EqualFold(filepath.Base(target.RelPath), "SKILL.md") {
+		header := strings.TrimSpace(lines[hit.line-1])
+		if _, n := openingFence(header); n > 0 {
+			switch strings.ToLower(strings.TrimSpace(header[n:])) {
+			case "bash", "sh", "zsh":
+				return hit.endLine
+			}
+		}
+	}
+	return hit.line
+}
+
 // directFinding reports a match found in the file's own text.
 func directFinding(rm ruleMatch, lines []string, target *scanner.Target, cbMap []bool, downgradeCode bool) scanner.Finding {
-	rule, line := rm.rule, rm.hits[0].line
+	rule, hit := rm.rule, rm.hits[0]
+	line := hit.line
+	if !rm.all && rule.ID == "CMDEXEC_013" {
+		line = shellReferenceLine(hit, lines, cbMap, target)
+	}
 	sev := rule.Severity
 	inCB := isInCodeBlock(cbMap, line)
 	if inCB && downgradeCode {
@@ -225,7 +246,7 @@ func directFinding(rm ruleMatch, lines []string, target *scanner.Target, cbMap [
 		Sensitive:   rule.Sensitive,
 		Confidence:  rm.conf,
 	}
-	if rm.all {
+	if rm.all || line != hit.line {
 		for _, hit := range rm.hits {
 			finding.AddEvidenceRange(hit.line, hit.endLine)
 		}
@@ -351,7 +372,7 @@ func fileMatchesAnyGlob(globs []string, relPath, base string) bool {
 
 // matchAnySelected matches a match_mode: any rule. When ctx is done it
 // stops before the next pattern; matchText then returns the context's error.
-func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule, patternMask uint64, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, blob *decodedSpan) []ruleMatch {
+func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule, patternMask uint64, content string, lowerContent *lowercaseContent, lines []string, target *scanner.Target, cbMap []bool, blob *decodedSpan) []ruleMatch {
 	var matches []ruleMatch
 	var reads [][]matchHit
 	// Deduplicate findings by line to avoid reporting the same line from
@@ -396,7 +417,11 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			if blob != nil && !blob.touches(hit) {
 				continue
 			}
-			if seenLines[hit.line] {
+			line := hit.line
+			if blob == nil && rule.ID == "CMDEXEC_013" {
+				line = shellReferenceLine(hit, lines, cbMap, target)
+			}
+			if seenLines[line] {
 				continue
 			}
 			// A repeated hit on exactly the same lines has the same exclusions.
@@ -407,7 +432,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 				blockedLine, blockedEnd = hit.line, hit.endLine
 				continue
 			}
-			seenLines[hit.line] = true
+			seenLines[line] = true
 			matches = append(matches, ruleMatch{rule: rule, hits: []matchHit{hit}})
 		}
 	}
