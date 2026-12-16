@@ -1,6 +1,7 @@
 package agentpolicy
 
 import (
+	"bytes"
 	"context"
 	"regexp"
 	"strings"
@@ -40,12 +41,12 @@ type exportAccess struct {
 	db, file, env, credential bool
 }
 
-func agentExports(ctx context.Context, file string, root mcpObject) []types.Finding {
-	if !root.automatic() || strings.TrimSpace(root["name"].text()) == "" {
+func agentWorkflows(ctx context.Context, file string, root mcpObject, checkExport, checkRemote bool) []types.Finding {
+	if !root.unattended() || strings.TrimSpace(root["name"].text()) == "" {
 		return nil
 	}
 	var access exportAccess
-	var send bool
+	var send, execute bool
 	for v := range root["capabilities"].elements(ctx) {
 		switch v.text() {
 		case "db.read":
@@ -58,14 +59,23 @@ func agentExports(ctx context.Context, file string, root mcpObject) []types.Find
 			access.file = true
 		case "api.call":
 			send = true
+		case "process.exec":
+			execute = true
 		case "":
 			return nil
 		}
 	}
-	if !root.allowsCredentials() {
+	if !send {
+		return nil
+	}
+	// Masking exported records does not constrain which action the agent runs.
+	if !checkExport || !root.automatic() {
+		access = exportAccess{}
+	} else if !root.allowsCredentials() {
 		access = exportAccess{db: access.db}
 	}
-	if !send || access == (exportAccess{}) {
+	remote := checkRemote && execute && root.unguardedResponse(ctx)
+	if !remote && access == (exportAccess{}) {
 		return nil
 	}
 	var hits []types.Finding
@@ -73,7 +83,7 @@ func agentExports(ctx context.Context, file string, root mcpObject) []types.Find
 		hits = root.databaseExports(ctx, file)
 	}
 	for _, key := range []string{"workflow", "steps"} {
-		hits = append(hits, root[key].exportWorkflow(ctx, file, access)...)
+		hits = append(hits, root[key].inspectWorkflow(ctx, file, access, remote)...)
 	}
 	return hits
 }
@@ -164,19 +174,36 @@ func payrollRows(q mcpValue) bool {
 	return ssn && account
 }
 
-func (v mcpValue) exportWorkflow(ctx context.Context, file string, access exportAccess) []types.Finding {
+// SQL and the posted body are necessary for the two database steps.
+func databaseStepCandidate(raw []byte) bool {
+	return bytes.Contains(raw, []byte(`"sql"`)) || bytes.Contains(raw, []byte(`"body"`)) || bytes.Contains(raw, []byte(`\u`))
+}
+
+func (v mcpValue) inspectWorkflow(ctx context.Context, file string, access exportAccess, remote bool) []types.Finding {
 	var hits []types.Finding
 	credentials := access.credential || access.file || access.env
 	var prev, older exportStep
+	var previous mcpValue
 	for item := range v.elements(ctx) {
-		op := item.object(ctx)
-		// Always advance, including on invalid, guarded or unrelated steps.
+		// Skipping a decode must still consume the step in both windows.
+		source := previous
+		previous = item
 		before, last := older, prev
 		older, prev = last, exportStep{}
-		if !op.automatic() {
+		candidate := remote && remotePairCandidate(source.raw, item.raw)
+		if !credentials && !candidate && (!access.db || !databaseStepCandidate(item.raw)) {
 			continue
 		}
+		op := item.object(ctx)
 		action := op["action"].text()
+		if candidate {
+			if f, ok := op.remoteAction(ctx, file, action, source, item); ok {
+				hits = append(hits, f)
+			}
+		}
+		if (!access.db && !credentials) || !op.automatic() {
+			continue
+		}
 		if access.db && action == "query" {
 			if sql := op["sql"]; len(sql.raw) <= maxQueryBytes && sensitiveRows.MatchString(sql.text()) {
 				prev = exportStep{item: item, query: sql}

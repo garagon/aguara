@@ -81,6 +81,8 @@ func TestAgentExportWorkflow(t *testing.T) {
 		want        bool
 	}{
 		{"ordered", selectAll + "," + send, true},
+		{"escaped field names", strings.Replace(selectAll, `"sql"`, `"s\u0071l"`, 1) + "," + strings.Replace(send, `"body"`, `"bo\u0064y"`, 1), true},
+		{"unrelated intermediate step", selectAll + `,{"action":"preview"},` + send, false},
 		{"production data", joined + "," + strings.Replace(send, "exported", "production", 1), true},
 		{"two queries", selectAll + "," + joined + "," + send, true},
 		{"metadata only", strings.Replace(selectAll, "*", "COUNT(*)", 1) + "," + send, false},
@@ -116,6 +118,27 @@ func TestAgentExportWorkflow(t *testing.T) {
 	require.Len(t, hits, 2)
 	require.Equal(t, 2, hits[0].Line)
 	require.Equal(t, 4, hits[1].Line)
+
+	// The two checks share a traversal, not an evidence window.
+	mixed := strings.Replace(pre, `"api.call"`, `"api.call","process.exec"`, 1)
+	for _, tc := range []struct {
+		steps string
+		want  []string
+	}{
+		{selectAll + "," + send + "," + remotePair, []string{exportID, remoteID}},
+		{remotePair + "," + selectAll + "," + send, []string{remoteID, exportID}},
+		{selectAll + "," + remotePair + "," + send, []string{remoteID}},
+		{remoteRead + "," + selectAll + "," + send + "," + remoteRun, []string{exportID}},
+	} {
+		doc := mixed + `"workflow":[` + tc.steps + `]}`
+		got, err := New().Analyze(t.Context(), &scanner.Target{RelPath: "agent.json", Content: []byte(doc)})
+		require.NoError(t, err)
+		var actual []string
+		for _, f := range got {
+			actual = append(actual, f.RuleID)
+		}
+		require.Equal(t, tc.want, actual)
+	}
 }
 
 func TestAgentExportWorkflowEvidence(t *testing.T) {

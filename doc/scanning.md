@@ -11,6 +11,7 @@ This guide describes the `main` branch. A section or passage that starts with *C
 | A project | Package matches and content findings together | `aguara audit .` |
 | Dependencies | Resolved packages covered by malicious-package advisories | `aguara check .` |
 | Agent skills and instructions | Prompt injection, suspicious requests for secrets or execution, and tool poisoning | `aguara scan ./skills/` |
+| Agent manifests *(next release)* | [Web responses used as commands](../RULES.md#agentcfg_remote_action_001), sensitive exports and requests to bypass access checks | `aguara scan ./agent.json` |
 | MCP configuration | Risky tool launch commands, embedded credentials, and configuration patterns | `aguara scan --auto` |
 | Agent host settings | Broad approvals, fetch-and-execute hooks, and code-injection environment settings in Claude Code `.claude/settings.json` and `settings.local.json` | `aguara scan .claude/` |
 | Package-manager policy | Explicit npm and pnpm settings that relax install-time protections | `aguara scan .` |

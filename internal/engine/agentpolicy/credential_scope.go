@@ -69,9 +69,10 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		(bytes.Contains(data, []byte("@")) || bytes.Contains(data, []byte(`\u0040`))) &&
 		(bytes.Contains(data, []byte("$")) || bytes.Contains(data, []byte(`\u0024`)))
 	export := exportCandidate(data, agent, escaped)
+	remote := agent && remoteActionCandidate(data, escaped)
 	privilege := privilegeCandidate(data, agent, escaped)
 	broad := broadAccessCandidate(data, agent, escaped)
-	if !credentials && !export && !privilege && !broad && !escaped {
+	if !credentials && !export && !remote && !privilege && !broad && !escaped {
 		return nil, nil
 	}
 	if len(data) > maxMCPBytes {
@@ -80,6 +81,9 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 		}
 		if export && !a.exportDisabled {
 			return nil, fmt.Errorf("export analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
+		}
+		if remote && !a.remoteActionDisabled {
+			return nil, fmt.Errorf("agent workflow analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
 		}
 		if privilege && !a.privilegeDisabled || broad && !a.broadAccessDisabled {
 			return nil, fmt.Errorf("privilege analysis exceeds %d bytes: %w", maxMCPBytes, types.ErrAnalysisBudget)
@@ -95,8 +99,9 @@ func (a *Analyzer) checkDeclarations(ctx context.Context, target *scanner.Target
 	}
 	if agent {
 		var hits []types.Finding
-		if export || escaped {
-			hits = agentExports(ctx, file, root)
+		checkExport := export || escaped
+		if checkExport || remote {
+			hits = agentWorkflows(ctx, file, root, checkExport, remote)
 		}
 		if privilege || broad || escaped {
 			hits = append(hits, agentPrivileges(ctx, file, root)...)
