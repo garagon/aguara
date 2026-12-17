@@ -404,6 +404,9 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
 			hits = secrecyHits(pat.Regex, content, hits)
 		}
+		if len(hits) != 0 && rule.ID == "SUPPLY_018" && pat.Regex != nil {
+			hits = processHits(rule.Patterns, patternIndex, content, hits, cbMap)
+		}
 		if len(hits) != 0 && rule.ID == "EXFIL_007" && pat.Regex != nil && pat.Regex.SubexpIndex("environment_source") >= 0 {
 			hits = environmentHits(ctx, pat.Regex, content, target.RelPath, hits)
 		}
