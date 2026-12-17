@@ -34,6 +34,31 @@ than labeling old data as newly collected. The regenerated output has new hashes
 the input signature does not authenticate it. Distribution uses the normal
 reviewed release process. This command neither publishes nor signs a bundle.
 
+## December 15, 2026 Refresh
+
+Scheduled publish run 49431607773 produced the snapshot on main at
+2026-12-15T00:43:37.625773636Z. The verified signing certificate identifies
+commit 8f1afab422d296e9580d9de543951147fd6d6724. Rekor log index: 4409914524.
+
+Input assets from intel-latest, with GitHub asset IDs and SHA-256 digests:
+
+- generated_intel.json.gz (882531515):
+  55af13c28670d9e16ea3ec6673941b9dea80786e88ba7560682663743d587b80
+- generated_intel.meta.json (882531516):
+  36756b924a1dca6de4856355788f26cc1de38317d8ca5ff1e8092374d4454239
+- generated_intel.meta.json.bundle (882531514):
+  5aac63bd03db6c3188ba8e239ac11bd626c1ad81d5f31edf7718c60cc8775486
+
+Go 1.27.5 and admission policy 1 reproduced the verified blob byte for
+byte. The embedded sidecar omits the producer version. The snapshot covers
+eight ecosystems with 40,073 record rows and 205,765 all-version entries.
+The row count includes withdrawn advisories. It is not a package count.
+
+Compared with November 30, there are 445 more record rows. The snapshot
+adds 809 all-version entries and moves 24 npm advisories to specific
+versions. OpenSSF corrected MAL-2026-6561 to remove skillspector 2.13.7
+on PyPI. Eight affected versions remain. Manual intelligence is unchanged.
+
 ## November 30, 2026 Refresh
 
 Verified source: `intel-latest`, generated November 30, 2026 at
