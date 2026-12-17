@@ -12,7 +12,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-it-catches">Coverage</a> ·
-  <a href="#whats-new-on-main">Unreleased changes</a> ·
+  <a href="#whats-new-in-v0310">New in v0.31.0</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="SECURITY.md">Security policy</a>
 </p>
@@ -43,16 +43,18 @@ aguara audit .
 aguara audit internal/packagecheck/testdata/bun-alias-compromised
 ```
 
-Aguara identifies the package behind the alias without installing it. Selected lines from `v0.30.0`:
+Aguara identifies the package behind the alias without installing it. Selected lines from the audit:
 
 ```text
+AGUARA AUDIT
+  Triage: STOP    Agent handoff: BLOCKED
+  Known malicious dependency. Do not install or run this project.
+  Next: Remove or replace the flagged package.
+  Actions: install=no  execute=no  edit=no
+
   Coverage: npm bun.lock: 2 packages
   ✖ CRITICAL node-ipc 9.2.3 is a known compromised npm package (SOCKET-2026-05-14-node-ipc, MAL-2026-3744)
              bun.lock
-
-  ✖ Triage: STOP
-  ✖ Agent handoff: BLOCKED
-  Action plan: install=no execute=no trust_state=blocked
 ```
 
 Here `safe-ipc` resolves to a compromised release of `node-ipc`. Replace it and audit the updated lockfile before installing. [How to read a report](doc/getting-started.md#read-the-report).
@@ -67,7 +69,7 @@ Here `safe-ipc` resolves to a compromised release of `node-ipc`. Replace it and 
 
 ## What it catches
 
-Examples from the [current catalog on main](RULES.md). For the published version, see the [v0.30.0 catalog](https://github.com/garagon/aguara/blob/v0.30.0/RULES.md) or run `aguara list-rules`.
+Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the rules in your installed version.
 
 - **Malicious dependencies.** A lockfile that pins a compromised release, such as `event-stream` 3.3.6.
 - **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
@@ -91,9 +93,9 @@ Examples from the [current catalog on main](RULES.md). For the published version
 
 `audit` ignores the project's own exclusions and suppressions by default. A local `scan` can honor them. Use [`--project-policy ignore`](doc/scanning.md#project-policy-and-the-trust-boundary) when inspecting an unfamiliar project.
 
-## What's new on main
+## What's new in v0.31.0
 
-These examples require a [build from main](doc/install.md#development-builds). They are not in `v0.30.0`. See the [changelog](CHANGELOG.md#unreleased) for upgrade notes.
+Before upgrading, review the [changelog](CHANGELOG.md) for changes to CI gates, finding fingerprints and monitor history.
 
 ### Follow a skill from instruction to action
 
@@ -161,25 +163,25 @@ Release checksums and container images are signed with Cosign. See [verification
 **Linux and macOS.** Download the installer into an empty directory you trust.
 
 ```bash
-curl -fsSLo aguara-install.sh https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh
+curl -fsSLo aguara-install.sh https://raw.githubusercontent.com/garagon/aguara/v0.31.0/install.sh
 ```
 
 Review the script before running it. It checks the archive checksum, not the signature, and installs to `~/.local/bin`.
 
 ```bash
-VERSION=v0.30.0 sh ./aguara-install.sh
+VERSION=v0.31.0 sh ./aguara-install.sh
 ```
 
 **Docker.** Run the scan with the project mounted read-only and networking disabled inside the container.
 
 ```bash
-docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.30.0 audit /repo
+docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.31.0 audit /repo
 ```
 
 **Go 1.26.0 or later.** This builds from source without the version metadata of a release binary.
 
 ```bash
-go install github.com/garagon/aguara/cmd/aguara@v0.30.0
+go install github.com/garagon/aguara/cmd/aguara@v0.31.0
 ```
 
 ## Security model and limits

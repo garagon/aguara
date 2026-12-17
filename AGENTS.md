@@ -23,7 +23,7 @@ The installed binary's catalog is authoritative for that binary.
 | Compare [MCP settings](doc/inventory.md) between checkouts | `aguara inventory . --compare-to ../before` |
 | Review a local MCP tool, prompt or skill capture | `aguara inventory --capture capture.json` |
 | Produce machine-readable audit results | `aguara audit . --format json` |
-| Get the decision without project text (next release) | `aguara audit . --format agent` |
+| Get the decision without project text | `aguara audit . --format agent` |
 | Gate a change in CI | `aguara audit . --ci` |
 | Gate on the audit decision | `aguara audit . --fail-on-decision review` |
 | Upload results to code scanning | `aguara audit . --format sarif -o aguara.sarif` |

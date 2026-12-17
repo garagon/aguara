@@ -2,7 +2,7 @@
 
 This guide walks through a first audit and explains how to read what it reports: the verdict, the triage decision, each finding and the commands to run next. Read it after the [README](../README.md) quick start. Related guides: [Checking packages](packages.md), [Scanning content](scanning.md), [CI and automation](ci.md) and [Limitations](limitations.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Run a first audit
 
@@ -14,7 +14,7 @@ aguara audit .
 
 `audit` combines a malicious-package check with a content scan. It does not install dependencies or run the project's commands. Read the findings before taking the next step; a passing result is not a guarantee that the project is safe. On a fresh clone of a few hundred files it takes a few seconds; large files left in the tree, such as compiled binaries, can make it much slower (see [Large files and scan time](scanning.md#large-files-and-scan-time)).
 
-*Coming in the next release.* The terminal shows the decision first. In this project, `package-lock.json` pins `event-stream` 3.3.6 and `.claude/settings.json` contains `"allow": ["Bash(*)"]`:
+The terminal shows the decision first. In this project, `package-lock.json` pins `event-stream` 3.3.6 and `.claude/settings.json` contains `"allow": ["Bash(*)"]`:
 
 ```text
 AGUARA AUDIT
@@ -36,7 +36,7 @@ AGUARA AUDIT
     .claude/settings.json:4
 
   Verdict: FINDINGS   2 to review, 0 context
-  Intel: embedded · generated 2026-11-30 (14 days ago) · sources: manual, osv
+  Intel: embedded · generated 2026-12-15 (2 days ago) · sources: manual, osv
 ```
 
 ## Read the report

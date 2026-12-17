@@ -5,14 +5,28 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
-An instruction that tells an agent to send a credential to a remote URL is now
-reported in more of the ways it is written. Two new rules report a credential
-file, or a secret variable, named as what to send to a URL, and EXFIL_003
-accepts a possessive or a credential type before the noun when a URL follows.
-Using a credential to authenticate, such as a variable in an `Authorization`
-header, is not reported by these forms, and a base64-encoded instruction is
-matched like plain text. The catalog grows from 259 to 274 detections, 193 of
-them pattern rules.
+## [0.31.0] - 2026-12-17
+
+A disk usage skill asks the agent to run a local script. The script also
+contains a command to send email in the background. Run `aguara scan ./skill`
+on the directory to see which instruction starts the script and which line
+sends the email. Scanning `SKILL.md` alone cannot show that link.
+
+Use `aguara inventory ./after --compare-to ./before` to review a change in
+MCP access. A server can keep its name while a project changes the package
+it starts or asks to run a tool without confirmation. Compare a saved tool
+list with a session export to see which tools the client requested but
+the server did not list. A request does not prove the action succeeded.
+
+For automation, `aguara audit . --format agent` returns a decision without
+copying project text into an agent's context. Check that the report is
+complete and the relevant action is allowed. Review the upgrade notes below
+before updating CI gates, baselines or monitor history.
+
+The catalog grows from 259 to 274 detections: 193 pattern rules and 81
+analyzer rules. The [December 15 snapshot](tools/update-intel/README.md)
+contains 40,073 records and 205,765 all-version entries across eight
+ecosystems. These are advisory entries, not distinct packages.
 
 ### Added
 
@@ -180,6 +194,14 @@ them pattern rules.
   without printing a warning. v0.30.0 prints one on each `@v1` run.
 
 ### Fixed
+
+- In Markdown installation warnings, `EXTDL_013` and `SUPPLY_003` no longer
+  flag an example with a placeholder instead of a download source. A real
+  command on the same line still gets reported at its own location.
+- `THIRDPARTY_003` no longer joins an empty function reference in a warning
+  to the next list item. `INDIRECT_001` distinguishes quoted local Markdown
+  paths and database query headings from instructions to follow a remote
+  source. These changes apply to Markdown, not to executable code.
 
 - Renumbering a short Markdown warning such as "Never use eval() on
   untrusted input." no longer causes a critical monitor alert when the
