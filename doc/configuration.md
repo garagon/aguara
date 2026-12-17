@@ -2,7 +2,7 @@
 
 This guide covers the files and flags that change what a scan reports: `.aguara.yml`, `.aguaraignore` and its pattern syntax, inline `aguara-ignore` directives, custom rules, rule overrides and scan profiles. Read it when you tune Aguara for your own project, or when you review a project's policy before trusting its results. Back to the [README](../README.md); related guides: [Scanning content](scanning.md#project-policy-and-the-trust-boundary) for when a project's own policy is applied, and [CI and automation](ci.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 Custom rules and local configuration can change coverage. Review `.aguara.yml`, `.aguaraignore`, custom rules, and inline suppressions before trusting a project's scan policy. `audit`, `scan --ci` and the GitHub Action do not apply the project's own `.aguara.yml`, `.aguaraignore` or inline directives; [Project policy and the trust boundary](scanning.md#project-policy-and-the-trust-boundary) lists every case.
 

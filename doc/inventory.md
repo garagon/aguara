@@ -1,6 +1,6 @@
 # Agent inventory
 
-*Coming in the next release.* Use this before opening a repository in an agent.
+Use this before opening a repository in an agent.
 A repository can keep the name `docs` and its tool approvals while changing
 the package your agent starts or the service that receives requests.
 

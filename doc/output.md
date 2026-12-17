@@ -2,7 +2,7 @@
 
 This guide covers the report formats (terminal, JSON, SARIF and Markdown), the JSON contract and schemas, what a report says about coverage and incomplete runs, and the Go library. Read it when another tool, a pipeline or an agent consumes Aguara's results. Back to the [README](../README.md); related guides: [CI and automation](ci.md) for exit codes and gates, and [Scanning content](scanning.md). [AGENTS.md](../AGENTS.md) summarizes the same contracts for contributors and AI agents.
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Formats
 
@@ -18,7 +18,7 @@ A `--format` value a command cannot render is rejected with exit code 2, and `-o
 
 ## Agent decisions
 
-*Coming in the next release.* Give a coding agent the decision without
+Give a coding agent the decision without
 copying the project's instructions or findings into its context:
 
 ```bash
@@ -151,7 +151,7 @@ func main() {
 
 ### Engine manifest
 
-*Coming in the next release.* A browser can scan a skill and its helper
+A browser can scan a skill and its helper
 separately and miss a risk that a directory scan would find. To explain that
 difference, read the [engine manifest](../schema/engine-manifest.schema.json)
 when you load a scanner or change its configuration.

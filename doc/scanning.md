@@ -2,7 +2,7 @@
 
 This guide covers `aguara scan` and the content half of `aguara audit`: what a scan looks at, how content is analyzed, how to scan several paths or piped content, which entries a scan does not read, and when a project's own policy files are applied. Read it when you scan skills, agent configuration or code, or when you need to know what a scan left out. Back to the [README](../README.md); related guides: [Configuration](configuration.md), [CI and automation](ci.md), [Reports and integrations](output.md) and [MCP discovery](mcp.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## What a scan looks at
 
@@ -11,7 +11,7 @@ This guide describes the `main` branch. A section or passage that starts with *C
 | A project | Package matches and content findings together | `aguara audit .` |
 | Dependencies | Resolved packages covered by malicious-package advisories | `aguara check .` |
 | Agent skills and instructions | Prompt injection, suspicious requests for secrets or execution, and tool poisoning | `aguara scan ./skills/` |
-| Agent manifests *(next release)* | [Web responses used as commands](../RULES.md#agentcfg_remote_action_001), sensitive exports and requests to bypass access checks | `aguara scan ./agent.json` |
+| Agent manifests | [Web responses used as commands](../RULES.md#agentcfg_remote_action_001), sensitive exports and requests to bypass access checks | `aguara scan ./agent.json` |
 | MCP configuration | Risky tool launch commands, embedded credentials, and configuration patterns | `aguara scan --auto` |
 | Agent host settings | Broad approvals, fetch-and-execute hooks, and code-injection environment settings in Claude Code `.claude/settings.json` and `settings.local.json` | `aguara scan .claude/` |
 | Package-manager policy | Explicit npm and pnpm settings that relax install-time protections | `aguara scan .` |
@@ -41,7 +41,7 @@ Run `aguara scan ./skills --monitor` on a trusted checkout, then repeat it after
 
 The monitor recognizes a narrow kind of editorial change in Markdown: a short topic heading such as `# Safe coding: part 1` followed only by a warning like "Never use eval() on untrusted input." For these notes, a second hash verifies that only the edition, revision or part number changed. If the earlier observation lacks that hash, the heading contains instructions, or any other text changes, the normal change check applies. The other content checks always run.
 
-*Coming in the next release.* Two projects can share the default `~/.aguara/state.json` without comparing their `AGENTS.md` files to each other. When upgrading, start with a trusted revision of each project. Earlier hashes lack a project identity, so Aguara keeps those entries separate and starts a new history. The CLI warns on finding an unscoped history. If the state file cannot be read, the CLI warns and runs the content checks without updating it.
+Two projects can share the default `~/.aguara/state.json` without comparing their `AGENTS.md` files to each other. When upgrading, start with a trusted revision of each project. Earlier hashes lack a project identity, so Aguara keeps those entries separate and starts a new history. The CLI warns on finding an unscoped history. If the state file cannot be read, the CLI warns and runs the content checks without updating it.
 
 - **Files on disk:** the monitor hashes the resolved parent directory and filename together. Scanning a directory, a file inside it, or just the changes with `--changed` uses the same history for that file. Moving the checkout starts new history. If unrelated checkouts reuse the same path, give each its own `--state-path`.
 - **Standard input:** the working directory and `--stdin-filename` identify the stream. The filename is a label, never opened. It cannot update a file's history.

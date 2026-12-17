@@ -2,7 +2,7 @@
 
 This guide covers running Aguara as a gate: failure thresholds, exit codes, baselines for existing projects, the GitHub Action, the workflow and commit hook that `aguara init` writes, and the pre-commit framework hooks. Read it when you add Aguara to a pipeline or a commit workflow. Back to the [README](../README.md); related guides: [Scanning content](scanning.md#project-policy-and-the-trust-boundary) for the trust boundary, [Reports and integrations](output.md) for SARIF and JSON, and [Configuration](configuration.md).
 
-This guide describes the `main` branch. A section or passage that starts with *Coming in the next release.* is not in v0.30.0, the latest release; the changelog lists the changes since then under [Unreleased](../CHANGELOG.md#unreleased), and `aguara <command> --help` shows what your installed version supports.
+This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Run the audit before anything else
 
@@ -56,16 +56,16 @@ Baseline-matched content findings remain visible but do not fail the gate. New f
 The Action runs a content scan, not the combined package audit. Pin both the Action, to a release tag or its commit SHA, and its binary:
 
 ```yaml
-- uses: garagon/aguara@v0.30.0
+- uses: garagon/aguara@v0.31.0
   with:
     path: .
     fail-on: high
-    version: v0.30.0
+    version: v0.31.0
 ```
 
 `garagon/aguara@v1` is a moving alias that follows the newest release; it remains for workflows written when the README recommended it. It is not a stability promise: while Aguara is 0.x, a release can change findings, severities and gates, and `@v1` picks those changes up. With `@v1`, the `version` input must be v0.28.0 or later, because the Action passes `--project-policy ignore`, which earlier releases reject.
 
-*Coming in the next release.* An `@v1` run takes the install script from the release the alias points at without a warning. In v0.30.0, each `@v1` run prints a warning that the install script falls back to that release.
+With `@v1`, the Action uses the install script from the release the alias points to. Starting with v0.31.0, this expected resolution no longer emits a fallback warning.
 
 The default SARIF upload needs `security-events: write`. See [`action.yml`](../action.yml) for inputs; use the CLI audit in a separate CI step when you also need package-intelligence checks. The Action passes `--project-policy ignore`, so the scanned repository's policy files are not applied.
 
@@ -94,7 +94,7 @@ For the [pre-commit](https://pre-commit.com) framework, the repository provides 
 ```yaml
 repos:
   - repo: https://github.com/garagon/aguara
-    rev: v0.30.0
+    rev: v0.31.0
     hooks:
       - id: aguara
 ```
