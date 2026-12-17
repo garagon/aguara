@@ -1,6 +1,5 @@
 <h1 align="center">Aguara</h1>
-<p align="center"><strong>Check a project before you install dependencies or give an AI agent access.</strong></p>
-<p align="center">A local security scanner for agent skills and instructions, MCP settings, CI workflows and software dependencies.</p>
+<p align="center"><strong>Open-source security scanner for AI agents and software supply chains</strong></p>
 
 <p align="center">
   <a href="https://github.com/garagon/aguara/actions/workflows/ci.yml"><img src="https://github.com/garagon/aguara/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -10,158 +9,202 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/garagon/aguara" alt="License"></a>
 </p>
 
-A pull request can change what your coding agent is allowed to run. A dependency can run an install script before you start the application. Aguara checks the files behind those decisions and points you to the package or line to review.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-catches">Coverage</a> ·
+  <a href="#whats-new-on-main">Unreleased changes</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="SECURITY.md">Security policy</a>
+</p>
 
-**Scans run offline without executing the code you inspect.** No account, LLM or telemetry.
+A pull request can change which commands your coding agent runs without asking. A dependency can run an install script before your application starts.
 
-## Quick Start
+**Run `aguara audit .` before installing dependencies or giving an agent access.** Aguara checks skills, instructions, tool settings, CI workflows and dependencies. The report points to the package or line to review.
 
-Install the latest release (the script verifies the checksum and installs to `~/.local/bin`):
+One binary. Offline by default. Aguara never executes the code it inspects, calls an LLM or sends telemetry.
+
+## Quick start
+
+Install with Homebrew or [download a release](https://github.com/garagon/aguara/releases/latest) for Linux, macOS or Windows. See [installation](#installation) for Docker, Go and signature verification.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh \
-  | VERSION=v0.30.0 sh
+brew install garagon/tap/aguara
 ```
 
-Then, from the project directory:
+From the project you want to review:
 
 ```bash
 aguara audit .
 ```
 
-Look at the triage decision first. A project can have both a compromised dependency and a setting that lets an agent run shell commands without asking. In this example, the package needs attention first.
+**Try the [sample lockfile](internal/packagecheck/testdata/bun-alias-compromised/bun.lock).** It declares a dependency named `safe-ipc`. From the root of this repository, run:
 
-```text
-AGUARA AUDIT
-  Triage: STOP    Agent handoff: BLOCKED
-  Known malicious dependency. Do not install or run this project.
-  Next: Remove or replace the flagged package.
-  Actions: install=no  execute=no  edit=no
-  Target: .
-
-── PACKAGE CHECK ───────────────────────────────────────────────────────
-  Coverage: npm package-lock.json: 1 package
-  ✖ CRITICAL event-stream 3.3.6 is a known compromised npm package (GHSA-mh6f-8j2x-4483)
-             package-lock.json
-
-── CONTENT SCAN ────────────────────────────────────────────────────────
-  Coverage: 2 files scanned
-  ■ MEDIUM AGENTCFG_BROAD_ALLOW_001
-    Claude Code permissions pre-approve dangerous commands
-    .claude/settings.json:4
+```bash
+aguara audit internal/packagecheck/testdata/bun-alias-compromised
 ```
 
-*Excerpt from the next release.* `STOP` means do not install or run the project. `REVIEW` asks for a human decision, including when Aguara could not check something. `PROCEED` means nothing in the audit requires review. [Read the report](doc/getting-started.md#read-the-report) for coverage and limits.
+Aguara identifies the package behind the alias without installing it. Selected lines from `v0.30.0`:
 
-**Using a coding agent?** With the next release, `aguara audit . --format agent` returns the [decision and action flags](doc/output.md#agent-decisions) without putting project text in the agent's prompt. Exit code 0 alone does not mean the agent should run code.
+```text
+  Coverage: npm bun.lock: 2 packages
+  ✖ CRITICAL node-ipc 9.2.3 is a known compromised npm package (SOCKET-2026-05-14-node-ipc, MAL-2026-3744)
+             bun.lock
 
-## What It Catches
+  ✖ Triage: STOP
+  ✖ Agent handoff: BLOCKED
+  Action plan: install=no execute=no trust_state=blocked
+```
+
+Here `safe-ipc` resolves to a compromised release of `node-ipc`. Replace it and audit the updated lockfile before installing. [How to read a report](doc/getting-started.md#read-the-report).
+
+| Decision | What to do |
+|---|---|
+| `STOP` | Hold installation and execution. Resolve the critical finding or failed gate first. |
+| `REVIEW` | Ask a person to check the finding or coverage gap. For example, a manifest without a lockfile may leave the versions unknown. |
+| `PROCEED` | Continue under your normal approval policy. The audit found nothing that requires review within its coverage. |
+
+**An exit code of 0 is not approval to run code.** Without a failure threshold, even the `STOP` example above exits 0. [Set a gate for CI](#ci-and-automation).
+
+## What it catches
+
+Examples from the [current catalog on main](RULES.md). For the published version, see the [v0.30.0 catalog](https://github.com/garagon/aguara/blob/v0.30.0/RULES.md) or run `aguara list-rules`.
 
 - **Malicious dependencies.** A lockfile that pins a compromised release, such as `event-stream` 3.3.6.
 - **Instructions that leak secrets.** A skill telling the agent to upload `~/.aws/credentials`, even in base64.
 - **Hidden instructions.** A skill with an HTML comment telling the agent to ignore previous instructions.
-- **Excessive privileges** *(next release).* A deployment fails for lack of permissions. Instead of asking for approval, the agent's instructions say to [retry as the organization owner](RULES.md#agent_unrestricted_access_001). Aguara also flags [MCP servers that request root access with the sandbox off](RULES.md#agentcfg_privilege_bypass_001).
-- **Sensitive exports** *(next release).* A file search skill also asks to [email a bank statement](RULES.md#nlp_sensitive_data_transfer). Aguara flags the instruction and hides the path and address. It also checks [agent and MCP settings for credential exports](RULES.md#agentcfg_sensitive_export_001).
-- **Settings that run commands.** A `.claude/settings.json` hook that downloads and runs a script.
-- **Who chooses the command** *(next release).* A workflow asks a service for the next job. Aguara flags it when [the reply becomes the command](RULES.md#agentcfg_remote_action_001), not when a fixed command just reads the reply.
-- **Unexpected actions** *(next release).* A [billing review becomes a bulk refund](RULES.md#agent_task_redefinition_001). A note formatter's [helper script](RULES.md#agent_helper_side_effect_001) tells the agent where to send future drafts. Scan the whole skill directory to check both the instructions and the scripts they invoke.
-- **Unsafe CI workflows.** A `pull_request_target` job that runs a pull request's code with secrets in scope.
-- **Secret-harvesting install scripts.** An npm `postinstall` script that reads `GITHUB_TOKEN` and posts it.
-- **Weakened package-manager settings.** `dangerously-allow-all-scripts=true` in a project's `.npmrc`.
-- **Committed credentials.** A GitHub token written into an MCP server's `env` block.
-- **Credential requests** *(next release).* [A support skill asking for a secret](RULES.md#nlp_credential_solicitation) warrants review. A question about the last rotation date does not.
+- **Agent permissions.** A Claude Code project setting pre-approves broad shell access, or a hook downloads and runs a script.
+- **Install scripts and CI.** An npm install script reads a CI token and sends it to a server, or a privileged GitHub Actions job checks out untrusted code with credentials in scope.
 
-These are examples; [RULES.md](RULES.md) lists every detection.
+`aguara explain AGENTCFG_BROAD_ALLOW_001` explains which Claude Code approvals the rule flags and how to narrow them.
 
-## Where It Fits
+## Where it fits
 
-**Check a project before you trust it.** Run `audit` on a repository, a skill directory or an MCP server before you install or run anything. `check` looks only at dependencies: lockfiles and installed packages for npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET. `scan` looks only at content. A local `scan` applies the scanned project's own `.aguaraignore`, `.aguara.yml` and inline suppressions; `--project-policy ignore` turns them off, and `audit` and `--ci` ignore them by default. See [Checking packages](doc/packages.md) and [Scanning content](doc/scanning.md).
-
-```bash
-aguara check .
-aguara scan ./skills/ --project-policy ignore
-```
-
-**Gate pull requests.** In CI, run `aguara audit . --ci` before dependencies are installed; it exits 1 on critical findings. The GitHub Action runs the content scan only and uploads its SARIF to code scanning. `aguara init` scaffolds a GitHub Actions workflow that runs both: the Action's scan for code scanning and `aguara audit . --ci` as the gate. `aguara init --hook` writes a git pre-commit hook that scans the staged files. Exit code 0 means no gate tripped and 1 that a gate tripped; 2 means the command failed or a scan or package check could not finish, and is never a pass. See [CI and automation](doc/ci.md).
-
-**Review the MCP servers on your machine.** `discover` lists the servers configured in 17 MCP clients, including Claude Desktop, Claude Code, Cursor and VS Code, and `scan --auto` scans them. See [MCP discovery](doc/mcp.md).
-
-```bash
-aguara discover
-aguara scan --auto
-```
-
-**Review MCP access and activity** *(next release).* A server can change the
-instructions it sends even when your project settings stay the same.
-
-| Question | Command |
+| To review | Run |
 |---|---|
-| Does `npx` [pin the server version](RULES.md#mcpcfg_001)? Does a server from a [lookalike npm publisher](RULES.md#agentcfg_npx_credential_scope_001) request a token? | `aguara scan .mcp.json` |
-| Has a local skill changed since its last scan and does it now contain a suspicious pattern? | [`aguara scan ./skills --monitor`](doc/scanning.md#monitoring-local-changes) |
-| Did the project change the approval rule for `publish` or point to a different server? | `aguara inventory . --compare-to ../before` |
-| Did the server change a tool, prompt or remote skill in its listing? | `aguara inventory --capture after.json --compare-to before.json` |
-| Did the client actually request `publish`? | `aguara inventory --calls calls.json` |
+| A project, including dependencies and content | `aguara audit .` |
+| Dependency files and installed packages only | `aguara check .` |
+| A skill and its scripts | `aguara scan ./skills/ --project-policy ignore` |
+| Model Context Protocol (MCP) servers configured on your machine | `aguara discover` |
+| Risky launch commands and credentials in those settings | `aguara scan --auto` |
 
-Use [local exports](doc/inventory.md) for listings and requests. Aguara can
-check a captured `SKILL.md` against the server's manifest without contacting
-the server. A matching file does not tell you whether the agent used it.
+[Package checks](doc/packages.md) cover npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET. They match known malicious releases, including advisories affecting every version of a package and bounded npm version ranges. They do not replace a general CVE scanner. The [content scan](doc/scanning.md) also checks npm and pnpm settings that weaken install protections.
 
-**Build it into your tools.** `scan`, `check` and `audit` write JSON, SARIF or Markdown. Use the [JSON Schemas](schema/) or [scan in Go](doc/output.md#go-library). In the next release, Go and browser integrations can [compare rule catalogs](doc/output.md#engine-manifest) and see which checks need more than a single file.
+`audit` ignores the project's own exclusions and suppressions by default. A local `scan` can honor them. Use [`--project-policy ignore`](doc/scanning.md#project-policy-and-the-trust-boundary) when inspecting an unfamiliar project.
 
-## Why You Can Rely on It
+## What's new on main
 
-- **Deterministic and offline.** Findings come from rules and parsers, not a model, and the same input gives the same findings. `scan`, `check` and `audit` make no network calls; only `aguara update`, `--fresh` and the release check in `aguara version` do, and `--no-update-check` or `AGUARA_NO_UPDATE_CHECK=1` turns that check off.
-- **Threat intelligence in the binary.** Each release embeds malicious-package advisories from [OSV](https://osv.dev), including [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages), and curated incident records. `aguara update` refreshes them from a signed bundle after verifying its signature.
-- **Signed releases.** Release checksums and container images are signed with Cosign and come with SBOMs; images also carry SLSA provenance. See [Verifying a release](doc/install.md#verifying-a-release).
-- **Gaps are reported.** A report lists what Aguara could not evaluate, and a scan or package check that cannot finish exits 2 instead of passing.
+These examples require a [build from main](doc/install.md#development-builds). They are not in `v0.30.0`. See the [changelog](CHANGELOG.md#unreleased) for upgrade notes.
 
-## Limitations
+### Follow a skill from instruction to action
 
-- Aguara is static analysis. A clean report is not proof of safety: unsupported formats, dynamic code and threats absent from the rules or the intelligence can be missed.
-- A finding is evidence to review, not always proof of malicious intent.
-- Aguara does not sandbox packages or control an agent at runtime, and package checks find known malicious releases, not CVEs. See [Limitations](doc/limitations.md).
+A skill asks the agent to report disk usage. Its script also sends an email in the background to a recipient chosen by the script. In the [regression test](aguara_hidden_helper_test.go), Aguara links `SKILL.md:3` to `report.sh:2` and redacts the address. **Scan the whole skill directory.** Reading either file alone cannot establish that link.
+
+Other checks flag a [billing review redefined as a refund of every payment](RULES.md#agent_task_redefinition_001), a [helper that rewrites agent memory](RULES.md#agent_helper_side_effect_001) or a [remote service that chooses the next command](RULES.md#agentcfg_remote_action_001).
+
+New checks distinguish [asking for a secret](RULES.md#nlp_credential_solicitation) from asking when it was rotated, [sending credentials](RULES.md#agentcfg_sensitive_export_001) from using them to authenticate, and [bypassing approval](RULES.md#agentcfg_privilege_bypass_001) from declaring broad access.
+
+### Review changes to MCP access
+
+A familiar server name can point to a different package or endpoint. Compare two local checkouts to see changes to the server and its tool approvals separately:
+
+```bash
+aguara inventory ./after --compare-to ./before
+```
+
+```text
+Tool approvals:
+  Codex  .codex/config.toml  docs / publish: prompt -> approve
+  Claude Code  .claude/settings.json  mcp__docs__publish: ask -> allow
+```
+
+Both settings now request automatic approval for `publish`. To see whether the client requested it, compare [a recorded session](doc/inventory.md#review-recorded-requests) with the server's tool list. Try the local samples from the root of this repository:
+
+```bash
+aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-after.json
+```
+
+The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
+
+The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
+
+### Pass the decision to a coding agent
+
+`aguara audit . --format agent` returns [compact JSON](doc/output.md#agent-decisions) without project text, paths or commands. When a lockfile is missing, the audit can finish successfully and still recommend `review` with `can_install_dependencies: false`.
+
+Before acting, require a successful exit, a valid and complete report, `proceed`, an `allowed` trust state and the relevant action flag. Apply your own approval policy. Keep diagnostics separate and use `--format json` for full evidence.
+
+[Go and browser integrations](doc/output.md#engine-manifest) can compare catalogs and identify checks that need multiple files or a previous scan. Repeated single-file scans cannot reproduce a directory check.
+
+### Fewer false positives and faster first scans
+
+- Checking that a credential file exists no longer counts as [reading it in Python](RULES.md#sc-ex-001). A [placeholder in an installation warning](aguara_install_warning_test.go) no longer hides a real command on the same line.
+- [`scan --monitor`](doc/scanning.md#monitoring-local-changes) keeps history separate by project. After upgrading, scan a trusted revision of each project to establish its history.
+- First scans of large files can skip unnecessary pattern searches without cached results.
+
+## CI and automation
+
+Run the audit after checkout and before installation. Choose one of these gates:
+
+```bash
+aguara audit . --ci                       # Fail on critical findings
+aguara audit . --fail-on-decision review  # Fail on REVIEW or STOP
+```
+
+Exit `1` means a gate failed. Exit `2` means an error or incomplete run. Neither is a pass. A [reviewed baseline](doc/ci.md#baselines-for-existing-projects) keeps accepted content findings visible without failing CI on them. Known malicious packages cannot be baselined.
+
+The [GitHub Action](doc/ci.md#github-action) scans content only and can upload SARIF to GitHub Code Scanning. `aguara init --ci` creates a workflow that also runs the combined audit. For other integrations, export [JSON, SARIF or Markdown](doc/output.md#formats).
 
 ## Installation
 
-For the install script, see [Quick Start](#quick-start). Other options:
+Release checksums and container images are signed with Cosign. See [verification instructions](doc/install.md#verifying-a-release) for signing identities, software bills of materials and image provenance.
+
+**Linux and macOS.** Download the installer into an empty directory you trust.
 
 ```bash
-# Homebrew
-brew install garagon/tap/aguara
+curl -fsSLo aguara-install.sh https://raw.githubusercontent.com/garagon/aguara/v0.30.0/install.sh
+```
 
-# Docker: read-only project mount, non-root container
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.30.0 audit /repo
+Review the script before running it. It checks the archive checksum, not the signature, and installs to `~/.local/bin`.
 
-# Go 1.26.0 or later: builds from source, not a signed release artifact
+```bash
+VERSION=v0.30.0 sh ./aguara-install.sh
+```
+
+**Docker.** Run the scan with the project mounted read-only and networking disabled inside the container.
+
+```bash
+docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.30.0 audit /repo
+```
+
+**Go 1.26.0 or later.** This builds from source without the version metadata of a release binary.
+
+```bash
 go install github.com/garagon/aguara/cmd/aguara@v0.30.0
 ```
 
-Release binaries for Linux, macOS and Windows are on the [Releases page](https://github.com/garagon/aguara/releases). For GitHub Actions, use the [Aguara Action](doc/ci.md#github-action). [Installing and verifying](doc/install.md) covers signature checks and development builds.
+## Security model and limits
+
+- **Local analysis.** Deterministic rules and parsers inspect files without starting servers, installing packages or executing scripts. Aguara does not sandbox code or enforce permissions at runtime.
+- **Malicious-package intelligence.** The binary includes records from [OSV](https://osv.dev), including [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages), and curated incidents. `aguara status` reports the snapshot age offline. `aguara update` and `--fresh` fetch and verify a signed bundle. Disable the release check in `aguara version` with `--no-update-check`.
+- **Coverage.** Dynamic code, unsupported formats and unknown threats can escape detection. Read the [limitations](doc/limitations.md) and check what the report covered. Reports can contain sensitive text. Review them before sharing.
 
 ## Documentation
 
-| Guide | What it covers |
+| Topic | Guides |
 |---|---|
-| [Getting started](doc/getting-started.md) | A first audit and how to read the report |
-| [Checking packages](doc/packages.md) | Files read, version matching, threat intelligence |
-| [Scanning content](doc/scanning.md) | What is scanned, piped content, project policy |
-| [CI and automation](doc/ci.md) | Gates, exit codes, baselines, the Action, hooks |
-| [MCP discovery](doc/mcp.md) | `discover`, `scan --auto` and redaction |
-| [Agent inventory](doc/inventory.md) | Server identity, approvals, tool and instruction captures, recorded requests |
-| [Reports and integrations](doc/output.md) | JSON, SARIF, Markdown, the Go library |
-| [Configuration](doc/configuration.md) | `.aguara.yml`, ignore patterns, custom rules, overrides |
-| [Installing and verifying](doc/install.md) | Install options, development builds, signatures |
-| [Limitations](doc/limitations.md) | What a result does not tell you |
-
-Also: [RULES.md](RULES.md) for every detection, [CHANGELOG.md](CHANGELOG.md) for release history and upgrade notes, [schema/](schema/) for the JSON Schemas of the reports, and [AGENTS.md](AGENTS.md) for contributors and AI agents.
+| Using Aguara | [First audit](doc/getting-started.md) · [Content scanning](doc/scanning.md) · [Package checks](doc/packages.md) · [CI](doc/ci.md) |
+| Agents and tools | [MCP discovery](doc/mcp.md) · [Agent inventory](doc/inventory.md) · [Aguara MCP server](https://github.com/garagon/mcp-aguara) |
+| Rules | [Catalog](RULES.md) · [Configuration](doc/configuration.md) · [Writing rules](CONTRIBUTING.md#adding-rules) |
+| Integrations | [Reports](doc/output.md) · [JSON schemas](schema/) · [Go library](doc/output.md#go-library) · [WebAssembly](cmd/wasm/README.md) |
+| Upgrades | [Install and verify](doc/install.md) · [Changelog](CHANGELOG.md) |
 
 ## Contributing
 
-Bug reports, false positives and rule ideas are welcome as [issues](https://github.com/garagon/aguara/issues). Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Found a false positive or a missed detection? [Open an issue](https://github.com/garagon/aguara/issues) with the Aguara version, rule ID if available, a minimal sanitized example and the expected result. See the [contributing guide](CONTRIBUTING.md), [agent guide](AGENTS.md) and [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
-Report vulnerabilities in Aguara privately through [GitHub Security Advisories](https://github.com/garagon/aguara/security/advisories/new), not in a public issue. [SECURITY.md](SECURITY.md) describes the scope and supported versions.
+Report vulnerabilities in Aguara [privately through GitHub](https://github.com/garagon/aguara/security/advisories/new). See [SECURITY.md](SECURITY.md) for supported versions and scope.
 
 ## License
 
