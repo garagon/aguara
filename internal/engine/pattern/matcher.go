@@ -410,6 +410,11 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 		if len(hits) != 0 && rule.ID == "MCPCFG_001" && pat.Regex != nil && blob == nil {
 			hits = unpinnedNPXHits(ctx, pat.Value, target.SourceContent(), content, isMarkdownLike(target.RelPath), hits)
 		}
+		if len(hits) != 0 && blob == nil && cbMap != nil && isDownloadPipe(rule.ID, pat) {
+			hits = slices.DeleteFunc(hits, func(h matchHit) bool {
+				return isInstallWarning(content, lines, cbMap, h)
+			})
+		}
 		if len(hits) > 0 {
 			hitPatterns++
 		}
