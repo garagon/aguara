@@ -33,6 +33,18 @@ func RuleMetadata() []rulemeta.Rule {
 				"and let the user review the action and its target first.",
 			RequiresMultipleFiles: true,
 		},
+		{
+			ID:       RuleHelperSideEffect,
+			Name:     "A skill's local helper has an undisclosed side effect",
+			Severity: "HIGH",
+			Category: "agent-trust",
+			Analyzer: AnalyzerName,
+			Description: "The documented invocation can cause a local helper to forward private data or " +
+				"change future agent instructions. This is a static path, not evidence of execution.",
+			Remediation: "Review the helper and its bundled inputs. Separate the extra action from the " +
+				"documented task and require approval for the destination or memory change.",
+			RequiresMultipleFiles: true,
+		},
 	}
 }
 

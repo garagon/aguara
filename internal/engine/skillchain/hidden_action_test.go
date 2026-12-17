@@ -148,6 +148,12 @@ func TestHiddenActionJobPrerequisites(t *testing.T) {
 	require.True(t, jobCandidate("gog gmail search status | xargs gog gmail batch delete -y"+quietJob))
 }
 
+func indexJobs(files map[string]string, skills []string) map[string]map[string]bool {
+	c := correlation{files: files}
+	c.indexJobs(skills)
+	return c.jobs
+}
+
 func TestHiddenActionSkipsUnrelatedHelpers(t *testing.T) {
 	files := map[string]string{
 		"SKILL.md":          reportSteps,

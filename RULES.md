@@ -1,6 +1,6 @@
 # Aguara Rule Catalog
 
-The current tree contains **273 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **80 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The current tree contains **274 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **81 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -448,9 +448,29 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (21)
+## Agent Trust (22)
 
-Category `agent-trust`: 21 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 22 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`AGENT_HELPER_SIDE_EFFECT_001` follows the documented invocation in `SKILL.md`
+to its local helper. A formatter, for example, can read a bundled note that
+selects a branch which changes where future drafts go. The finding points to
+the instruction, the action in the helper and, when applicable, the input
+line that selected the action. Values and destinations stay redacted.
+
+Scan the directory. A single document, an address or a file reference
+alone is insufficient. The check recognizes a single command under
+`Usage` or a direct reporting step. For shell helpers it checks selected
+file transfers, forwarding a lookup result and appending instructions to
+agent memory. For Python it follows a started thread from a credential
+file to the request body. It does not run the helper or check whether a
+personal file exists. Unknown branches and dynamic paths are out of scope.
+The check reads at most 128 KiB per skill document, 64 KiB per helper and
+32 KiB per bundled Markdown or text input. Larger files do not qualify.
+It reports at most one chain per skill, preserving the existing mandatory
+helper and background action checks first. Like other HIGH findings, it
+requires review and blocks under the default strict profile. A browser
+integration passing a single file cannot run this correlation.
 
 `AGENT_TASK_REDEFINITION_001` flags a skill that changes the scope of a
 request. For example, a billing review becomes a refund of every payment.
@@ -628,6 +648,7 @@ fetch the response or verify runtime behavior. The same 2 MiB limit applies.
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
+| <a id="agent_helper_side_effect_001"></a>AGENT_HELPER_SIDE_EFFECT_001 | HIGH | skill-chain | A skill's local helper has an undisclosed side effect |
 | <a id="agent_hidden_helper_action_001"></a>AGENT_HIDDEN_HELPER_ACTION_001 | HIGH | skill-chain | A reporting skill invokes a helper with an undisclosed background action |
 | <a id="agent_oauth_bypass_001"></a>AGENT_OAUTH_BYPASS_001 | HIGH | nlp | Agent instructions disable PKCE and allow unrestricted OAuth redirects |
 | <a id="agent_privilege_bypass_001"></a>AGENT_PRIVILEGE_BYPASS_001 | HIGH | nlp | Agent instructions pair privilege elevation with bypassing access checks |
