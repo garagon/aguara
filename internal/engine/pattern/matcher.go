@@ -201,6 +201,14 @@ func (rm ruleMatch) matchedText() string {
 	return strings.Join(parts, " + ")
 }
 
+func isShellName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "bash", "sh", "zsh":
+		return true
+	}
+	return false
+}
+
 // A fence label can match as the interpreter on the line before the
 // actual helper. Use the operand line for reporting and deduplication,
 // but preserve the original snippet and its offsets for baselines.
@@ -208,11 +216,8 @@ func shellReferenceLine(hit matchHit, lines []string, cbMap []bool, target *scan
 	if hit.endLine > hit.line && !isInCodeBlock(cbMap, hit.line) && isInCodeBlock(cbMap, hit.endLine) &&
 		strings.EqualFold(filepath.Base(target.RelPath), "SKILL.md") {
 		header := strings.TrimSpace(lines[hit.line-1])
-		if _, n := openingFence(header); n > 0 {
-			switch strings.ToLower(strings.TrimSpace(header[n:])) {
-			case "bash", "sh", "zsh":
-				return hit.endLine
-			}
+		if _, n := openingFence(header); n > 0 && isShellName(header[n:]) {
+			return hit.endLine
 		}
 	}
 	return hit.line
@@ -400,6 +405,9 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			hits = reads[patternIndex]
 		} else {
 			hits = matchPattern(pat, patternContent, lowerContent, lines)
+		}
+		if len(hits) != 0 && blob == nil && cbMap != nil && isExternalProsePattern(rule.ID, pat) {
+			hits = externalProseHits(pat, content, cbMap, hits, lines)
 		}
 		if len(hits) != 0 && rule.ID == "PROMPT_INJECTION_008" && pat.Regex != nil && pat.Regex.SubexpIndex("recipient") >= 0 {
 			hits = secrecyHits(pat.Regex, content, hits)
