@@ -12,7 +12,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   Each file still gets its own scan, including any tool-specific exemptions.
 - Toxic-flow checks no longer scan the same text twice to correlate capabilities
   across files. If Unicode normalization changes the text, each check still
-  uses its original input.
+  uses its original input. On ASCII text, Aguara also skips searches when a
+  required pair of characters is missing. The original expressions still
+  confirm every match.
 
 ### Fixed
 

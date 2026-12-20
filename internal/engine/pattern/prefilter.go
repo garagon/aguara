@@ -38,15 +38,12 @@ type requirement struct {
 	children []*requirement
 }
 
-func (r *requirement) possible(s *searchState) bool {
+func (r *requirement) possible(has func(int) bool) bool {
 	if len(r.children) == 0 {
-		if r.keyword == nonASCIILiteral {
-			return s.nonASCII
-		}
-		return s.first(r.keyword) >= 0
+		return has(r.keyword)
 	}
 	for _, c := range r.children {
-		if c.possible(s) == r.any {
+		if c.possible(has) == r.any {
 			return r.any
 		}
 	}
@@ -206,11 +203,16 @@ func buildPrefilter(compiled []*rules.CompiledRule) *prefilter {
 		}
 		p.plans[rule] = plans
 	}
-	p.words = make([]string, len(kw))
-	for word, i := range kw {
-		p.words[i] = word
-	}
+	p.words = kw.words()
 	return p
+}
+
+func (kw keywordIndex) words() []string {
+	words := make([]string, len(kw))
+	for word, i := range kw {
+		words[i] = word
+	}
+	return words
 }
 
 func (kw keywordIndex) regexPlan(expr *regexp.Regexp) patternPlan {
@@ -280,7 +282,12 @@ func (s *searchState) possible(ctx context.Context, plan *patternPlan) bool {
 	if plan.required == nil {
 		return true
 	}
-	if !plan.required.possible(s) {
+	if !plan.required.possible(func(id int) bool {
+		if id == nonASCIILiteral {
+			return s.nonASCII
+		}
+		return s.first(id) >= 0
+	}) {
 		return false
 	}
 	if plan.probe == nil || len(s.text) < minProbeBytes || len(s.text) != len(s.lower.text) {
