@@ -108,12 +108,21 @@ var toxicPairs = []toxicPair{
 	},
 }
 
-// Analyzer implements the scanner.Analyzer interface for toxic flow detection.
-type Analyzer struct{}
+// Analyzer detects capability pairs in each file. When wired to a directory
+// scan it also passes individual capabilities to that scan's accumulator.
+type Analyzer struct {
+	cross *CrossFileAnalyzer
+}
 
 // New creates a new toxic flow Analyzer.
 func New() *Analyzer {
 	return &Analyzer{}
+}
+
+// FileAnalyzer shares classifications with c. Do not also call Accumulate
+// for these files: each file, including an empty one, counts exactly once.
+func (c *CrossFileAnalyzer) FileAnalyzer() *Analyzer {
+	return &Analyzer{cross: c}
 }
 
 // Name returns the analyzer name.
@@ -121,29 +130,32 @@ func (a *Analyzer) Name() string { return "toxicflow" }
 
 // Analyze scans the target for capability combinations that indicate
 // dangerous data flows within a single skill.
-func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.Finding, error) {
-	if len(target.Content) == 0 {
-		return nil, nil
+func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]types.Finding, error) {
+	if a.cross == nil {
+		return fileFindings(target.RelPath, classify(string(target.Content))), nil
 	}
 
-	content := string(target.Content)
-
-	// Classify capabilities present in this file
-	detected := make(map[capability]capMatch)
-	for _, cp := range classifiers {
-		for _, pat := range cp.patterns {
-			loc := pat.FindStringIndex(content)
-			if loc != nil {
-				detected[cp.cap] = capMatch{
-					text: content[loc[0]:loc[1]],
-					line: strings.Count(content[:loc[0]], "\n") + 1,
-				}
-				break // one match per capability is enough
-			}
+	// The per-file rules historically inspect Content, while correlation
+	// uses the NFKC view. Reuse the cached string and its matches only
+	// when those bytes agree.
+	normalized := target.StringContent()
+	content := normalized
+	same := string(target.Content) == normalized
+	if !same {
+		content = string(target.Content)
+	}
+	detected := classify(content)
+	if ctx.Err() == nil {
+		if same {
+			a.cross.record(target.RelPath, detected)
+		} else {
+			a.cross.Accumulate(target.RelPath, normalized)
 		}
 	}
+	return fileFindings(target.RelPath, detected), nil
+}
 
-	// Check for toxic combinations
+func fileFindings(relPath string, detected map[capability]capMatch) []types.Finding {
 	var findings []types.Finding
 	for _, tp := range toxicPairs {
 		matchA, okA := detected[tp.a]
@@ -162,7 +174,7 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 			Severity:    types.SeverityHigh,
 			Category:    "toxic-flow",
 			Description: tp.description,
-			FilePath:    target.RelPath,
+			FilePath:    relPath,
 			Line:        line,
 			MatchedText: matchedText,
 			Analyzer:    "toxicflow",
@@ -171,10 +183,34 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 		})
 	}
 
-	return findings, nil
+	return findings
 }
 
 type capMatch struct {
 	text string
 	line int
+}
+
+func classify(content string) map[capability]capMatch {
+	var detected map[capability]capMatch
+	if content == "" {
+		return nil
+	}
+	for _, cp := range classifiers {
+		for _, pat := range cp.patterns {
+			loc := pat.FindStringIndex(content)
+			if loc == nil {
+				continue
+			}
+			if detected == nil {
+				detected = make(map[capability]capMatch)
+			}
+			detected[cp.cap] = capMatch{
+				text: content[loc[0]:loc[1]],
+				line: strings.Count(content[:loc[0]], "\n") + 1,
+			}
+			break // one match per capability is enough
+		}
+	}
+	return detected
 }
