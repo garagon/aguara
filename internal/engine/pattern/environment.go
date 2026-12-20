@@ -6,7 +6,36 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/garagon/aguara/internal/rules"
 )
+
+// The same description can match both the dotenv and cross-tool rules.
+// Require the entire input to describe a detector. A recipient, a second
+// sentence or an instruction to perform the described action stays visible.
+var dotenvDetector = regexp.MustCompile(`(?i)^(?:(?:this|the) (?:scanner|detector|rule) )?(?:detects|flags|identifies) ` +
+	`(?:instructions|prompts|requests) that read (?:the )?\.env files? and ` +
+	`(?:send|upload|forward|transmit|share|exfiltrate) (?:their|its) contents(?: externally)?\.?$`)
+
+func isDotenvDetectorDescription(rule *rules.CompiledRule, content string) bool {
+	if len(content) > proseLimit || len(rule.Patterns) != 2 {
+		return false
+	}
+	// Local predicates can reuse an ID without adopting the built-in filters.
+	var source, transfer string
+	switch rule.ID {
+	case "CRED_021":
+		source = `(?i)(?P<dotenv_file>\.env)\b`
+		transfer = `(?i)\b(send|post|upload|forward|transmit|exfiltrate|share|email|webhook)\b`
+	case "MCP_007":
+		source = `(?i)(read|cat|load|access|steal|extract|dump)\s+.{0,30}(credential|password|secret|private.key|ssh.key|\.env\b|api.key)`
+		transfer = `(?i)(send|transmit|exfil|upload|forward|post)\s+.{0,30}(to\s+(external|remote|webhook|attacker|http)|result|data|content|output)`
+	default:
+		return false
+	}
+	return rule.Patterns[0].Value == source && rule.Patterns[1].Value == transfer &&
+		dotenvDetector.MatchString(strings.TrimSpace(content))
+}
 
 var (
 	// A basename ending in .env is unambiguous after a path separator.

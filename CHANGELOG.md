@@ -11,6 +11,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   arguments. It distinguishes "Do not share it" from a request to send a
   `.env` file, uses the same five-line window as plain text, and reports the
   line in the original document.
+- Scanning the plain-text description of `CRED_021` no longer triggers
+  `CRED_021` or `MCP_007`. A separate instruction to send the file still
+  triggers detection, even on the same line.
 
 ## [0.31.0] - 2026-12-17
 
