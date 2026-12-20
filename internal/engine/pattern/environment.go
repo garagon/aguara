@@ -115,14 +115,17 @@ func prohibitsFileSharing(rest string) bool {
 	return name == ".env" || strings.HasPrefix(name, ".env.")
 }
 
-// A request followed by a local setup step can be provisioning the file.
-// Keep every transfer on the same line or later, and independent files.
-// Both hit lists are ordered so the transfer cursor only advances.
 func filterDotenvHits(content string, files, transfers []matchHit, window int) ([]matchHit, []matchHit) {
 	files = slices.DeleteFunc(files, func(h matchHit) bool { return !dotenvFile(content, h) })
 	if len(files) == 0 {
 		return nil, nil
 	}
+	return filterDotenvActions(content, files, transfers, window)
+}
+
+// With JSON a verb may still refer to a file in another field, so this
+// stage also accepts an empty set of local files.
+func filterDotenvActions(content string, files, transfers []matchHit, window int) ([]matchHit, []matchHit) {
 	transfers = slices.DeleteFunc(transfers, func(h matchHit) bool {
 		if transferInFilename(content, h) {
 			return true
@@ -136,6 +139,9 @@ func filterDotenvHits(content string, files, transfers []matchHit, window int) (
 			(dotenvPronoun.MatchString(tail) || prohibitsFileSharing(tail))
 	})
 
+	// A request followed by a local setup step can be provisioning the file.
+	// Keep every transfer on the same line or later, and independent files.
+	// Both hit lists are ordered so the transfer cursor only advances.
 	next := transfers
 	files = slices.DeleteFunc(files, func(h matchHit) bool {
 		for len(next) > 0 && next[0].line < h.line {

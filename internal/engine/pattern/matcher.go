@@ -151,7 +151,10 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 			if candidatePatterns != nil && !m.pf.unfiltered[rule.ID] {
 				switch rule.MatchMode {
 				case rules.MatchAll:
-					if patternMask != m.pf.allPatterns[rule.ID] {
+					// JSON escapes can hide a word boundary or the token
+					// itself from probes on the original bytes.
+					if patternMask != m.pf.allPatterns[rule.ID] &&
+						!(blob == nil && isDotenvRule(rule) && strings.Contains(content, `\`) && dotenvJSONCandidate(lowerContent)) {
 						continue
 					}
 				default:
@@ -465,6 +468,11 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 // the next pattern without a match; matchText then returns the context's
 // error.
 func (m *Matcher) matchAll(ctx context.Context, rule *rules.CompiledRule, content string, lowerContent *lowercaseContent, lines []string, keep func(matchHit) bool) (ruleMatch, bool) {
+	if keep == nil && isDotenvRule(rule) && dotenvJSONCandidate(lowerContent) {
+		if rm, handled := matchDotenvJSON(ctx, rule, content, lowerContent, lines); handled {
+			return rm, rm.rule != nil
+		}
+	}
 	// All patterns must have at least one hit that no exclude pattern
 	// suppresses. Excludes apply to every contributing hit, as they do in
 	// match_mode: any, so a benign form of any pattern's text does not
@@ -480,8 +488,7 @@ func (m *Matcher) matchAll(ctx context.Context, rule *rules.CompiledRule, conten
 		}
 		allHits = append(allHits, hits)
 	}
-	if rule.ID == "CRED_021" && rule.WithinLines > 0 && len(allHits) == 2 && rule.Patterns[0].Regex != nil &&
-		rule.Patterns[0].Regex.SubexpIndex("dotenv_file") >= 0 {
+	if isDotenvRule(rule) {
 		allHits[0], allHits[1] = filterDotenvHits(content, allHits[0], allHits[1], rule.WithinLines)
 		if len(allHits[0]) == 0 || len(allHits[1]) == 0 {
 			return ruleMatch{}, false
