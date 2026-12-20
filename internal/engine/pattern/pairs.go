@@ -14,6 +14,15 @@ type PairIndex [32]uint32
 // Build resets the index for one input. If any byte is non-ASCII, callers
 // must run all expressions: Unicode simple folding can introduce ASCII hits.
 func (p *PairIndex) Build(text string) bool {
+	return buildPairs(p, text)
+}
+
+// BuildBytes has the same fallback contract as Build, without copying the input.
+func (p *PairIndex) BuildBytes(text []byte) bool {
+	return buildPairs(p, text)
+}
+
+func buildPairs[T string | []byte](p *PairIndex, text T) bool {
 	*p = PairIndex{}
 	for i := 0; i < len(text); i++ {
 		if text[i] >= utf8.RuneSelf {
