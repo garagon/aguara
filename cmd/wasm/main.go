@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"syscall/js"
 
 	"github.com/garagon/aguara"
@@ -36,14 +37,7 @@ func scanContent(this js.Value, args []js.Value) any {
 	if len(args) < 2 {
 		return jsError("aguaraScanContent requires 2 arguments: content, filename")
 	}
-	content := args[0].String()
-	filename := args[1].String()
-	opts := parseOptions(args, 2)
-	opts = append(opts, aguara.WithUntrustedTarget())
-
-	return newPromise(func() (any, error) {
-		return aguara.ScanContent(context.Background(), content, filename, opts...)
-	})
+	return scan(args[0].String(), args[1].String(), "", parseOptions(args, 2))
 }
 
 // aguaraScanContentAs(content, filename, toolName, [options]) -> Promise<JSON>
@@ -51,14 +45,49 @@ func scanContentAs(this js.Value, args []js.Value) any {
 	if len(args) < 3 {
 		return jsError("aguaraScanContentAs requires 3 arguments: content, filename, toolName")
 	}
-	content := args[0].String()
-	filename := args[1].String()
-	toolName := args[2].String()
-	opts := parseOptions(args, 3)
-	opts = append(opts, aguara.WithUntrustedTarget())
+	return scan(args[0].String(), args[1].String(), args[2].String(), parseOptions(args, 3))
+}
 
+type scanOptions struct {
+	minSeverity aguara.Severity
+	profile     aguara.ScanProfile
+}
+
+// Keep one compiled scanner per module, not one per possible option pair.
+// Only construction is serialized; each scan gets its own request pipeline.
+type scannerCache struct {
+	mu      sync.Mutex
+	opts    scanOptions
+	scanner *aguara.Scanner
+}
+
+func (c *scannerCache) get(opts scanOptions) (*aguara.Scanner, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.scanner != nil && c.opts == opts {
+		return c.scanner, nil
+	}
+	sc, err := aguara.NewScanner(
+		aguara.WithUntrustedTarget(),
+		aguara.WithMinSeverity(opts.minSeverity),
+		aguara.WithScanProfile(opts.profile),
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.opts, c.scanner = opts, sc
+	return sc, nil
+}
+
+var browserScanner scannerCache
+
+func scan(content, filename, toolName string, opts scanOptions) js.Value {
 	return newPromise(func() (any, error) {
-		return aguara.ScanContentAs(context.Background(), content, filename, toolName, opts...)
+		sc, err := browserScanner.get(opts)
+		if err != nil {
+			return nil, err
+		}
+		return sc.ScanContentAs(context.Background(), content, filename, toolName)
 	})
 }
 
@@ -111,32 +140,32 @@ func version(this js.Value, args []js.Value) any {
 
 // parseOptions extracts scan options from a JS object argument at the given index.
 // Supported fields: minSeverity (string), profile (string).
-func parseOptions(args []js.Value, idx int) []aguara.Option {
+func parseOptions(args []js.Value, idx int) scanOptions {
+	var opts scanOptions
 	if len(args) <= idx || args[idx].IsUndefined() || args[idx].IsNull() {
-		return nil
+		return opts
 	}
 	obj := args[idx]
-	var opts []aguara.Option
 
 	if sev := obj.Get("minSeverity"); !sev.IsUndefined() && !sev.IsNull() {
 		switch sev.String() {
 		case "low":
-			opts = append(opts, aguara.WithMinSeverity(aguara.SeverityLow))
+			opts.minSeverity = aguara.SeverityLow
 		case "medium":
-			opts = append(opts, aguara.WithMinSeverity(aguara.SeverityMedium))
+			opts.minSeverity = aguara.SeverityMedium
 		case "high":
-			opts = append(opts, aguara.WithMinSeverity(aguara.SeverityHigh))
+			opts.minSeverity = aguara.SeverityHigh
 		case "critical":
-			opts = append(opts, aguara.WithMinSeverity(aguara.SeverityCritical))
+			opts.minSeverity = aguara.SeverityCritical
 		}
 	}
 
 	if profile := obj.Get("profile"); !profile.IsUndefined() && !profile.IsNull() {
 		switch profile.String() {
 		case "content-aware":
-			opts = append(opts, aguara.WithScanProfile(aguara.ProfileContentAware))
+			opts.profile = aguara.ProfileContentAware
 		case "minimal":
-			opts = append(opts, aguara.WithScanProfile(aguara.ProfileMinimal))
+			opts.profile = aguara.ProfileMinimal
 		}
 	}
 

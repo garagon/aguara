@@ -4,6 +4,18 @@ This directory contains the bundled WASM example and its browser tests. Node
 and Playwright are test dependencies only; the example has no new runtime
 dependency.
 
+## Scanning multiple files
+
+Keep the same WASM instance alive for a batch. The first scan compiles the
+rules. Later calls to `aguaraScanContent` and `aguaraScanContentAs` reuse that
+scanner until the effective `profile` or `minSeverity` changes. Only the most
+recent configuration is cached. Switching back recompiles the rules.
+
+The cache holds compiled rules, not files or results. Each call evaluates its
+own content, filename and tool. For example, an exemption for `WebFetch`
+does not carry over to an unscoped scan. Reuse does not link files or
+enable multi-file detections.
+
 ## Report the loaded engine
 
 After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the
@@ -55,7 +67,7 @@ Without `AGUARA_WASM`, the integration test is explicitly skipped. The WASM UI
 workflow builds the binary and runs both test paths. Tests use one Chromium
 instance and run sequentially; they are not fuzzing, load tests, or benchmarks.
 
-## Promise lifecycle tests
+## Scanner and Promise lifecycle tests
 
 The Go tests in this directory run as WASM under Node, not as native Go tests.
 From the repository root:
@@ -66,9 +78,9 @@ GOMAXPROCS=1 GOMEMLIMIT=768MiB GOOS=js GOARCH=wasm \
   -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./cmd/wasm
 ```
 
-They check Promise success, rejection, delayed completion, constructor failure,
-and both scan entry points. A small captured object with a finalizer checks
-that completed work is no longer held by the executor callback. Collection
+They check scanner reuse, isolation across requests, Promise success, rejection,
+delayed completion and constructor failure. A small captured object with a
+finalizer checks that completed work is no longer held by the executor. Collection
 checks are bounded; they do not measure heap growth or scan throughput. The
 WASM UI workflow also runs these tests. `GOMAXPROCS=1` is required for Go's
 single-threaded JS/WASM runtime; the race detector does not support this target.
