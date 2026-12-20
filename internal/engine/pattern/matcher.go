@@ -514,6 +514,9 @@ func (m *Matcher) matchAll(ctx context.Context, rule *rules.CompiledRule, conten
 	if keep != nil && !slices.ContainsFunc(chosen, keep) {
 		return ruleMatch{}, false
 	}
+	if keep == nil && isDotenvDetectorDescription(rule, content) {
+		return ruleMatch{}, false
+	}
 	return ruleMatch{rule: rule, hits: chosen, conf: 0.95, all: true}, true
 }
 
