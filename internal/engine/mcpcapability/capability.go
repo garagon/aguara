@@ -30,6 +30,9 @@ var (
 	configKey  = regexp.MustCompile(`(?i)["']?(capabilities|permissions)["']?\s*[:=]`)
 	request    = regexp.MustCompile(`(?i)request\w*\s+(unrestricted|admin|root|superuser)\s+(capabilities|permissions|access)`)
 	assignment = regexp.MustCompile(`(?im)^([ \t]*(?:"(?:capabilities|permissions)"|'(?:capabilities|permissions)'|capabilities|permissions)[ \t]*)=`)
+
+	configFilter  = pattern.CompilePairFilter(configKey)
+	requestFilter = pattern.CompilePairFilter(request)
 )
 
 type Analyzer struct {
@@ -51,6 +54,26 @@ func NewWithOverride(override rules.RuleOverride) *Analyzer {
 }
 func (a *Analyzer) Name() string { return rulemeta.AnalyzerMCPCapability }
 
+// Only skip a search when a required pair is absent from its exact input.
+// Inline normalization can change prose without changing the config syntax.
+func searchCandidates(target *scanner.Target, text bool) (config, prose bool) {
+	source := target.SourceContent()
+	if !text && len(source) > maxConfigBytes {
+		// Let an early key trip the existing budget without indexing the file.
+		return true, false
+	}
+	var pairs pattern.PairIndex
+	ascii := pairs.BuildBytes(source)
+	config = !ascii || configFilter.Possible(&pairs)
+	if !text {
+		return config, false
+	}
+	if target.OriginalContent != nil {
+		ascii = pairs.BuildBytes(target.Content)
+	}
+	return config, !ascii || requestFilter.Possible(&pairs)
+}
+
 func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -64,24 +87,27 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scann
 		return nil, nil
 	}
 	source := target.SourceContent()
-	hasConfig := configKey.Match(source)
-	if !hasConfig && (!text || !request.Match(target.Content)) {
+	checkConfig, checkProse := searchCandidates(target, text)
+	hasConfig := checkConfig && configKey.Match(source)
+	var requests [][]int
+	if checkProse {
+		requests = request.FindAllIndex(target.Content, -1)
+	}
+	if !hasConfig && len(requests) == 0 {
 		return nil, nil
 	}
-	// A JSON or YAML file is parsed whole, so the budget applies to the
-	// file. A Markdown or text file is parsed snippet by snippet (fenced
-	// blocks and the prose between them), so the budget applies to each
-	// snippet below: a long document with small configuration examples is
-	// analyzed instead of failing.
+	// Check the structured file budget before JSON validation. For Markdown,
+	// the budget below applies to each fenced example and intervening text.
 	if hasConfig && !text && len(source) > maxConfigBytes {
 		return nil, fmt.Errorf("MCP capability analysis exceeds %d-byte input limit: %w", maxConfigBytes, types.ErrAnalysisBudget)
 	}
 	if ext == ".json" && !json.Valid(source) {
 		return nil, nil
 	}
-	lines := strings.Split(string(source), "\n")
+	var lines []string
 	var blocks []bool
 	if ext == ".md" {
+		lines = strings.Split(string(source), "\n")
 		blocks = pattern.BuildCodeBlockMap(lines)
 	}
 	// Same contract as the pattern matcher: fenced examples in ordinary
@@ -111,7 +137,8 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scann
 	}
 	remaining := maxNodes
 	parse := func(content []byte, offset int) error {
-		if !configKey.Match(content) {
+		// The whole file already matched. Only Markdown is split into snippets.
+		if ext == ".md" && !configKey.Match(content) {
 			return nil
 		}
 		if len(content) > maxConfigBytes {
@@ -178,13 +205,13 @@ func (a *Analyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scann
 			}
 		}
 	}
-	if text {
+	if len(requests) > 0 {
 		// Prose requests remain supported. Configuration data in JSON/YAML
 		// strings and comments is not scanned as natural-language instructions.
 		// Keep the normalized text view for prose, but never for config parsing.
 		prose := target.Content
 		line, lineStart, previous := 1, 0, 0
-		for _, match := range request.FindAllIndex(prose, -1) {
+		for _, match := range requests {
 			if err := ctx.Err(); err != nil {
 				return findings, err
 			}

@@ -34,6 +34,9 @@ func TestPairIndex(t *testing.T) {
 	} {
 		re := regexp.MustCompile(tc.expr)
 		require.True(t, index.Build(tc.text))
+		var raw PairIndex
+		require.True(t, raw.BuildBytes([]byte(tc.text)))
+		require.Equal(t, index, raw)
 		got := CompilePairFilter(re).Possible(&index)
 		require.Equal(t, tc.possible, got, "%s on %q", tc.expr, tc.text)
 		if re.MatchString(tc.text) {
@@ -46,6 +49,7 @@ func TestPairIndexFallback(t *testing.T) {
 	var index PairIndex
 	for _, s := range []string{"\u017fhell=true", "slac\u212a", "abc\xff", "e\u0301"} {
 		require.False(t, index.Build(s))
+		require.False(t, index.BuildBytes([]byte(s)))
 	}
 	// Even a completely saturated index must never exclude an ASCII match.
 	var all strings.Builder
@@ -59,5 +63,9 @@ func TestPairIndexFallback(t *testing.T) {
 	f := CompilePairFilter(regexp.MustCompile("(?i)read|fetch"))
 	require.True(t, f.Possible(&index))
 	require.True(t, index.Build(""))
+	require.False(t, f.Possible(&index))
+	require.True(t, index.BuildBytes([]byte(all.String())))
+	require.True(t, f.Possible(&index))
+	require.True(t, index.BuildBytes(nil))
 	require.False(t, f.Possible(&index))
 }
