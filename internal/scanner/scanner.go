@@ -587,8 +587,7 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 				}
 				// Accumulate content for cross-file analysis. It runs after
 				// the per-file analyzers and not at all once the context is
-				// done: it takes no context, costs a regex pass per
-				// capability over the whole file, and a canceled scan never
+				// done: it takes no context and a canceled scan never
 				// finalizes it. Cross-file results do not depend on the
 				// order files are accumulated in.
 				if s.crossFileAccumulator != nil && ctx.Err() == nil {

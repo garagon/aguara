@@ -54,6 +54,10 @@ import (
 // after the caller-registered pattern matcher and before the optional
 // rug-pull analyzer.
 func DefaultAnalyzers() []scanner.Analyzer {
+	return defaultAnalyzers(toxicflow.New())
+}
+
+func defaultAnalyzers(flow *toxicflow.Analyzer) []scanner.Analyzer {
 	return []scanner.Analyzer{
 		ci.New(),
 		mcpcapability.New(),
@@ -68,7 +72,7 @@ func DefaultAnalyzers() []scanner.Analyzer {
 		skillpolicy.New(),
 		scriptrisk.New(),
 		nlp.NewInjectionAnalyzer(),
-		toxicflow.New(),
+		flow,
 	}
 }
 
@@ -76,7 +80,8 @@ func DefaultAnalyzers() []scanner.Analyzer {
 // cross-file correlation accumulator on s. Callers register the pattern
 // matcher before this and the optional rug-pull analyzer after it.
 func RegisterDefaults(s *scanner.Scanner, overrides ...map[string]rules.RuleOverride) {
-	for _, a := range DefaultAnalyzers() {
+	flows := toxicflow.NewCrossFileAnalyzer()
+	for _, a := range defaultAnalyzers(flows.FileAnalyzer()) {
 		if analyzer, ok := a.(interface{ SetRuleFilter(func(string) bool) }); ok {
 			analyzer.SetRuleFilter(s.IsRuleDisabled)
 		}
@@ -92,10 +97,7 @@ func RegisterDefaults(s *scanner.Scanner, overrides ...map[string]rules.RuleOver
 		}
 		s.RegisterAnalyzer(a)
 	}
-	s.SetCrossFileAccumulator(crossFileGroup{
-		toxicflow.NewCrossFileAnalyzer(),
-		skillchain.New(),
-	})
+	s.SetCrossFileAccumulator(crossFileGroup{Analyzer: skillchain.New(), flows: flows})
 }
 
 // RuleMetadata returns the catalog entries for every analyzer-emitted
@@ -123,36 +125,18 @@ func RuleMetadata() []rulemeta.Rule {
 	return out
 }
 
-type crossFileGroup []scanner.CrossFileAccumulator
-
-func (g crossFileGroup) Accumulate(relPath string, content string) {
-	g.AccumulateSource(relPath, content, nil)
+// Only skill-chain needs the scanner's content and finding callbacks.
+// Toxic flow has already collected each file's capabilities in Analyze.
+type crossFileGroup struct {
+	*skillchain.Analyzer
+	flows *toxicflow.CrossFileAnalyzer
 }
 
-func (g crossFileGroup) AccumulateSource(relPath, content string, source []byte) {
-	for _, analyzer := range g {
-		if raw, ok := analyzer.(scanner.CrossFileSourceAccumulator); ok && source != nil {
-			raw.AccumulateSource(relPath, content, source)
-			continue
-		}
-		analyzer.Accumulate(relPath, content)
-	}
-}
-
-// ObserveFindings forwards a file's per-file findings to every member that
-// implements scanner.CrossFileFindingObserver (currently skill-chain).
-func (g crossFileGroup) ObserveFindings(relPath string, findings []types.Finding) {
-	for _, analyzer := range g {
-		if observer, ok := analyzer.(scanner.CrossFileFindingObserver); ok {
-			observer.ObserveFindings(relPath, findings)
-		}
-	}
-}
+var (
+	_ scanner.CrossFileSourceAccumulator = crossFileGroup{}
+	_ scanner.CrossFileFindingObserver   = crossFileGroup{}
+)
 
 func (g crossFileGroup) Finalize() []types.Finding {
-	var findings []types.Finding
-	for _, analyzer := range g {
-		findings = append(findings, analyzer.Finalize()...)
-	}
-	return findings
+	return append(g.flows.Finalize(), g.Analyzer.Finalize()...)
 }

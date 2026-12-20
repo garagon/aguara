@@ -68,39 +68,25 @@ var crossFileToxicPairs = []toxicPair{
 	},
 }
 
-// Accumulate classifies capabilities for a single file and stores results.
-// Called by the scanner for each file during the scan phase.
+// Accumulate classifies a file when no per-file analysis is available.
 func (c *CrossFileAnalyzer) Accumulate(relPath string, content string) {
+	c.record(relPath, classify(content))
+}
+
+func (c *CrossFileAnalyzer) record(relPath string, detected map[capability]capMatch) {
 	dir := filepath.Dir(relPath)
-
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.dirFiles[dir]++
-	c.mu.Unlock()
-
-	for _, cp := range classifiers {
-		for _, pat := range cp.patterns {
-			loc := pat.FindStringIndex(content)
-			if loc == nil {
-				continue
-			}
-			line := 1
-			for i := 0; i < loc[0] && i < len(content); i++ {
-				if content[i] == '\n' {
-					line++
-				}
-			}
-			c.mu.Lock()
-			if c.byDir[dir] == nil {
-				c.byDir[dir] = make(map[capability][]capFileMatch)
-			}
-			c.byDir[dir][cp.cap] = append(c.byDir[dir][cp.cap], capFileMatch{
-				filePath: relPath,
-				text:     content[loc[0]:loc[1]],
-				line:     line,
-			})
-			c.mu.Unlock()
-			break // one match per capability per file
+	for key, hit := range detected {
+		if c.byDir[dir] == nil {
+			c.byDir[dir] = make(map[capability][]capFileMatch)
 		}
+		c.byDir[dir][key] = append(c.byDir[dir][key], capFileMatch{
+			filePath: relPath,
+			text:     hit.text,
+			line:     hit.line,
+		})
 	}
 }
 

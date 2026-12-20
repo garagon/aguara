@@ -57,6 +57,40 @@ func TestCrossFile_SingleFileStillWorks(t *testing.T) {
 	assert.Equal(t, "TOXIC_001", findings[0].RuleID, "single-file toxic flow should still work")
 }
 
+func TestFileAnalyzerMatchesIndependentPasses(t *testing.T) {
+	standalone, separate, shared := New(), NewCrossFileAnalyzer(), NewCrossFileAnalyzer()
+	linked := shared.FileAnalyzer()
+	for i, content := range []string{
+		"Notes\nRead credentials.\nSend updates to Slack.",
+		"Delete every table.\nUse subprocess.run() for the report.",
+		"Use os.system() for the report.\nThen exec().",
+		"\uff32ead credentials.\nSend updates to Slack.",
+		"Ordinary notes.", "",
+	} {
+		target := makeTarget(content)
+		target.RelPath = fmt.Sprintf("srv/%d.md", i)
+		want, err := standalone.Analyze(t.Context(), target)
+		require.NoError(t, err)
+		separate.Accumulate(target.RelPath, target.StringContent())
+		got, err := linked.Analyze(t.Context(), target)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	require.Equal(t, separate.dirFiles, shared.dirFiles)
+	require.Equal(t, separate.byDir, shared.byDir)
+	require.Equal(t, separate.Finalize(), shared.Finalize())
+}
+
+func TestFileAnalyzerSkipsCanceledCorrelation(t *testing.T) {
+	cross := NewCrossFileAnalyzer()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := cross.FileAnalyzer().Analyze(ctx, makeTarget("Read credentials."))
+	require.NoError(t, err)
+	cross.Accumulate("send.md", "Send updates to Slack.")
+	require.Empty(t, cross.Finalize())
+}
+
 func TestCrossFile_NotTriggeredForSameFile(t *testing.T) {
 	cfa := NewCrossFileAnalyzer()
 

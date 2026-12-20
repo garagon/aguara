@@ -10,6 +10,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - When scanning multiple files in the same WebAssembly instance, Aguara
   reuses the compiled rules until the scan profile or minimum severity changes.
   Each file still gets its own scan, including any tool-specific exemptions.
+- Toxic-flow checks no longer scan the same text twice to correlate capabilities
+  across files. If Unicode normalization changes the text, each check still
+  uses its original input.
 
 ### Fixed
 
