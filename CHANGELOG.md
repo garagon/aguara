@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `CRED_021` now reads escaped line breaks inside JSON instructions and tool
+  arguments. It distinguishes "Do not share it" from a request to send a
+  `.env` file, uses the same five-line window as plain text, and reports the
+  line in the original document.
+
 ## [0.31.0] - 2026-12-17
 
 A disk usage skill asks the agent to run a local script. The script also
