@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- When scanning multiple files in the same WebAssembly instance, Aguara
+  reuses the compiled rules until the scan profile or minimum severity changes.
+  Each file still gets its own scan, including any tool-specific exemptions.
+
 ### Fixed
 
 - `CRED_021` now reads escaped line breaks inside JSON instructions and tool
