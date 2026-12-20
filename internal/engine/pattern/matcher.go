@@ -151,11 +151,14 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 			if candidatePatterns != nil && !m.pf.unfiltered[rule.ID] {
 				switch rule.MatchMode {
 				case rules.MatchAll:
-					// JSON escapes can hide a word boundary or the token
-					// itself from probes on the original bytes.
-					if patternMask != m.pf.allPatterns[rule.ID] &&
-						!(blob == nil && isDotenvRule(rule) && strings.Contains(content, `\`) && dotenvJSONCandidate(lowerContent)) {
-						continue
+					if patternMask != m.pf.allPatterns[rule.ID] {
+						// JSON escapes can hide a word boundary or the token
+						// itself from probes on the original bytes.
+						escapedDotenv := blob == nil && isDotenvRule(rule) &&
+							strings.Contains(content, `\`) && dotenvJSONCandidate(lowerContent)
+						if !escapedDotenv {
+							continue
+						}
 					}
 				default:
 					if patternMask == 0 {
