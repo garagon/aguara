@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.1"
+const inventorySchemaVersion = "1.2"
 
 func init() {
 	cmd := &cobra.Command{
@@ -30,6 +30,8 @@ server targets and policies across two copies of a project. For changed targets,
 it also lists named tool approvals kept in the same file. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
+Tool listings can include captured app resources to review browser permission
+requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
@@ -759,6 +761,9 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 		fmt.Fprintf(&b, "  %s\n", name)
 		if _, hasApp := slices.BinarySearch(c.AppTools, name); hasApp {
 			b.WriteString("    MCP App reference\n")
+			if p, ok := c.AppPolicies[name]; ok {
+				writeAppPolicy(&b, p)
+			}
 		}
 		if h, ok := c.HeaderParameters[name]; ok {
 			fmt.Fprintf(&b, "    HTTP header parameters: %d", h.Count)
@@ -775,10 +780,26 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	return catalogText(&b, c.Diff, c.Issues, "tool")
 }
 
+func writeAppPolicy(b *strings.Builder, p discover.AppPolicy) {
+	if len(p.Permissions) > 0 {
+		fmt.Fprintf(b, "    Requested permissions: %s\n", strings.Join(p.Permissions, ", "))
+	}
+	if len(p.CSP) > 0 {
+		var counts []string
+		for _, key := range slices.Sorted(maps.Keys(p.CSP)) {
+			counts = append(counts, fmt.Sprintf("%s=%d", key, p.CSP[key]))
+		}
+		fmt.Fprintf(b, "    CSP entries: %s\n", strings.Join(counts, ", "))
+	}
+	if len(p.Permissions)+len(p.CSP) == 0 {
+		b.WriteString("    No permissions or CSP entries declared in the captured app metadata.\n")
+	}
+}
+
 func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, kind string) string {
 	if d != nil {
 		fmt.Fprintf(b, "\nCompared with %s\n", d.ComparedTo)
-		if len(d.Added)+len(d.Removed)+len(d.Changed) == 0 {
+		if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
 			if len(d.EquivalentAnnotations) > 0 {
 				b.WriteString("  Only the representation of tool annotations changed.\n")
 			} else {
@@ -796,6 +817,20 @@ func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, k
 			for _, change := range d.HintChanges[name] {
 				fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
 			}
+			if p, ok := d.AppPolicyChanges[name]; ok {
+				if len(p.PermissionsAdded) > 0 {
+					fmt.Fprintf(b, "    New permission requests: %s\n", strings.Join(p.PermissionsAdded, ", "))
+				}
+				if len(p.PermissionsRemoved) > 0 {
+					fmt.Fprintf(b, "    No longer requested: %s\n", strings.Join(p.PermissionsRemoved, ", "))
+				}
+				if len(p.CSPChanged) > 0 {
+					fmt.Fprintf(b, "    CSP lists changed: %s\n", strings.Join(p.CSPChanged, ", "))
+				}
+			}
+		}
+		for _, name := range d.AppPolicyUncompared {
+			fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
 		}
 		if len(d.EquivalentAnnotations) > 0 {
 			fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))

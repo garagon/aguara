@@ -3,11 +3,13 @@ package discover
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/garagon/aguara/internal/safefile"
@@ -26,6 +28,7 @@ type AdvertisedCatalog struct {
 	Capabilities     []string                    `json:"capabilities,omitempty"`
 	Extensions       []string                    `json:"extensions,omitempty"`
 	AppTools         []string                    `json:"app_tools,omitempty"`
+	AppPolicies      map[string]AppPolicy        `json:"app_policies,omitempty"`
 	PageCache        []PageCache                 `json:"page_cache,omitempty"`
 	HeaderParameters map[string]HeaderParameters `json:"header_parameters,omitempty"`
 	Pages            int                         `json:"pages"`
@@ -45,6 +48,8 @@ type CatalogDiff struct {
 	Changed               map[string][]string         `json:"changed"`
 	HintChanges           map[string][]ToolHintChange `json:"hint_changes,omitempty"`
 	EquivalentAnnotations []string                    `json:"equivalent_annotations,omitempty"`
+	AppPolicyChanges      map[string]AppPolicyChange  `json:"app_policy_changes,omitempty"`
+	AppPolicyUncompared   []string                    `json:"app_policy_uncompared,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
@@ -54,6 +59,7 @@ var catalogFields = [...]string{"description", "inputSchema", "outputSchema", "a
 type toolFingerprint struct {
 	fields      [len(catalogFields)][sha256.Size]byte
 	annotations toolAnnotations
+	app         *appResource
 }
 
 type capture struct {
@@ -62,6 +68,7 @@ type capture struct {
 	// Check the original precision before joining a listing to a call window.
 	rawTimestamp string
 	tools        map[string]toolFingerprint
+	apps         map[string]*appResource
 	instructions *instructionReader
 }
 
@@ -100,10 +107,10 @@ func (c *capture) compare(old *capture) {
 	if c.kind() != old.kind() {
 		c.issue("catalog_kind_mismatch")
 	}
-	if c.instructions != nil {
-		if c.Pages == 0 || old.Pages == 0 {
-			c.issue("listing_required")
-		}
+	if c.instructions != nil && (c.Pages == 0 || old.Pages == 0) {
+		c.issue("listing_required")
+	}
+	if c.instructions != nil || len(c.AppPolicies)+len(old.AppPolicies) > 0 {
 		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
 			if _, ok := callInstant(ts); !ok {
 				c.issue("catalog_time_uncertain")
@@ -160,6 +167,9 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 		if field == "annotations" {
 			changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
 		}
+		if field == appReference && !changed && now.app != nil && prev.app != nil {
+			fields = append(fields, d.compareApp(name, prev.app.policy, now.app.policy)...)
+		}
 		if changed {
 			fields = append(fields, field)
 		}
@@ -211,6 +221,17 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	}
 	c.Tools = sortedKeys(c.tools)
 	slices.Sort(c.AppTools)
+	// Only a complete, unambiguous listing can bind resource reads to tools.
+	if len(c.Issues) == 0 {
+		for _, name := range c.AppTools {
+			if p := c.tools[name].app.policy; p != nil {
+				if c.AppPolicies == nil {
+					c.AppPolicies = make(map[string]AppPolicy)
+				}
+				c.AppPolicies[name] = p.summary
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -221,7 +242,7 @@ func (c *capture) kind() string {
 	return "tools"
 }
 
-// Only request methods select the reader. A response alone cannot identify
+// Only requests select the reader. A response alone cannot identify
 // its method. An optional discovery pair must advertise the selected family.
 func (c *capture) readMessages(ctx context.Context, messages []any) {
 	first, _ := messages[0].(object)
@@ -232,6 +253,14 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 	case "prompts/list", "prompts/get":
 		c.instructions = newInstructionReader("prompts")
 	case "skills/list", "skills/get", "resources/read":
+		if first["method"] == "resources/read" {
+			params, _ := first["params"].(object)
+			uri, _ := params["uri"].(string)
+			if strings.HasPrefix(uri, "ui://") {
+				c.issue("listing_required")
+				return
+			}
+		}
 		c.instructions = newInstructionReader("skills")
 	}
 
@@ -255,7 +284,8 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			return
 		case discovery, method == kind+"/list" && !reading && (c.Pages == 0 || cursor != nil):
 			// One optional discovery pair, then exactly one chain of pages.
-		case c.instructions != nil && (method == kind+"/get" || method == "resources/read" && kind == "skills"):
+		case c.instructions != nil && method == kind+"/get",
+			method == "resources/read" && (kind == "skills" || kind == "tools" && c.Pages > 0):
 			if cursor != nil {
 				c.issue("missing_page")
 				return
@@ -288,10 +318,16 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			return
 		}
 		if reading {
-			if method != "prompts/get" && !c.checkCache(result) {
+			if method != "prompts/get" && !c.checkCache(result, false) {
 				return
 			}
-			if code := c.instructions.receive(ctx, method, params, result); code != "" {
+			var code string
+			if c.instructions == nil {
+				code = c.readApp(params, result)
+			} else {
+				code = c.instructions.receive(ctx, method, params, result)
+			}
+			if code != "" {
 				c.issue(code)
 			}
 			continue
@@ -301,7 +337,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			c.issue("invalid_response")
 			return
 		}
-		if !c.checkCache(result) {
+		if !c.checkCache(result, true) {
 			return
 		}
 		c.Pages++
@@ -357,7 +393,7 @@ func (c *capture) response(resp object, id any) object {
 	return nil
 }
 
-func (c *capture) checkCache(result object) bool {
+func (c *capture) checkCache(result object, listPage bool) bool {
 	if c.ProtocolVersion == "" {
 		return true
 	}
@@ -366,7 +402,7 @@ func (c *capture) checkCache(result object) bool {
 		c.issue("invalid_cache_metadata")
 		return false
 	}
-	if c.instructions == nil {
+	if listPage && c.instructions == nil {
 		c.PageCache = append(c.PageCache, cache)
 	}
 	return true
@@ -379,10 +415,11 @@ func (c *capture) request(m object, cursor any, first, discovery bool) (object, 
 		c.issue("unexpected_message")
 		return nil, false
 	}
+	strict := c.instructions != nil || m["method"] == "resources/read"
 	switch id := m["id"].(type) {
 	case string:
 	case json.Number:
-		if c.instructions != nil {
+		if strict {
 			if _, err := id.Int64(); err != nil {
 				c.issue("invalid_request")
 				return nil, false
@@ -397,7 +434,7 @@ func (c *capture) request(m object, cursor any, first, discovery bool) (object, 
 		c.issue("invalid_request")
 		return nil, false
 	}
-	if token, exists := params["cursor"]; token != cursor || exists && token == nil && c.instructions != nil {
+	if token, exists := params["cursor"]; token != cursor || exists && token == nil && strict {
 		c.issue("cursor_mismatch")
 		return nil, false
 	}
@@ -409,6 +446,31 @@ func (c *capture) request(m object, cursor any, first, discovery bool) (object, 
 		return nil, false
 	}
 	return params, true
+}
+
+// A skill file or app read must yield one content item for the requested URI.
+// Decode binary data once. Text stays in the item until a skill needs its bytes.
+func capturedResource(uri string, result object) (object, []byte, string) {
+	contents, _ := result["contents"].([]any)
+	if len(contents) != 1 {
+		return nil, nil, "invalid_resource"
+	}
+	item, _ := contents[0].(object)
+	if uri == "" || item["uri"] != uri {
+		return nil, nil, "resource_mismatch"
+	}
+	value, blob, ok := resourceValue(item)
+	if !ok {
+		return nil, nil, "invalid_resource"
+	}
+	if !blob {
+		return item, nil, ""
+	}
+	data, err := base64.StdEncoding.Strict().DecodeString(value)
+	if err != nil {
+		return nil, nil, "invalid_resource"
+	}
+	return item, data, ""
 }
 
 func (c *capture) addTool(fields object) {
@@ -481,6 +543,14 @@ func (c *capture) addTool(fields object) {
 		}
 	}
 	if app {
+		if c.apps == nil {
+			c.apps = make(map[string]*appResource)
+		}
+		key := uri.(string)
+		if c.apps[key] == nil {
+			c.apps[key] = &appResource{}
+		}
+		fp.app = c.apps[key]
 		c.AppTools = append(c.AppTools, name)
 	}
 	c.tools[name] = fp
