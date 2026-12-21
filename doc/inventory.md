@@ -564,6 +564,36 @@ A change to another field on the same tool still appears. A changed
 annotation title or unknown extension stays visible as `annotations` without
 exposing its contents. Invalid standard hint types make the capture partial.
 
+### Compare MCP tool visibility
+
+**Coming in the next release.** A server lists `publish` with
+`_meta.ui.visibility: ["app"]`. In the next capture it omits the field.
+The tool's name and input schema are identical, but the
+[MCP Apps default](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility)
+now includes the model. Compare the two local tool listings:
+
+```bash
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: publish (_meta.ui.visibility)
+    Tool visibility: app -> model, app (default)
+```
+
+This describes the audience the server declares for each tool. It does
+not establish whether the client allowed a call or who initiated it.
+No UI resource is required. Add `--calls calls.json` to limit the comparison
+to tools requested during a [recorded session](#review-recorded-requests).
+
+Inventory JSON 1.9 lists explicit declarations in `advertised.tool_visibility`.
+The full diff and `observed.catalog.requested_diff` report changes under
+`tool_visibility_changes`, with `before` and `after` audiences. A
+`before_default` or `after_default` flag marks an omitted declaration.
+An explicit empty list stays empty. Reordering, repeating an audience or
+spelling out both default audiences does not count as a change. An invalid
+declaration makes the capture partial and withholds the comparison.
+
 ### Review MCP App permissions
 
 **Coming in the next release.** A reporting tool still points to the same
@@ -656,9 +686,10 @@ exchange have different meanings.
   transport and protocol. For versioned listings use a valid UTC offset
   and at most nine fractional digits. An ambiguous timestamp withholds
   the comparison (`catalog_time_uncertain`, exit 2).
-  The report compares names, description, input
-  and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
-  object key order, but not array order or numeric spelling. Only the four
+  The report compares names, description, input and output schemas,
+  annotations, `_meta.ui.resourceUri` and [tool visibility](#compare-mcp-tool-visibility).
+  It ignores object key order and compares visibility as a set. Other
+  arrays retain their order, and numeric spelling matters. Only the four
   standard boolean annotations receive the interpretation described above.
 - **Gaps.** Exit 2 and no diff for incomplete pages, repeated cursors,
   duplicate tools, invalid entries, a list-change notification, or context

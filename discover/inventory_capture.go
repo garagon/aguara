@@ -29,6 +29,7 @@ type AdvertisedCatalog struct {
 	Extensions       []string                    `json:"extensions,omitempty"`
 	AppTools         []string                    `json:"app_tools,omitempty"`
 	AppPolicies      map[string]AppPolicy        `json:"app_policies,omitempty"`
+	ToolVisibility   map[string][]string         `json:"tool_visibility,omitempty"`
 	PageCache        []PageCache                 `json:"page_cache,omitempty"`
 	HeaderParameters map[string]HeaderParameters `json:"header_parameters,omitempty"`
 	Pages            int                         `json:"pages"`
@@ -55,6 +56,9 @@ type CatalogDiff struct {
 	AppPolicyChanges      map[string]AppPolicyChange     `json:"app_policy_changes,omitempty"`
 	AppPolicyUncompared   []string                       `json:"app_policy_uncompared,omitempty"`
 	SkillBodiesUncompared map[string]string              `json:"skill_bodies_uncompared,omitempty"`
+
+	// Only tools present in both listings can change their declared audience.
+	ToolVisibilityChanges map[string]ToolVisibilityChange `json:"tool_visibility_changes,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
@@ -66,6 +70,7 @@ type toolFingerprint struct {
 	annotations toolAnnotations
 	headers     headerMappings
 	app         *appResource
+	visibility  []string // nil means omitted; an explicit empty list is distinct
 }
 
 type capture struct {
@@ -208,6 +213,9 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 		if changed {
 			fields = append(fields, field)
 		}
+	}
+	if d.visibilityChanged(name, prev.visibility, now.visibility) {
+		fields = append(fields, "_meta.ui.visibility")
 	}
 	return fields
 }
@@ -529,8 +537,16 @@ func (c *capture) addTool(fields object) {
 		c.issue("duplicate_tool")
 		return
 	}
-	meta, _ := fields["_meta"].(object)
-	ui, _ := meta["ui"].(object)
+	meta, metaOK := fields["_meta"].(object)
+	if _, present := fields["_meta"]; present && !metaOK {
+		c.issue("invalid_tool")
+		return
+	}
+	ui, uiOK := meta["ui"].(object)
+	if _, present := meta["ui"]; present && !uiOK {
+		c.issue("invalid_tool")
+		return
+	}
 	uri, app := ui["resourceUri"]
 	if app {
 		raw, _ := uri.(string)
@@ -541,6 +557,14 @@ func (c *capture) addTool(fields object) {
 		}
 	}
 	var fp toolFingerprint
+	if raw, present := ui["visibility"]; present {
+		v, ok := parseToolVisibility(raw)
+		if !ok {
+			c.issue("invalid_tool_visibility")
+			return
+		}
+		fp.visibility = v
+	}
 	for i, key := range catalogFields {
 		field, exists := fields[key]
 		if key == appReference {
@@ -597,6 +621,12 @@ func (c *capture) addTool(fields object) {
 		}
 		fp.app = c.apps[key]
 		c.AppTools = append(c.AppTools, name)
+	}
+	if fp.visibility != nil {
+		if c.ToolVisibility == nil {
+			c.ToolVisibility = make(map[string][]string)
+		}
+		c.ToolVisibility[name] = fp.visibility
 	}
 	c.tools[name] = fp
 }

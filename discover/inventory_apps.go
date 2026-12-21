@@ -7,6 +7,71 @@ import (
 	"strings"
 )
 
+// ToolVisibilityChange describes the audiences in two MCP Apps tool
+// declarations, not permissions granted or the origin of a request.
+type ToolVisibilityChange struct {
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	BeforeDefault bool     `json:"before_default,omitempty"`
+	AfterDefault  bool     `json:"after_default,omitempty"`
+}
+
+// Visibility belongs to the tool, even when it has no UI resource or
+// shares one with a different tool. Never copy arbitrary metadata out.
+func parseToolVisibility(raw any) ([]string, bool) {
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	var model, app bool
+	for _, item := range items {
+		switch item {
+		case "model":
+			model = true
+		case "app":
+			app = true
+		default:
+			return nil, false
+		}
+	}
+	audience := make([]string, 0, 2)
+	if model {
+		audience = append(audience, "model")
+	}
+	if app {
+		audience = append(audience, "app")
+	}
+	return audience, true
+}
+
+// Only an omitted declaration defaults to both audiences.
+// https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility
+func (d *CatalogDiff) visibilityChanged(name string, before, after []string) bool {
+	if before == nil && after == nil {
+		return false
+	}
+	change := ToolVisibilityChange{Before: before, After: after}
+	if before == nil {
+		change.Before, change.BeforeDefault = []string{"model", "app"}, true
+	}
+	if after == nil {
+		change.After, change.AfterDefault = []string{"model", "app"}, true
+	}
+	if slices.Equal(change.Before, change.After) {
+		return false
+	}
+	// The current catalog is also returned to callers. Keep its slices
+	// independent from the comparison, even when sorted in place.
+	if after != nil {
+		change.After = slices.Clone(after)
+	}
+	if d.ToolVisibilityChanges == nil {
+		d.ToolVisibilityChanges = make(map[string]ToolVisibilityChange)
+	}
+	d.ToolVisibilityChanges[name] = change
+	return true
+}
+
 // AppPolicy summarizes the UI resource's requests, not host grants. CSP
 // counts distinct entries per directive without exposing the destinations.
 type AppPolicy struct {
