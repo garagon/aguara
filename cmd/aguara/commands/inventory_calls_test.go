@@ -121,6 +121,119 @@ func TestInventoryCallsDocumentedExample(t *testing.T) {
 	}
 }
 
+func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
+	calls := absTestPath("../../../doc/examples/mcp-calls.json")
+	current := absTestPath("../../../doc/examples/mcp-after.json")
+	previous := absTestPath("../../../doc/examples/mcp-before.json")
+	args := []string{"inventory", "--calls", calls, "--capture", current, "--compare-to", previous}
+	raw, err := runReport(t, append(args, "--format", "json")...)
+	require.NoError(t, err)
+	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), raw)
+	var report struct {
+		SchemaVersion string `json:"schema_version"`
+		Observed      struct {
+			Catalog map[string]json.RawMessage
+		}
+	}
+	require.NoError(t, json.Unmarshal(raw, &report))
+	require.Equal(t, "1.3", report.SchemaVersion)
+	require.JSONEq(t, `{"compared_to":"2026-12-01T09:00:00Z","added":[],"removed":[],
+		"changed":{"search":["inputSchema","_meta.ui.resourceUri"]}}`, string(report.Observed.Catalog["requested_diff"]))
+	require.JSONEq(t, `["publish"]`, string(report.Observed.Catalog["listed_without_request"]))
+	require.JSONEq(t, `["archive"]`, string(report.Observed.Catalog["requested_not_listed"]))
+
+	out, err := runReport(t, args...)
+	require.NoError(t, err)
+	for _, line := range []string{
+		"search (2)  returned: 2", "archive (1)  RPC errors: 1",
+		"Listed without a request: publish", "Requested but not listed: archive",
+		"Requested tools compared with 2026-12-01T09:00:00Z",
+		"Changed: search (inputSchema, _meta.ui.resourceUri)",
+	} {
+		require.Contains(t, string(out), line)
+	}
+	for _, bad := range []string{"Added: publish", "Removed: archive", "accessToken", "ui://", "sample.invalid", previous} {
+		require.NotContains(t, string(out), bad)
+		require.NotContains(t, string(raw), bad)
+	}
+	// An RPC or tool error still records a request. It does not imply success.
+	win := filepath.Join(t.TempDir(), "calls.json")
+	require.NoError(t, os.WriteFile(win, []byte(callsExample), 0600))
+	out, err = runReport(t, "inventory", "--calls", win, "--capture", current, "--compare-to", previous)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "publish (1)  tool errors: 1")
+	require.Contains(t, string(out), "Newly listed: publish")
+	require.NotContains(t, string(out), "Changed: search")
+	require.NotContains(t, string(out), "private-marker")
+}
+
+func TestInventoryCallsRequestedDiffLabels(t *testing.T) {
+	dir := t.TempDir()
+	current := absTestPath("../../../doc/examples/mcp-after.json")
+	previous := absTestPath("../../../doc/examples/mcp-before.json")
+	old, err := os.ReadFile(previous)
+	require.NoError(t, err)
+	noTools := strings.ReplaceAll(string(old), "2026-12-01", "2026-12-02")
+	noTools = strings.Replace(noTools, `"search"`, `"other"`, 1)
+	listing := filepath.Join(dir, "listing.json")
+	require.NoError(t, os.WriteFile(listing, []byte(noTools), 0600))
+	empty := callsExample[:strings.Index(callsExample, `"events":[`)] + `"events":[]}`
+	for _, tc := range []struct{ name, events, capture, want string }{
+		{"empty", empty, current, "No tool requests in this window."},
+		{"neither", strings.Replace(callsExample, "publish", "unknown", 1), current, "No requested names in either listing."},
+		{"removed", strings.Replace(callsExample, "publish", "search", 1), listing, "No longer listed: search"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			win := filepath.Join(t.TempDir(), "calls.json")
+			require.NoError(t, os.WriteFile(win, []byte(tc.events), 0600))
+			out, err := runReport(t, "inventory", "--calls", win, "--capture", tc.capture, "--compare-to", previous)
+			require.NoError(t, err)
+			require.Contains(t, string(out), tc.want)
+			require.NotContains(t, string(out), "No changes")
+		})
+	}
+}
+
+func TestInventoryCallsBaselineGuardsCLI(t *testing.T) {
+	dir := t.TempDir()
+	source := absTestPath("../../../doc/examples/mcp-before.json")
+	data, err := os.ReadFile(source)
+	require.NoError(t, err)
+	previous := filepath.Join(dir, "before.json")
+	current := filepath.Join(dir, "after.json")
+	calls := filepath.Join(dir, "calls.json")
+	writeFiles(t, dir, map[string]string{
+		"before.json": strings.Replace(string(data), "docs-prod", "private-marker", 1),
+		"after.json":  strings.Replace(string(data), "2026-12-01", "2026-12-02", 1),
+		"calls.json":  callsExample,
+	})
+	args := []string{"inventory", "--calls", calls, "--capture", current, "--compare-to", previous}
+	for _, input := range []string{calls, current, previous} {
+		requireUsageError(t, runCLI(t, append(args, "-o", input)...), "overwrite")
+	}
+	alias := filepath.Join(dir, "alias.json")
+	if os.Link(previous, alias) == nil {
+		requireUsageError(t, runCLI(t, append(args, "-o", alias)...), "overwrite")
+	}
+	requireUsageError(t, runCLI(t, "inventory", "--calls", calls, "--capture", current, "--compare-to="))
+	for _, format := range []string{"json", "terminal"} {
+		out, err := runReport(t, append(args, "--format", format)...)
+		require.ErrorContains(t, err, "partial")
+		require.NotContains(t, string(out), "private-marker")
+		require.NotContains(t, string(out), "search")
+		if format == "json" {
+			requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), out)
+			require.Contains(t, string(out), `"catalog_withheld": true`)
+			require.Contains(t, string(out), `"context_mismatch"`)
+			require.NotContains(t, string(out), `"catalog":`)
+		} else {
+			require.Contains(t, string(out), "Catalog comparison withheld")
+			require.Contains(t, string(out), "different contexts")
+			require.Contains(t, string(out), "publish (1)")
+		}
+	}
+}
+
 func TestInventoryCallsCLIIncomplete(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "window.json")

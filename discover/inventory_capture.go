@@ -103,7 +103,7 @@ func InventoryCapture(ctx context.Context, path, previous string) (*InventoryRep
 	return report, nil
 }
 
-func (c *capture) compare(old *capture) {
+func (c *capture) startDiff(old *capture) *CatalogDiff {
 	if c.kind() != old.kind() {
 		c.issue("catalog_kind_mismatch")
 	}
@@ -130,9 +130,16 @@ func (c *capture) compare(old *capture) {
 		c.issue("capture_order")
 	}
 	if len(c.Issues) > 0 {
+		return nil
+	}
+	return &CatalogDiff{ComparedTo: old.CapturedAt, Added: []string{}, Removed: []string{}, Changed: map[string][]string{}}
+}
+
+func (c *capture) compare(old *capture) {
+	d := c.startDiff(old)
+	if d == nil {
 		return
 	}
-	d := &CatalogDiff{ComparedTo: old.CapturedAt, Added: []string{}, Removed: []string{}, Changed: map[string][]string{}}
 	c.Diff = d
 	switch c.kind() {
 	case "prompts":
@@ -146,17 +153,21 @@ func (c *capture) compare(old *capture) {
 
 func compareEntries[V any](d *CatalogDiff, now, old map[string]V, changes func(string, V, V) []string) {
 	for _, name := range sortedKeys(now) {
-		prev, ok := old[name]
-		if !ok {
-			d.Added = append(d.Added, name)
-		} else if fields := changes(name, now[name], prev); len(fields) > 0 {
-			d.Changed[name] = fields
-		}
+		compareListed(d, name, now[name], old, changes)
 	}
 	for _, name := range sortedKeys(old) {
 		if _, exists := now[name]; !exists {
 			d.Removed = append(d.Removed, name)
 		}
+	}
+}
+
+func compareListed[V any](d *CatalogDiff, name string, now V, old map[string]V, changes func(string, V, V) []string) {
+	prev, ok := old[name]
+	if !ok {
+		d.Added = append(d.Added, name)
+	} else if fields := changes(name, now, prev); len(fields) > 0 {
+		d.Changed[name] = fields
 	}
 }
 

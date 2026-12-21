@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.2"
+const inventorySchemaVersion = "1.3"
 
 func init() {
 	cmd := &cobra.Command{
@@ -35,6 +35,8 @@ requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
+With both files, --compare-to takes an earlier listing to show changes
+only for the tool names the client requested.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
 exports of the same profile. These file modes do not consult installed clients.
 No recursive search, server startup, network access or project settings execution.
@@ -67,8 +69,8 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	user, _ := cmd.Flags().GetBool("user-snapshots")
 	docker := cmd.Flags().Changed("docker-profile")
 	calls := cmd.Flags().Changed("calls")
-	if calls && (docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
-		return errors.New("--calls accepts a call export and optionally --capture, not settings or --compare-to")
+	if calls && (docker || user || dir != "") {
+		return errors.New("--calls accepts a call export and optional tool listings, not settings")
 	}
 	if docker && (user || cmd.Flags().Changed("capture") || dir != "") {
 		return errors.New("--docker-profile requires a file and cannot be combined with a directory, --capture or --user-snapshots")
@@ -78,17 +80,23 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	}
 	if calls {
 		path, _ := cmd.Flags().GetString("calls")
-		var catalog string
+		var catalog, previous string
 		if cmd.Flags().Changed("capture") {
 			catalog, _ = cmd.Flags().GetString("capture")
 		}
 		if path == "" || (cmd.Flags().Changed("capture") && catalog == "") {
 			return errors.New("--calls and --capture each require a file when supplied")
 		}
-		if err := checkInventoryFiles(flagOutput, "call export or catalog", path, catalog); err != nil {
+		if cmd.Flags().Changed("compare-to") {
+			previous, _ = cmd.Flags().GetString("compare-to")
+			if previous == "" || catalog == "" {
+				return errors.New("with --calls, use --capture for the current tool listing and --compare-to for the earlier one")
+			}
+		}
+		if err := checkInventoryFiles(flagOutput, "call export or catalog", path, catalog, previous); err != nil {
 			return err
 		}
-		report, err = discover.InventoryCalls(cmd.Context(), path, catalog)
+		report, err = discover.InventoryCallsWithBaseline(cmd.Context(), path, catalog, previous)
 	} else if cmd.Flags().Changed("capture") || docker {
 		mode, kind := "capture", "capture"
 		if docker {
@@ -643,6 +651,17 @@ func observedText(o *discover.ObservedCalls) string {
 				fmt.Fprintf(&b, "  %s: %s\n", group.label, strings.Join(group.names, ", "))
 			}
 		}
+		if d := c.RequestedDiff; d != nil {
+			fmt.Fprintf(&b, "\nRequested tools compared with %s\n", d.ComparedTo)
+			switch {
+			case o.Requests == 0:
+				b.WriteString("  No tool requests in this window.\n")
+			case len(c.ListedAndRequested) == 0 && len(d.Removed) == 0:
+				b.WriteString("  No requested names in either listing.\n")
+			default:
+				writeCatalogChanges(&b, d, "requested tool", "Newly listed", "No longer listed")
+			}
+		}
 	}
 	b.WriteString("Requests in this export do not establish permissions or prove an external change.\n")
 	return b.String()
@@ -660,6 +679,10 @@ func callIssueText(code string) string {
 		return "The exporter reported gaps in this window."
 	case "context_mismatch":
 		return "The files describe different contexts. Check client, server, scope, access profile and transport."
+	case "partial_baseline":
+		return "The earlier tool list is incomplete."
+	case "capture_order":
+		return "The --compare-to listing must be earlier than the --capture listing."
 	case "protocol_mismatch":
 		return "The protocol versions do not match."
 	case "partial_catalog":
@@ -799,47 +822,51 @@ func writeAppPolicy(b *strings.Builder, p discover.AppPolicy) {
 func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, kind string) string {
 	if d != nil {
 		fmt.Fprintf(b, "\nCompared with %s\n", d.ComparedTo)
-		if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
-			if len(d.EquivalentAnnotations) > 0 {
-				b.WriteString("  Only the representation of tool annotations changed.\n")
-			} else {
-				fmt.Fprintf(b, "  No changes to the compared %s fields.\n", kind)
-			}
-		}
-		for _, name := range d.Added {
-			fmt.Fprintf(b, "  Added: %s\n", name)
-		}
-		for _, name := range d.Removed {
-			fmt.Fprintf(b, "  Removed: %s\n", name)
-		}
-		for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
-			fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
-			for _, change := range d.HintChanges[name] {
-				fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
-			}
-			if p, ok := d.AppPolicyChanges[name]; ok {
-				if len(p.PermissionsAdded) > 0 {
-					fmt.Fprintf(b, "    New permission requests: %s\n", strings.Join(p.PermissionsAdded, ", "))
-				}
-				if len(p.PermissionsRemoved) > 0 {
-					fmt.Fprintf(b, "    No longer requested: %s\n", strings.Join(p.PermissionsRemoved, ", "))
-				}
-				if len(p.CSPChanged) > 0 {
-					fmt.Fprintf(b, "    CSP lists changed: %s\n", strings.Join(p.CSPChanged, ", "))
-				}
-			}
-		}
-		for _, name := range d.AppPolicyUncompared {
-			fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
-		}
-		if len(d.EquivalentAnnotations) > 0 {
-			fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
-		}
+		writeCatalogChanges(b, d, kind, "Added", "Removed")
 	}
 	for _, issue := range issues {
 		fmt.Fprintf(b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
 	}
 	return b.String()
+}
+
+func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, added, removed string) {
+	if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
+		if len(d.EquivalentAnnotations) > 0 {
+			b.WriteString("  Only the representation of tool annotations changed.\n")
+		} else {
+			fmt.Fprintf(b, "  No changes to the compared %s fields.\n", kind)
+		}
+	}
+	for _, name := range d.Added {
+		fmt.Fprintf(b, "  %s: %s\n", added, name)
+	}
+	for _, name := range d.Removed {
+		fmt.Fprintf(b, "  %s: %s\n", removed, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
+		fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+		for _, change := range d.HintChanges[name] {
+			fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
+		}
+		if p, ok := d.AppPolicyChanges[name]; ok {
+			if len(p.PermissionsAdded) > 0 {
+				fmt.Fprintf(b, "    New permission requests: %s\n", strings.Join(p.PermissionsAdded, ", "))
+			}
+			if len(p.PermissionsRemoved) > 0 {
+				fmt.Fprintf(b, "    No longer requested: %s\n", strings.Join(p.PermissionsRemoved, ", "))
+			}
+			if len(p.CSPChanged) > 0 {
+				fmt.Fprintf(b, "    CSP lists changed: %s\n", strings.Join(p.CSPChanged, ", "))
+			}
+		}
+	}
+	for _, name := range d.AppPolicyUncompared {
+		fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
+	}
+	if len(d.EquivalentAnnotations) > 0 {
+		fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
+	}
 }
 
 func hintText(value string) string {

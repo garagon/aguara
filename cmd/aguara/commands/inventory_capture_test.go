@@ -66,7 +66,7 @@ func TestInventoryAppPolicyCLI(t *testing.T) {
 		require.Contains(t, out, want)
 	}
 	data := compare("after", "json")
-	require.Contains(t, data, `"schema_version": "1.2"`)
+	require.Contains(t, data, `"schema_version": "1.3"`)
 	require.Contains(t, data, `"app_policy_changes"`)
 	require.Contains(t, data, `"app_policies"`)
 	out = compare("missing", "terminal")
