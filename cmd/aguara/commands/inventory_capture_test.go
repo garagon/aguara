@@ -18,6 +18,9 @@ func TestInventoryProtocolExamples(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(data), "HTTP header mappings added: 2 (1 sensitive name to review)")
 	require.Contains(t, string(jsonReport), `"header_mapping_changes"`)
+	require.Contains(t, string(data), "List cache scope: private -> public")
+	require.Contains(t, string(data), "Check that every caller should see the same list.")
+	require.Contains(t, string(jsonReport), `"cache_scope_change"`)
 	for _, want := range []string{"Added: publish", "Changed: search (inputSchema, _meta.ui.resourceUri)", "2026-07-28", "HTTP header parameters: 2 (1 sensitive name", "MCP App", "skills", "private"} {
 		require.Contains(t, string(data), want)
 	}
@@ -25,6 +28,35 @@ func TestInventoryProtocolExamples(t *testing.T) {
 		require.NotContains(t, string(data), secret)
 		require.NotContains(t, string(jsonReport), secret)
 	}
+}
+
+func TestInventoryListCacheScopeCLI(t *testing.T) {
+	dir := t.TempDir()
+	before := `{"client":"demo","server":"docs","scope":"team","access_profile":"reader",
+		"captured_at":"2026-12-01T00:00:00Z","messages":[
+		{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+			"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+		{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","tools":[]}}]}`
+	after := strings.NewReplacer("12-01", "12-02", "private", "public").Replace(before)
+	writeFiles(t, dir, map[string]string{"before": before, "after": after})
+	args := []string{"inventory", "--capture", filepath.Join(dir, "after"), "--compare-to", filepath.Join(dir, "before")}
+	out, err := runReport(t, args...)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "List cache scope: private -> public")
+	require.NotContains(t, string(out), "No changes")
+	require.NotContains(t, string(out), "Changed:")
+	data, err := runReport(t, append(args, "--format", "json")...)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"cache_scope_change"`)
+	requireNoUndocumented(t, filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json"), data)
+
+	private := strings.NewReplacer("12-02", "12-03", "public", "private", `"ttlMs":0`, `"ttlMs":3600000`).Replace(after)
+	writeFiles(t, dir, map[string]string{"private": private})
+	out, err = runReport(t, "inventory", "--capture", filepath.Join(dir, "private"), "--compare-to", filepath.Join(dir, "after"))
+	require.NoError(t, err)
+	require.Contains(t, string(out), "List cache scope: public -> private")
+	require.Contains(t, string(out), "Page 1 cache hint: private, 3600000 ms")
+	require.NotContains(t, string(out), "every caller")
 }
 
 func TestInventoryHeaderMappingCLI(t *testing.T) {
@@ -97,7 +129,7 @@ func TestInventoryAppPolicyCLI(t *testing.T) {
 		require.Contains(t, out, want)
 	}
 	data := compare("after", "json")
-	require.Contains(t, data, `"schema_version": "1.4"`)
+	require.Contains(t, data, `"schema_version": "1.5"`)
 	require.Contains(t, data, `"app_policy_changes"`)
 	require.Contains(t, data, `"app_policies"`)
 	out = compare("missing", "terminal")

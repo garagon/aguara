@@ -46,6 +46,7 @@ type CatalogDiff struct {
 	Added                 []string                       `json:"added"`
 	Removed               []string                       `json:"removed"`
 	Changed               map[string][]string            `json:"changed"`
+	CacheScopeChange      *CacheScopeChange              `json:"cache_scope_change,omitempty"`
 	HintChanges           map[string][]ToolHintChange    `json:"hint_changes,omitempty"`
 	HeaderMappingChanges  map[string]HeaderMappingChange `json:"header_mapping_changes,omitempty"`
 	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
@@ -112,7 +113,7 @@ func (c *capture) startDiff(old *capture) *CatalogDiff {
 	if c.instructions != nil && (c.Pages == 0 || old.Pages == 0) {
 		c.issue("listing_required")
 	}
-	if c.instructions != nil || len(c.AppPolicies)+len(old.AppPolicies) > 0 || len(c.HeaderParameters)+len(old.HeaderParameters) > 0 {
+	if c.instructions != nil || c.ProtocolVersion != "" || old.ProtocolVersion != "" || len(c.AppPolicies)+len(old.AppPolicies) > 0 {
 		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
 			if _, ok := callInstant(ts); !ok {
 				c.issue("catalog_time_uncertain")
@@ -143,6 +144,13 @@ func (c *capture) compare(old *capture) {
 		return
 	}
 	c.Diff = d
+	// A list-wide declaration is not a change to any requested tool.
+	if len(c.PageCache) > 0 && len(old.PageCache) > 0 {
+		before, after := old.PageCache[0].CacheScope, c.PageCache[0].CacheScope
+		if before != after {
+			d.CacheScopeChange = &CacheScopeChange{Before: before, After: after}
+		}
+	}
 	switch c.kind() {
 	case "prompts":
 		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
@@ -418,7 +426,12 @@ func (c *capture) checkCache(result object, listPage bool) bool {
 		c.issue("invalid_cache_metadata")
 		return false
 	}
-	if listPage && c.instructions == nil {
+	if listPage {
+		// Freshness is per page, but every page must declare the same scope.
+		// Keep the entries for review even if the list cannot be compared.
+		if len(c.PageCache) > 0 && c.PageCache[0].CacheScope != cache.CacheScope {
+			c.issue("inconsistent_cache_scope")
+		}
 		c.PageCache = append(c.PageCache, cache)
 	}
 	return true

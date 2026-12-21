@@ -12,11 +12,18 @@ import (
 // https://modelcontextprotocol.io/specification/2026-07-28/changelog
 const currentMCP = "2026-07-28"
 
-// PageCache reports the server's hint for a single tools/list page. Aguara
+// PageCache reports the server's hint for a single list page. Aguara
 // never caches these results or considers them fresh based on a hint.
 type PageCache struct {
 	CacheScope string  `json:"cache_scope"`
 	TTLMillis  float64 `json:"ttl_ms"`
+}
+
+// CacheScopeChange compares the server's declared sharing scope for a list,
+// not whether an intermediary stored or served a response.
+type CacheScopeChange struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
 }
 
 // HeaderParameters counts declared parameter-to-header mappings. A
@@ -121,8 +128,13 @@ func cachePolicy(result object) (PageCache, bool) {
 	if !ok || (scope != "public" && scope != "private") {
 		return PageCache{}, false
 	}
+	// Check integrality before conversion: rounding can hide a fraction.
+	// Keep the existing float64 API within the exact JSON integer range.
+	if _, exp, valid := decimalParts(n); !valid || exp < 0 {
+		return PageCache{}, false
+	}
 	ttl, err := n.Float64()
-	return PageCache{CacheScope: scope, TTLMillis: ttl}, err == nil && ttl >= 0
+	return PageCache{CacheScope: scope, TTLMillis: ttl}, err == nil && ttl >= 0 && ttl <= 1<<53-1
 }
 
 func (c *capture) readDiscovery(result object) bool {

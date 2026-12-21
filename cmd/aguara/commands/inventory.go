@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.4"
+const inventorySchemaVersion = "1.5"
 
 func init() {
 	cmd := &cobra.Command{
@@ -33,7 +33,7 @@ With --capture, inspect one local export of tools, prompts or remote skills.
 Tool listings can include captured app resources to review browser permission
 requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
-including changes to declared HTTP header mappings.
+including changes to the list's cache scope and HTTP header mappings.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
@@ -709,6 +709,7 @@ func instructionText(c *discover.InstructionCatalog) string {
 	}
 	b.WriteByte('\n')
 	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
+	writePageCache(&b, c.PageCache)
 	if c.Pages == 0 {
 		b.WriteString("No listing in this capture.\n")
 	} else if len(c.Issues) == 0 {
@@ -763,6 +764,12 @@ func writeCaptureContext(b *strings.Builder, client, server, scope, profile, at 
 	}
 }
 
+func writePageCache(b *strings.Builder, pages []discover.PageCache) {
+	for i, hint := range pages {
+		fmt.Fprintf(b, "Page %d cache hint: %s, %.0f ms\n", i+1, hint.CacheScope, hint.TTLMillis)
+	}
+}
+
 func advertisedText(c *discover.AdvertisedCatalog) string {
 	var b strings.Builder
 	status := ""
@@ -777,9 +784,7 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	if len(c.Extensions) > 0 {
 		fmt.Fprintf(&b, "Extensions: %s\n", strings.Join(c.Extensions, ", "))
 	}
-	for i, hint := range c.PageCache {
-		fmt.Fprintf(&b, "Page %d cache hint: %s, %g ms\n", i+1, hint.CacheScope, hint.TTLMillis)
-	}
+	writePageCache(&b, c.PageCache)
 	b.WriteString("No calls or effective permissions inferred. Context labels supplied by the capture.\n")
 	for _, name := range c.Tools {
 		fmt.Fprintf(&b, "  %s\n", name)
@@ -837,7 +842,14 @@ func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, k
 }
 
 func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, added, removed string) {
-	if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
+	if change := d.CacheScopeChange; change != nil {
+		fmt.Fprintf(b, "  List cache scope: %s -> %s\n", change.Before, change.After)
+		if change.After == "public" {
+			b.WriteString("    The server now allows shared caching. Check that every caller should see the same list.\n")
+		} else {
+			b.WriteString("    The server now limits cache reuse to the same authorization context.\n")
+		}
+	} else if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
 		if len(d.EquivalentAnnotations) > 0 {
 			b.WriteString("  Only the representation of tool annotations changed.\n")
 		} else {

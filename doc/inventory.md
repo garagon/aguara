@@ -475,9 +475,32 @@ values and fingerprints. A change in header capitalization alone still
 appears as an `inputSchema` edit, not as a remapping. Even a recorded request
 does not establish that a particular value was sent.
 
-If either listing declares a mapping, use timestamps with a valid UTC
-offset and at most nine fractional digits. An ambiguous capture time
-withholds the comparison (`catalog_time_uncertain`, exit 2).
+### Review list cache scope
+
+**Coming in the next release.** The [catalog example](#compare-captured-catalogs)
+also changes how a gateway may reuse the tool list:
+
+```text
+List cache scope: private -> public
+  The server now allows shared caching. Check that every caller should see the same list.
+```
+
+If the list depends on a user's role, review the server's
+[cache declaration](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
+`private` limits reuse to the same authorization context. `public` permits
+reuse across callers. Neither proves a cache served a response, a user
+gained access or a tool ran.
+
+Inventory JSON 1.5 reports `cache_scope_change` once under `advertised.diff`
+(tools) or `instructions.diff` (prompts or skills), with `before` and `after`.
+It applies to the listing, not to an individual tool, so `--calls` omits it.
+The `page_cache` array preserves each list page's scope and freshness hint
+in milliseconds. TTLs can differ. Changing a TTL or moving entries between
+pages does not count as a scope change. Discovery responses, direct lookups
+and resource reads are separate from the list.
+
+If pages disagree on scope, the report is partial (`inconsistent_cache_scope`,
+exit 2). Aguara withholds the comparison rather than picking a page.
 
 ### Did the server change what it claims a tool can do?
 
@@ -581,8 +604,9 @@ exchange have different meanings.
   and `resultType`. Do not include the legacy handshake. For
   [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
   include each request's version and client capabilities in `params._meta`.
-  The reader expects complete results with `ttlMs` and `cacheScope`. Page
-  hints are reported, never used as proof of freshness. An intermediate
+  Cacheable results need `cacheScope` and a nonnegative whole number of
+  milliseconds in `ttlMs` (up to 9,007,199,254,740,991). A freshness hint
+  does not establish that a listing is current. An intermediate
   `input_required` response is not a list; capture a new completed listing.
 - **Context.** The optional discovery response supplies selected capability
   names and the [Skills and Tasks extensions](https://modelcontextprotocol.io/extensions/overview).
@@ -596,7 +620,10 @@ exchange have different meanings.
   marks the report partial. The sensitive-name count is a narrow heuristic,
   not a secret scan. No HTTP request, actual value or recipient is inferred.
 - **Diff.** The current listing must be newer and have matching context,
-  transport and protocol. The report compares names, description, input
+  transport and protocol. For versioned listings use a valid UTC offset
+  and at most nine fractional digits. An ambiguous timestamp withholds
+  the comparison (`catalog_time_uncertain`, exit 2).
+  The report compares names, description, input
   and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
   object key order, but not array order or numeric spelling. Only the four
   standard boolean annotations receive the interpretation described above.
