@@ -809,7 +809,7 @@ URIs without credentials, queries or fragments.
 **Compare listings** with `--capture after.json --compare-to before.json`.
 Only completed page sequences of the same kind and context are compared.
 The JSON `instructions.diff` identifies changed prompt descriptions and
-arguments, or changed skill URIs, frontmatter and manifests. Order alone
+arguments, or changed skill URIs, frontmatter and manifests. Listing order
 does not matter. The report omits URIs, digests, descriptions, argument
 names and message bodies. Names and context labels remain visible.
 
@@ -819,6 +819,43 @@ remove entries in a comparison. Same-named skills with different URIs
 stay distinct. Ambiguous labels, incomplete captures or failed checks
 produce a partial report (exit 2) without a diff. Use `--calls` only
 with a tool catalog.
+
+### Compare prompt messages
+
+**Coming in the next release.** A prompt named `review` used to return
+one user message. Now it also includes a message labeled `assistant`
+that links to a resource. The prompt description and arguments are
+identical. With both `prompts/list` and `prompts/get` in each capture,
+the comparison shows where the replies first differ:
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: review (messages.structure)
+    Message 2: absent -> assistant / resource_link (total: 1 -> 2)
+```
+
+The server supplied that message. The role does not mean the agent wrote
+it or opened the link. Different inputs can also produce different replies.
+Compare captures from the same task and inputs to investigate a change.
+The report cannot establish that the server's template changed.
+
+Aguara checks only the ordered pairs of role and content type, so you can
+remove text and media data as described above. Changes to text, URLs,
+media bytes or annotations alone do not appear in this comparison.
+
+Inventory JSON 1.12 records the counts and first differing position
+(starting at 1) in `instructions.diff.prompt_message_changes`, keyed by
+prompt name. If one sequence is a prefix of the other, the shorter side
+has no message at that position. Only names listed on both sides count.
+
+If a lookup is missing on one side, client capabilities differ between
+lookups, a request includes `requestState`, or repeated replies disagree
+on structure or client capabilities, `prompt_messages_uncompared`
+explains the gap. Listing changes still appear. With no lookups on either
+side, only the listing is compared.
 
 ### Compare captured skill instructions
 
