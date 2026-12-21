@@ -47,6 +47,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   If only one capture contains the document or the client advertised
   different capabilities on the reads, `skill_bodies_uncompared` explains
   why the bodies were not compared.
+- `aguara inventory` shows when an MCP tool previously listed only for
+  an app becomes visible to the model, including when the server drops
+  the restriction. Inventory JSON 1.9 adds `tool_visibility` to captured
+  listings and `tool_visibility_changes` to full and requested-tool
+  comparisons. Visibility describes the listing, not a permission grant.
 
 ### Changed
 

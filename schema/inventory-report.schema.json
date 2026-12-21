@@ -126,7 +126,7 @@
           }
         },
         "issues":{"$ref":"#/definitions/names"},
-        "diff":{"$ref":"#/definitions/catalogDiff"}
+        "diff":{"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"required":["tool_visibility_changes"]}}
       }
     },
     "skillScan": {
@@ -341,6 +341,10 @@
         }
       }
     },
+    "toolAudience": {
+      "type":"array","maxItems":2,"uniqueItems":true,
+      "items":{"type":"string","enum":["model","app"]}
+    },
     "appPermissions": {
       "type":"array","minItems":1,"uniqueItems":true,
       "items":{"type":"string","enum":["camera","clipboardWrite","geolocation","microphone"]}
@@ -360,6 +364,11 @@
         "capabilities": {"$ref":"#/definitions/names"},
         "extensions": {"$ref":"#/definitions/names"},
         "app_tools": {"$ref":"#/definitions/names"},
+        "tool_visibility": {
+          "type":"object","minProperties":1,
+          "description":"Explicit _meta.ui.visibility declarations by tool, including empty arrays. No host permission or use inferred.",
+          "additionalProperties":{"$ref":"#/definitions/toolAudience"}
+        },
         "app_policies": {
           "description":"Captured UI requests by tool, not grants. An empty object means explicit UI metadata without requested permissions or CSP entries. A missing tool has no verified policy metadata.",
           "type":"object",
@@ -460,6 +469,19 @@
               "added":{"$ref":"#/definitions/headerParameters"},
               "removed":{"$ref":"#/definitions/headerParameters"},
               "remapped":{"$ref":"#/definitions/headerParameters"}
+            }
+          }
+        },
+        "tool_visibility_changes": {
+          "type":"object","minProperties":1,
+          "description":"MCP Apps audience changes on tools in both listings. Omitted visibility defaults to both model and app.",
+          "additionalProperties":{
+            "type":"object","required":["before","after"],
+            "properties":{
+              "before":{"$ref":"#/definitions/toolAudience"},
+              "after":{"$ref":"#/definitions/toolAudience"},
+              "before_default":{"enum":[true]},
+              "after_default":{"enum":[true]}
             }
           }
         },

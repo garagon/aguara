@@ -60,7 +60,7 @@ func TestInventorySkillBodyDiffCLI(t *testing.T) {
 					continue
 				}
 				requireNoUndocumented(t, schema, raw)
-				require.Contains(t, text, `"schema_version": "1.8"`)
+				require.Contains(t, text, `"schema_version": "1.9"`)
 				var report discover.InventoryReport
 				require.NoError(t, json.Unmarshal(raw, &report))
 				require.NotNil(t, report.Instructions)

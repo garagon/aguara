@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.8"
+const inventorySchemaVersion = "1.9"
 
 func init() {
 	cmd := &cobra.Command{
@@ -32,8 +32,9 @@ with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
 With --scan-skills, also check captured SKILL.md documents with the built-in
 rules. This scans the supplied reads only, not URLs or supporting files.
-Tool listings can include captured app resources to review browser permission
-requests and content security policies. No app is fetched or rendered.
+Tool listings show whether a tool declares visibility to the model, the app,
+or both. Include captured app resources to review browser permission requests
+and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
 including changes to advertised server capabilities, list cache scope and
 HTTP header mappings. For remote skills, supply both SKILL.md reads to
@@ -807,6 +808,9 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	b.WriteString("No calls or effective permissions inferred. Context labels supplied by the capture.\n")
 	for _, name := range c.Tools {
 		fmt.Fprintf(&b, "  %s\n", name)
+		if audience, ok := c.ToolVisibility[name]; ok {
+			fmt.Fprintf(&b, "    Tool visibility: %s\n", visibilityText(audience, false))
+		}
 		if _, hasApp := slices.BinarySearch(c.AppTools, name); hasApp {
 			b.WriteString("    MCP App reference\n")
 			if p, ok := c.AppPolicies[name]; ok {
@@ -816,6 +820,17 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 		writeHeaderCount(&b, "HTTP header parameters", c.HeaderParameters[name])
 	}
 	return catalogText(&b, c.Diff, c.Issues, "tool")
+}
+
+func visibilityText(audience []string, implicit bool) string {
+	if len(audience) == 0 {
+		return "empty list"
+	}
+	text := strings.Join(audience, ", ")
+	if implicit {
+		return text + " (default)"
+	}
+	return text
 }
 
 func writeHeaderCount(b *strings.Builder, label string, h discover.HeaderParameters) {
@@ -901,6 +916,9 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
 		fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+		if v, ok := d.ToolVisibilityChanges[name]; ok {
+			fmt.Fprintf(b, "    Tool visibility: %s -> %s\n", visibilityText(v.Before, v.BeforeDefault), visibilityText(v.After, v.AfterDefault))
+		}
 		if h, ok := d.HeaderMappingChanges[name]; ok {
 			writeHeaderCount(b, "HTTP header mappings added", h.Added)
 			writeHeaderCount(b, "HTTP header mappings removed", h.Removed)
