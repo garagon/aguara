@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- When an MCP server changes target, `aguara inventory --compare-to` now
+  shows which tools the same file still explicitly approves. For example,
+  a reviewer can see that `publish` remains approved after `docs` moves to
+  a different host. This covers Codex, Kiro, Cline and GitLab Duo.
+  Inventory JSON 1.1 adds the optional `retained_approvals` list to server
+  identity changes. These are not new approvals or evidence of tool use.
+
 ### Changed
 
 - `MCP_009` skips searches for broad permissions when the input lacks

@@ -389,10 +389,13 @@ func TestInventoryApprovalPartialIsolatesWholeFiles(t *testing.T) {
 	// A problem in settings.json must not hide settings.local.json either.
 	inventoryFile(t, before, codexSettings, "[mcp_servers.docs]\ncommand='x'\nenabled_tools=['read']\n")
 	inventoryFile(t, after, codexSettings, "[mcp_servers.new]\ncommand='x'\ntools.read.approval_mode='approve'\n[mcp_servers.bad]\ncommand='x'\nenabled=123\n")
+	// A target with retained approvals in a skipped file must also be withheld.
+	inventoryFile(t, before, duoFile, `{"mcpServers":{"docs":{"type":"stdio","command":"old","approvedTools":["publish"]}}}`)
+	inventoryFile(t, after, duoFile, `{"mcpServers":{"docs":{"type":"stdio","command":"new","approvedTools":["publish"]},"bad":{}}}`)
 	inventoryFile(t, before, claudeSettings, `{"permissions":{"allow":false}}`)
 	inventoryFile(t, after, claudeSettings, `{"permissions":{"deny":["mcp__docs__publish"]}}`)
 	compared := []string{claudeLocal, ".cursor/mcp.json", ".github/mcp.json", ".vscode/mcp.json", ".coderabbit.yaml"}
-	skipped := []string{codexSettings, claudeSettings}
+	skipped := []string{codexSettings, claudeSettings, duoFile}
 	for _, tc := range []struct {
 		current, old, badBefore string
 		want                    *ApprovalDiff
@@ -511,7 +514,15 @@ func TestInventoryApprovalCodexModeMatrix(t *testing.T) {
 			for _, a := range modes {
 				for _, b := range modes {
 					var d ApprovalDiff
-					d.compareServers(sourceSpec{"codex", codexSettings}, makeEntry(old, a), makeEntry(now, b))
+					left, right := makeEntry(old, a), makeEntry(now, b)
+					d.compareServers(sourceSpec{"codex", codexSettings}, left, right)
+					require.Empty(t, d.ServerIdentityChanges)
+					var retained []string
+					if a == "approve" && b == "approve" {
+						retained = []string{"publish"}
+					}
+					require.Equal(t, retained, retainedApprovals("codex", left.Servers[0], right.Servers[0]),
+						"defaults %q -> %q, override %q -> %q", old, now, a, b)
 					n := 0
 					if old != now {
 						n++

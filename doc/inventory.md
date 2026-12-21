@@ -234,6 +234,27 @@ Review the corresponding lines in the two files. The report names the
 changed parts, never the old or new values or hashes. A change calls for
 review; it does not prove compromise or authenticate the running server.
 
+**Coming in the next release.** A pull request can move `docs` to a new
+host without touching the approval for `publish`. In that case the
+comparison also shows which approvals to review:
+
+```text
+Server identity changes:
+  Codex  .codex/config.toml  docs: origin
+    Still approved in this file: publish
+```
+
+Check whether the new destination should receive publication requests.
+The file still names `publish`; it does not prove the client loaded the
+setting, the new server offers the tool or a request was made.
+
+Aguara compares explicit tool names in both copies of the same server
+declaration: Codex per-tool `approval_mode = "approve"`, Kiro and Cline
+`autoApprove` lists, and GitLab Duo `approvedTools` lists. It skips disabled
+servers and tools excluded on either side. It does not expand wildcards,
+infer names from server defaults or combine permissions from different
+files. The terminal lists up to three names per server.
+
 | JSON field in `changed` | What changed |
 |---|---|
 | `transport` | Local process vs remote URL, or a change among explicit HTTP, SSE and WebSocket transports. Unspecified remote transport is not assumed to be SSE. |
@@ -372,6 +393,12 @@ In JSON, `sources` describes current settings and `approval_diff.baseline_files`
 lists earlier relative filenames. `changes`, `filters`, `servers` and the optional
 `server_identity_changes`, `selections` and `policies` arrays describe separate kinds of
 changes. Order and duplicates in name lists do not affect the result.
+
+**Coming in the next release.** Inventory JSON 1.1 includes the full sorted
+list in `server_identity_changes[].retained_approvals` when it can confirm
+named approvals in both snapshots. The field is otherwise absent. These
+names do not count as approval changes in `changes`. The same distinction
+applies to files compared successfully in a partial report.
 
 Changes alone exit 0. If a file cannot be read or interpreted in either
 snapshot, Aguara skips that file on **both** sides. It still compares other
