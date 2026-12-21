@@ -511,7 +511,7 @@ can replace the HTML with `"text": ""` and omit `blob`. Aguara never
 downloads or renders an app. It does not inspect HTML or infer policy from
 `resources/list`, tool descriptions or the host's own settings.
 
-Inventory JSON 1.2 reports the following under `advertised`:
+Inventory JSON reports the following under `advertised`:
 
 - `app_tools` lists tools with an app reference. Only an explicit UI
   metadata object in a matching read contributes to `app_policies`.
@@ -670,6 +670,44 @@ Omit `--capture` to count requests without a listing. Use `--format json`
 for `observed.tools` and, when comparable, `observed.catalog`. This mode reads
 only the named files. It does not instrument your agent, start a server,
 collect logs, evaluate permissions or read a project configuration.
+
+### What changed in the requested tools?
+
+**Coming in the next release.** The catalog added `publish`, but the client
+requested `search` twice. To review changes to the tools it requested, add
+the [earlier listing](examples/mcp-before.json) to the same command:
+
+```bash
+aguara inventory --calls doc/examples/mcp-calls.json \
+  --capture doc/examples/mcp-after.json \
+  --compare-to doc/examples/mcp-before.json
+```
+
+```text
+Requested tools compared with 2026-12-01T09:00:00Z
+  Changed: search (inputSchema, _meta.ui.resourceUri)
+```
+
+Review the new inputs and app reference for `search`. The two requests
+count separately, but the change appears once. The export does not show
+which definition the client saw, which inputs it sent or whether it opened
+the app. A request does not prove the tool ran.
+
+Failed requests count too. The client requested `archive` and got an error.
+Neither listing contains `archive`, so it stays under **Requested but not
+listed**, not **No longer listed**.
+
+Inventory JSON 1.3 adds `observed.catalog.requested_diff` when all three
+files are comparable. It uses the [catalog comparison](#compare-captured-catalogs)
+fields, restricted to exact names in the request export. Omit `--calls` to
+see all changes, including tools with no recorded requests.
+
+The current listing must satisfy the [window checks](#when-a-comparison-is-withheld).
+The baseline can predate the window but must be strictly earlier than the
+current listing. Both listings must be complete and match the client,
+server, scope, access profile, transport and protocol. A mismatch or gap
+withholds the entire catalog comparison, keeps the request counts and
+returns exit 2. An unreadable or malformed file fails before reporting.
 
 ### Exporting from a client
 

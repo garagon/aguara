@@ -150,7 +150,11 @@
             "captured_at":{"type":"string","format":"date-time"},
             "listed_and_requested":{"$ref":"#/definitions/names"},
             "listed_without_request":{"$ref":"#/definitions/names"},
-            "requested_not_listed":{"$ref":"#/definitions/names"}
+            "requested_not_listed":{"$ref":"#/definitions/names"},
+            "requested_diff":{
+              "description":"Only names requested in this window, compared between the earlier and current tool lists. These are changes in listings, not proof of execution or access.",
+              "allOf":[{"$ref":"#/definitions/catalogDiff"}]
+            }
           }
         }
       }

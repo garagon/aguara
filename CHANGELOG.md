@@ -17,8 +17,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   App requests and which Content Security Policy lists changed, even when
   the tool definition and app URI stay the same. Supply the captured
   resource reads after the tool list. No HTML or destination is printed.
-  Inventory JSON 1.2 adds optional app policy summaries and comparison
-  details. Other report versions are unchanged.
+  Inventory JSON adds optional app policy summaries and comparison details.
+- With `aguara inventory --calls` and `--capture`, pass an earlier tool list
+  to `--compare-to` to review changes only to tools the client requested.
+  Inventory JSON 1.3 adds `observed.catalog.requested_diff`.
+  Other report versions are unchanged.
 
 ### Changed
 

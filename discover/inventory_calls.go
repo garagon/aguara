@@ -48,18 +48,30 @@ type ToolCalls struct {
 // CallCatalog partitions tool names relative to one supplied listing.
 // Absence from either side is not an authorization decision.
 type CallCatalog struct {
-	CapturedAt           string   `json:"captured_at"`
-	ListedAndRequested   []string `json:"listed_and_requested"`
-	ListedWithoutRequest []string `json:"listed_without_request"`
-	RequestedNotListed   []string `json:"requested_not_listed"`
+	CapturedAt           string       `json:"captured_at"`
+	ListedAndRequested   []string     `json:"listed_and_requested"`
+	ListedWithoutRequest []string     `json:"listed_without_request"`
+	RequestedNotListed   []string     `json:"requested_not_listed"`
+	RequestedDiff        *CatalogDiff `json:"requested_diff,omitempty"`
 }
 
 // InventoryCalls reads a minimized tools/call export and optionally a
 // tools/list capture. It never reads settings, starts a client or persists
 // correlation IDs. Raw JSON-RPC messages are not a valid call export.
 func InventoryCalls(ctx context.Context, path, catalog string) (*InventoryReport, error) {
+	return InventoryCallsWithBaseline(ctx, path, catalog, "")
+}
+
+// InventoryCallsWithBaseline also compares the current tool listing to an
+// earlier one, restricted to names requested in the exported window. Only
+// the current listing must fall within the window. An empty previous path
+// has the same behavior as InventoryCalls.
+func InventoryCallsWithBaseline(ctx context.Context, path, catalog, previous string) (*InventoryReport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if previous != "" && catalog == "" {
+		return nil, errors.New("an earlier tool listing requires a current listing")
 	}
 	data, err := safefile.ReadRegular(path, false, 2<<20)
 	if err != nil {
@@ -78,7 +90,14 @@ func InventoryCalls(ctx context.Context, path, catalog string) (*InventoryReport
 		if err != nil {
 			return nil, fmt.Errorf("tool catalog: %w", err)
 		}
-		w.compare(c)
+		var old *capture
+		if previous != "" {
+			old, err = loadCapture(ctx, previous)
+			if err != nil {
+				return nil, fmt.Errorf("earlier tool catalog: %w", err)
+			}
+		}
+		w.compare(c, old)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -278,7 +297,7 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 	return nil
 }
 
-func (w *callWindowReader) compare(c *capture) {
+func (w *callWindowReader) compare(c, old *capture) {
 	if c.instructions != nil {
 		w.issue("catalog_kind_mismatch")
 	}
@@ -304,11 +323,33 @@ func (w *callWindowReader) compare(c *capture) {
 		return
 	}
 	d := &CallCatalog{CapturedAt: c.CapturedAt, ListedAndRequested: []string{}, ListedWithoutRequest: []string{}, RequestedNotListed: []string{}}
+	if old != nil {
+		if _, exact := callInstant(old.rawTimestamp); !exact {
+			c.issue("catalog_time_uncertain")
+		}
+		d.RequestedDiff = c.startDiff(old)
+		if d.RequestedDiff == nil {
+			// Do not silently downgrade a three-file review to a two-file one.
+			w.CatalogWithheld = true
+			w.Issues = c.Issues
+			return
+		}
+	}
+	// The window already groups requests by exact name in sorted order.
+	// Compare just those names, once each, after validating both listings.
 	requested := make(map[string]bool, len(w.Tools))
 	for _, t := range w.Tools {
 		requested[t.Name] = true
-		if _, ok := c.tools[t.Name]; !ok {
+		now, listed := c.tools[t.Name]
+		if !listed {
 			d.RequestedNotListed = append(d.RequestedNotListed, t.Name)
+		}
+		if diff := d.RequestedDiff; diff != nil {
+			if listed {
+				compareListed(diff, t.Name, now, old.tools, diff.toolChanges)
+			} else if _, wasListed := old.tools[t.Name]; wasListed {
+				diff.Removed = append(diff.Removed, t.Name)
+			}
 		}
 	}
 	for _, name := range c.Tools {
