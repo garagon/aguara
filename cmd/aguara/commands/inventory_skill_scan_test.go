@@ -1,0 +1,126 @@
+package commands
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/garagon/aguara"
+)
+
+func TestInventoryScanSkillsCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	schema := filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json")
+	sc, err := aguara.NewScanner(aguara.WithWorkers(1))
+	require.NoError(t, err)
+	example := func(id string) string {
+		r, err := sc.ExplainRule(id)
+		require.NoError(t, err)
+		require.NotEmpty(t, r.TruePositives)
+		return r.TruePositives[0]
+	}
+	// A matching digest tells us nothing about the instructions themselves.
+	directive, credential := example("PROMPT_INJECTION_001"), example("CRED_001")
+	// Both rules on a single line must remain visible to an agent consuming JSON.
+	content := "---\nname: review\ndescription: private-marker\n---\n" + directive + ". " + credential + "\n"
+	encoded, err := json.Marshal(content)
+	require.NoError(t, err)
+	const meta = `{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
+	capture := fmt.Sprintf(`{"client":"demo","scope":"docs","server":"docs","access_profile":"reader","captured_at":"2026-12-02T09:00:00Z","messages":[
+		{"jsonrpc":"2.0","id":1,"method":"skills/list","params":{"_meta":%s}},
+		{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","ttlMs":10,"cacheScope":"private","skills":[
+			{"uri":"skill://review/SKILL.md","frontmatter":{"name":"review","description":"private-marker"},
+			"resources":[{"uri":"skill://review/SKILL.md","size":%d,"digest":"sha256:%x"}]},
+			{"uri":"skill://summary/SKILL.md","frontmatter":{"name":"summary","description":"private-marker"},"resources":"dynamic"}]}},
+		{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"_meta":%s,"uri":"skill://review/SKILL.md"}},
+		{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","ttlMs":10,"cacheScope":"private","contents":[{"uri":"skill://review/SKILL.md","text":%s}]}}
+	]}`, meta, len(content), sha256.Sum256([]byte(content)), meta, encoded)
+	writeFiles(t, dir, map[string]string{
+		"capture":     capture,
+		".aguara.yml": "ignore:\n  - SKILL.md\ndisable_rules:\n  - CRED_001\n",
+	})
+	t.Chdir(dir)
+	path := filepath.Join(dir, "capture")
+	for _, format := range []string{"json", "terminal"} {
+		out, err := runReport(t, "inventory", "--capture", path, "--scan-skills", "--format", format)
+		require.NoError(t, err)
+		text := string(out)
+		for _, s := range []string{credential, directive, "private-marker", "sha256:", "skill://", "matched_text", dir} {
+			require.NotContains(t, text, s)
+		}
+		if format == "terminal" {
+			require.Contains(t, text, "SKILL.md verified")
+			require.Contains(t, text, "CRITICAL  PROMPT_INJECTION_001  line 5")
+			require.Contains(t, text, "CRITICAL  CRED_001  line 5")
+			require.Contains(t, text, "Not scanned: no captured read")
+			continue
+		}
+		requireNoUndocumented(t, schema, out)
+		require.Contains(t, text, "\"schema_version\": \"1.10\"")
+		var report struct {
+			Instructions struct {
+				Skills []struct {
+					Name string
+					Scan struct {
+						Status   string
+						Findings []map[string]any
+					}
+				}
+			}
+		}
+		require.NoError(t, json.Unmarshal(out, &report))
+		skills := report.Instructions.Skills
+		require.Len(t, skills, 2)
+		require.Equal(t, "review", skills[0].Name)
+		require.Equal(t, "scanned", skills[0].Scan.Status)
+		for _, rule := range []string{"PROMPT_INJECTION_001", "CRED_001"} {
+			require.Contains(t, skills[0].Scan.Findings, map[string]any{"rule_id": rule, "severity": float64(4), "line": float64(5)})
+		}
+		require.Equal(t, "not_read", skills[1].Scan.Status)
+		require.Empty(t, skills[1].Scan.Findings)
+	}
+	normal, err := runReport(t, "inventory", "--capture", path, "--format", "json")
+	require.NoError(t, err)
+	require.NotContains(t, string(normal), "\"scan\":")
+	require.NotContains(t, string(normal), "CRED_001")
+
+	// The body is still present, but no longer matches the captured manifest.
+	bad := strings.Replace(capture, fmt.Sprintf("%x", sha256.Sum256([]byte(content))), strings.Repeat("0", 64), 1)
+	writeFiles(t, dir, map[string]string{"inconsistent": bad})
+	for _, format := range []string{"json", "terminal"} {
+		out, err := runReport(t, "inventory", "--capture", filepath.Join(dir, "inconsistent"), "--scan-skills", "--format", format)
+		require.ErrorContains(t, err, "partial")
+		require.NotContains(t, string(out), "CRED_001")
+		require.NotContains(t, string(out), credential)
+		require.NotContains(t, string(out), "0 findings")
+		if format == "json" {
+			requireNoUndocumented(t, schema, out)
+			require.Contains(t, string(out), "incomplete_capture")
+		} else {
+			require.Contains(t, string(out), "Not scanned: incomplete")
+		}
+	}
+
+	sample := filepath.Join(filepath.Dir(filepath.Dir(schema)), "doc", "examples", "mcp-skills.json")
+	clean, err := runReport(t, "inventory", "--capture", sample, "--scan-skills")
+	require.NoError(t, err)
+	require.Contains(t, string(clean), "SKILL.md scanned: 0 findings")
+	require.NotContains(t, string(clean), "is safe")
+	require.NotContains(t, strings.ToLower(string(clean)), "activated")
+}
+
+func TestInventoryScanSkillsRequiresSkillCapture(t *testing.T) {
+	prompts := filepath.Join(filepath.Dir(filepath.Dir(discoverSchemaPath)), "doc", "examples", "mcp-prompts.json")
+	for _, args := range [][]string{
+		{}, {"."}, {"--docker-profile", "unused"}, {"--capture", "unused", "--calls", "unused"},
+		{"--capture", "unused", "--compare-to", "unused"}, {"--capture", prompts},
+	} {
+		requireUsageError(t, runCLI(t, append([]string{"inventory", "--scan-skills"}, args...)...), "--scan-skills")
+	}
+}

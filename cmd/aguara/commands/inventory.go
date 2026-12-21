@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.2"
+const inventorySchemaVersion = "1.10"
 
 func init() {
 	cmd := &cobra.Command{
@@ -30,11 +30,20 @@ server targets and policies across two copies of a project. For changed targets,
 it also lists named tool approvals kept in the same file. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
-Tool listings can include captured app resources to review browser permission
-requests and content security policies. No app is fetched or rendered.
-Add --compare-to to compare listings for the same client and access context.
+With --scan-skills, also check captured SKILL.md documents with the built-in
+rules. This scans the supplied reads only, not URLs or supporting files.
+Tool listings show whether a tool declares visibility to the model, the app,
+or both. Include captured app resources to review browser permission requests
+and content security policies. No app is fetched or rendered.
+Add --compare-to to compare listings for the same client and access context,
+including changes to advertised server capabilities, list cache scope and
+HTTP header mappings. Include the same MCP App's HTML in both captures to
+compare its content without rendering it. For remote skills, supply both
+SKILL.md reads to compare their instructions without scanning them.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
+With both files, --compare-to takes an earlier listing to show changes
+only for the tool names the client requested.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
 exports of the same profile. These file modes do not consult installed clients.
 No recursive search, server startup, network access or project settings execution.
@@ -47,6 +56,7 @@ compare in full.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local MCP tool, prompt or skill capture")
+	cmd.Flags().Bool("scan-skills", false, "Scan SKILL.md reads in one local MCP skill capture")
 	cmd.Flags().String("calls", "", "Read a minimized MCP call export, optionally alongside --capture")
 	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
 	cmd.Flags().String("compare-to", "", "Earlier settings directory, MCP capture or Docker MCP profile export")
@@ -67,8 +77,12 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	user, _ := cmd.Flags().GetBool("user-snapshots")
 	docker := cmd.Flags().Changed("docker-profile")
 	calls := cmd.Flags().Changed("calls")
-	if calls && (docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
-		return errors.New("--calls accepts a call export and optionally --capture, not settings or --compare-to")
+	scanSkills, _ := cmd.Flags().GetBool("scan-skills")
+	if scanSkills && (!cmd.Flags().Changed("capture") || calls || docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
+		return errors.New("--scan-skills requires a single skill capture supplied with --capture")
+	}
+	if calls && (docker || user || dir != "") {
+		return errors.New("--calls accepts a call export and optional tool listings, not settings")
 	}
 	if docker && (user || cmd.Flags().Changed("capture") || dir != "") {
 		return errors.New("--docker-profile requires a file and cannot be combined with a directory, --capture or --user-snapshots")
@@ -78,17 +92,23 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	}
 	if calls {
 		path, _ := cmd.Flags().GetString("calls")
-		var catalog string
+		var catalog, previous string
 		if cmd.Flags().Changed("capture") {
 			catalog, _ = cmd.Flags().GetString("capture")
 		}
 		if path == "" || (cmd.Flags().Changed("capture") && catalog == "") {
 			return errors.New("--calls and --capture each require a file when supplied")
 		}
-		if err := checkInventoryFiles(flagOutput, "call export or catalog", path, catalog); err != nil {
+		if cmd.Flags().Changed("compare-to") {
+			previous, _ = cmd.Flags().GetString("compare-to")
+			if previous == "" || catalog == "" {
+				return errors.New("with --calls, use --capture for the current tool listing and --compare-to for the earlier one")
+			}
+		}
+		if err := checkInventoryFiles(flagOutput, "call export or catalog", path, catalog, previous); err != nil {
 			return err
 		}
-		report, err = discover.InventoryCalls(cmd.Context(), path, catalog)
+		report, err = discover.InventoryCallsWithBaseline(cmd.Context(), path, catalog, previous)
 	} else if cmd.Flags().Changed("capture") || docker {
 		mode, kind := "capture", "capture"
 		if docker {
@@ -110,6 +130,8 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		}
 		if docker {
 			report, err = discover.InventoryDockerProfile(cmd.Context(), current, previous)
+		} else if scanSkills {
+			report, err = scanSkillCapture(cmd.Context(), current)
 		} else {
 			report, err = discover.InventoryCapture(cmd.Context(), current, previous)
 		}
@@ -643,6 +665,17 @@ func observedText(o *discover.ObservedCalls) string {
 				fmt.Fprintf(&b, "  %s: %s\n", group.label, strings.Join(group.names, ", "))
 			}
 		}
+		if d := c.RequestedDiff; d != nil {
+			fmt.Fprintf(&b, "\nRequested tools compared with %s\n", d.ComparedTo)
+			switch {
+			case o.Requests == 0:
+				b.WriteString("  No tool requests in this window.\n")
+			case len(c.ListedAndRequested) == 0 && len(d.Removed) == 0:
+				b.WriteString("  No requested names in either listing.\n")
+			default:
+				writeCatalogChanges(&b, d, "requested tool", "Newly listed", "No longer listed")
+			}
+		}
 	}
 	b.WriteString("Requests in this export do not establish permissions or prove an external change.\n")
 	return b.String()
@@ -660,6 +693,10 @@ func callIssueText(code string) string {
 		return "The exporter reported gaps in this window."
 	case "context_mismatch":
 		return "The files describe different contexts. Check client, server, scope, access profile and transport."
+	case "partial_baseline":
+		return "The earlier tool list is incomplete."
+	case "capture_order":
+		return "The --compare-to listing must be earlier than the --capture listing."
 	case "protocol_mismatch":
 		return "The protocol versions do not match."
 	case "partial_catalog":
@@ -685,6 +722,8 @@ func instructionText(c *discover.InstructionCatalog) string {
 	}
 	b.WriteByte('\n')
 	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
+	writeDiscovery(&b, c.Capabilities, c.Extensions)
+	writePageCache(&b, c.PageCache)
 	if c.Pages == 0 {
 		b.WriteString("No listing in this capture.\n")
 	} else if len(c.Issues) == 0 {
@@ -720,6 +759,9 @@ func instructionText(c *discover.InstructionCatalog) string {
 			} else {
 				fmt.Fprintf(&b, "  %d/%d files match the manifest\n", s.VerifiedFiles, s.DeclaredFiles)
 			}
+			if s.Scan != nil {
+				writeSkillScan(&b, s.Scan)
+			}
 		}
 		if len(c.Skills) > 0 {
 			b.WriteString("A match does not establish safety or activation.\n")
@@ -739,6 +781,21 @@ func writeCaptureContext(b *strings.Builder, client, server, scope, profile, at 
 	}
 }
 
+func writeDiscovery(b *strings.Builder, capabilities, extensions []string) {
+	if len(capabilities) > 0 {
+		fmt.Fprintf(b, "Capabilities: %s\n", strings.Join(capabilities, ", "))
+	}
+	if len(extensions) > 0 {
+		fmt.Fprintf(b, "Extensions: %s\n", strings.Join(extensions, ", "))
+	}
+}
+
+func writePageCache(b *strings.Builder, pages []discover.PageCache) {
+	for i, hint := range pages {
+		fmt.Fprintf(b, "Page %d cache hint: %s, %.0f ms\n", i+1, hint.CacheScope, hint.TTLMillis)
+	}
+}
+
 func advertisedText(c *discover.AdvertisedCatalog) string {
 	var b strings.Builder
 	status := ""
@@ -747,37 +804,49 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	}
 	fmt.Fprintf(&b, "Advertised MCP tools%s: %d\n", status, len(c.Tools))
 	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
-	if len(c.Capabilities) > 0 {
-		fmt.Fprintf(&b, "Capabilities: %s\n", strings.Join(c.Capabilities, ", "))
-	}
-	if len(c.Extensions) > 0 {
-		fmt.Fprintf(&b, "Extensions: %s\n", strings.Join(c.Extensions, ", "))
-	}
-	for i, hint := range c.PageCache {
-		fmt.Fprintf(&b, "Page %d cache hint: %s, %g ms\n", i+1, hint.CacheScope, hint.TTLMillis)
-	}
+	writeDiscovery(&b, c.Capabilities, c.Extensions)
+	writePageCache(&b, c.PageCache)
 	b.WriteString("No calls or effective permissions inferred. Context labels supplied by the capture.\n")
 	for _, name := range c.Tools {
 		fmt.Fprintf(&b, "  %s\n", name)
+		if audience, ok := c.ToolVisibility[name]; ok {
+			fmt.Fprintf(&b, "    Tool visibility: %s\n", visibilityText(audience, false))
+		}
 		if _, hasApp := slices.BinarySearch(c.AppTools, name); hasApp {
 			b.WriteString("    MCP App reference\n")
 			if p, ok := c.AppPolicies[name]; ok {
 				writeAppPolicy(&b, p)
 			}
 		}
-		if h, ok := c.HeaderParameters[name]; ok {
-			fmt.Fprintf(&b, "    HTTP header parameters: %d", h.Count)
-			if h.SensitiveNames > 0 {
-				label := "sensitive names"
-				if h.SensitiveNames == 1 {
-					label = "sensitive name"
-				}
-				fmt.Fprintf(&b, " (%d %s to review)", h.SensitiveNames, label)
-			}
-			b.WriteByte('\n')
-		}
+		writeHeaderCount(&b, "HTTP header parameters", c.HeaderParameters[name])
 	}
 	return catalogText(&b, c.Diff, c.Issues, "tool")
+}
+
+func visibilityText(audience []string, implicit bool) string {
+	if len(audience) == 0 {
+		return "empty list"
+	}
+	text := strings.Join(audience, ", ")
+	if implicit {
+		return text + " (default)"
+	}
+	return text
+}
+
+func writeHeaderCount(b *strings.Builder, label string, h discover.HeaderParameters) {
+	if h.Count == 0 {
+		return
+	}
+	fmt.Fprintf(b, "    %s: %d", label, h.Count)
+	if h.SensitiveNames > 0 {
+		noun := "sensitive names"
+		if h.SensitiveNames == 1 {
+			noun = "sensitive name"
+		}
+		fmt.Fprintf(b, " (%d %s to review)", h.SensitiveNames, noun)
+	}
+	b.WriteByte('\n')
 }
 
 func writeAppPolicy(b *strings.Builder, p discover.AppPolicy) {
@@ -799,47 +868,111 @@ func writeAppPolicy(b *strings.Builder, p discover.AppPolicy) {
 func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, kind string) string {
 	if d != nil {
 		fmt.Fprintf(b, "\nCompared with %s\n", d.ComparedTo)
-		if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
-			if len(d.EquivalentAnnotations) > 0 {
-				b.WriteString("  Only the representation of tool annotations changed.\n")
-			} else {
-				fmt.Fprintf(b, "  No changes to the compared %s fields.\n", kind)
-			}
-		}
-		for _, name := range d.Added {
-			fmt.Fprintf(b, "  Added: %s\n", name)
-		}
-		for _, name := range d.Removed {
-			fmt.Fprintf(b, "  Removed: %s\n", name)
-		}
-		for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
-			fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
-			for _, change := range d.HintChanges[name] {
-				fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
-			}
-			if p, ok := d.AppPolicyChanges[name]; ok {
-				if len(p.PermissionsAdded) > 0 {
-					fmt.Fprintf(b, "    New permission requests: %s\n", strings.Join(p.PermissionsAdded, ", "))
-				}
-				if len(p.PermissionsRemoved) > 0 {
-					fmt.Fprintf(b, "    No longer requested: %s\n", strings.Join(p.PermissionsRemoved, ", "))
-				}
-				if len(p.CSPChanged) > 0 {
-					fmt.Fprintf(b, "    CSP lists changed: %s\n", strings.Join(p.CSPChanged, ", "))
-				}
-			}
-		}
-		for _, name := range d.AppPolicyUncompared {
-			fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
-		}
-		if len(d.EquivalentAnnotations) > 0 {
-			fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
-		}
+		writeCatalogChanges(b, d, kind, "Added", "Removed")
 	}
 	for _, issue := range issues {
 		fmt.Fprintf(b, "  Warning: %s\n", strings.ReplaceAll(issue, "_", " "))
 	}
 	return b.String()
+}
+
+func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, added, removed string) {
+	if change := d.DiscoveryChanges; change != nil {
+		writeNames := func(label string, names []string) {
+			if len(names) > 0 {
+				fmt.Fprintf(b, "  %s: %s\n", label, strings.Join(names, ", "))
+			}
+		}
+		writeNames("Newly advertised capabilities", change.CapabilitiesAdded)
+		writeNames("Capabilities no longer advertised", change.CapabilitiesRemoved)
+		writeNames("Newly advertised extensions", change.ExtensionsAdded)
+		writeNames("Extensions no longer advertised", change.ExtensionsRemoved)
+	}
+	switch d.DiscoveryUncompared {
+	case "missing_discovery":
+		b.WriteString("  Server capabilities not compared. Only one capture includes server/discover.\n")
+	case "different_client_capabilities":
+		b.WriteString("  Server capabilities not compared. The client advertised different capabilities in the two requests.\n")
+	}
+	if change := d.CacheScopeChange; change != nil {
+		fmt.Fprintf(b, "  List cache scope: %s -> %s\n", change.Before, change.After)
+		if change.After == "public" {
+			b.WriteString("    The server now allows shared caching. Check that every caller should see the same list.\n")
+		} else {
+			b.WriteString("    The server now limits cache reuse to the same authorization context.\n")
+		}
+	} else if d.DiscoveryChanges == nil && d.DiscoveryUncompared == "" &&
+		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared)+len(d.AppContentUncompared)+len(d.SkillBodiesUncompared) == 0 {
+		if len(d.EquivalentAnnotations) > 0 {
+			b.WriteString("  Only the representation of tool annotations changed.\n")
+		} else {
+			fmt.Fprintf(b, "  No changes to the compared %s fields.\n", kind)
+		}
+	}
+	for _, name := range d.Added {
+		fmt.Fprintf(b, "  %s: %s\n", added, name)
+	}
+	for _, name := range d.Removed {
+		fmt.Fprintf(b, "  %s: %s\n", removed, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
+		fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+		if v, ok := d.ToolVisibilityChanges[name]; ok {
+			fmt.Fprintf(b, "    Tool visibility: %s -> %s\n", visibilityText(v.Before, v.BeforeDefault), visibilityText(v.After, v.AfterDefault))
+		}
+		if h, ok := d.HeaderMappingChanges[name]; ok {
+			writeHeaderCount(b, "HTTP header mappings added", h.Added)
+			writeHeaderCount(b, "HTTP header mappings removed", h.Removed)
+			writeHeaderCount(b, "Parameters mapped to a different HTTP header", h.Remapped)
+		}
+		for _, change := range d.HintChanges[name] {
+			fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
+		}
+		if p, ok := d.AppPolicyChanges[name]; ok {
+			if len(p.PermissionsAdded) > 0 {
+				fmt.Fprintf(b, "    New permission requests: %s\n", strings.Join(p.PermissionsAdded, ", "))
+			}
+			if len(p.PermissionsRemoved) > 0 {
+				fmt.Fprintf(b, "    No longer requested: %s\n", strings.Join(p.PermissionsRemoved, ", "))
+			}
+			if len(p.CSPChanged) > 0 {
+				fmt.Fprintf(b, "    CSP lists changed: %s\n", strings.Join(p.CSPChanged, ", "))
+			}
+		}
+	}
+	for _, name := range d.AppPolicyUncompared {
+		fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.AppContentUncompared)) {
+		fmt.Fprintf(b, "  App content not compared: %s (%s)\n", name, readGapText(d.AppContentUncompared[name]))
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.SkillBodiesUncompared)) {
+		fmt.Fprintf(b, "  SKILL.md not compared: %s (%s)\n", name, readGapText(d.SkillBodiesUncompared[name]))
+	}
+	if len(d.EquivalentAnnotations) > 0 {
+		fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
+	}
+}
+
+func readGapText(code string) string {
+	switch code {
+	case "missing_before":
+		return "no read in earlier capture"
+	case "missing_after":
+		return "no read in current capture"
+	case "empty_before":
+		return "empty content in earlier capture"
+	case "empty_after":
+		return "empty content in current capture"
+	case "ambiguous_before":
+		return "conflicting reads in earlier capture"
+	case "ambiguous_after":
+		return "conflicting reads in current capture"
+	case "different_client_capabilities":
+		return "different client capabilities on the two reads"
+	default:
+		return "incomparable reads"
+	}
 }
 
 func hintText(value string) string {
