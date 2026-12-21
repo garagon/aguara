@@ -55,6 +55,7 @@ type CatalogDiff struct {
 	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
 	AppPolicyChanges      map[string]AppPolicyChange     `json:"app_policy_changes,omitempty"`
 	AppPolicyUncompared   []string                       `json:"app_policy_uncompared,omitempty"`
+	AppContentUncompared  map[string]string              `json:"app_content_uncompared,omitempty"`
 	SkillBodiesUncompared map[string]string              `json:"skill_bodies_uncompared,omitempty"`
 
 	// Only tools present in both listings can change their declared audience.
@@ -71,6 +72,11 @@ type toolFingerprint struct {
 	headers     headerMappings
 	app         *appResource
 	visibility  []string // nil means omitted; an explicit empty list is distinct
+}
+
+type captureReadOptions struct {
+	roots   map[string][]byte // Only an explicit skill scan retains documents.
+	compare bool
 }
 
 type capture struct {
@@ -96,7 +102,7 @@ func (c *capture) issue(code string) {
 // An earlier listing can be compared only within the same family and context.
 // Partial reports never contain a diff.
 func InventoryCapture(ctx context.Context, path, previous string) (*InventoryReport, error) {
-	reads := skillReadOptions{compare: previous != ""}
+	reads := captureReadOptions{compare: previous != ""}
 	current, err := readCapture(ctx, path, reads)
 	if err != nil {
 		return nil, err
@@ -128,7 +134,7 @@ func (c *capture) startDiff(old *capture) *CatalogDiff {
 	if c.instructions != nil && (c.Pages == 0 || old.Pages == 0) {
 		c.issue("listing_required")
 	}
-	if c.instructions != nil || c.ProtocolVersion != "" || old.ProtocolVersion != "" || len(c.AppPolicies)+len(old.AppPolicies) > 0 {
+	if c.instructions != nil || c.ProtocolVersion != "" || old.ProtocolVersion != "" || c.hasAppRead() || old.hasAppRead() {
 		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
 			if _, ok := callInstant(ts); !ok {
 				c.issue("catalog_time_uncertain")
@@ -209,6 +215,9 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 		}
 		if field == appReference && !changed && now.app != nil && prev.app != nil {
 			fields = append(fields, d.compareApp(name, prev.app.policy, now.app.policy)...)
+			if d.appContentChanged(name, prev.app, now.app) {
+				fields = append(fields, "app.content")
+			}
 		}
 		if changed {
 			fields = append(fields, field)
@@ -220,11 +229,7 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 	return fields
 }
 
-func loadCapture(ctx context.Context, path string) (*capture, error) {
-	return readCapture(ctx, path, skillReadOptions{})
-}
-
-func readCapture(ctx context.Context, path string, reads skillReadOptions) (*capture, error) {
+func readCapture(ctx context.Context, path string, reads captureReadOptions) (*capture, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -291,7 +296,7 @@ func (c *capture) kind() string {
 
 // Only requests select the reader. A response alone cannot identify
 // its method. An optional discovery pair must advertise the selected family.
-func (c *capture) readMessages(ctx context.Context, messages []any, reads skillReadOptions) {
+func (c *capture) readMessages(ctx context.Context, messages []any, reads captureReadOptions) {
 	first, _ := messages[0].(object)
 	if first["method"] == "server/discover" && len(messages) > 2 {
 		first, _ = messages[2].(object)
@@ -371,7 +376,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads skillR
 			}
 			var code string
 			if c.instructions == nil {
-				code = c.readApp(params, result)
+				code = c.readApp(params, result, reads.compare)
 			} else {
 				code = c.instructions.receive(ctx, method, params, result)
 			}
@@ -502,7 +507,7 @@ func (c *capture) request(m object, cursor any, first, discovery bool) (object, 
 }
 
 // A skill file or app read must yield one content item for the requested URI.
-// Decode binary data once. Text stays in the item until a skill needs its bytes.
+// Decode binary data once. Text stays in the item until a consumer needs its bytes.
 func capturedResource(uri string, result object) (object, []byte, string) {
 	contents, _ := result["contents"].([]any)
 	if len(contents) != 1 {

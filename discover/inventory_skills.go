@@ -17,11 +17,6 @@ type fileStamp struct {
 	digest [sha256.Size]byte
 }
 
-type skillReadOptions struct {
-	roots   map[string][]byte // Only an explicit scan retains the documents.
-	compare bool
-}
-
 type skillBody struct {
 	document fileStamp
 	client   [sha256.Size]byte
@@ -252,7 +247,7 @@ func (r *instructionReader) readResource(ctx context.Context, params, result obj
 	return first
 }
 
-func (o skillReadOptions) record(s *skillEntry, params object, stamp fileStamp, data, body []byte) string {
+func (o captureReadOptions) record(s *skillEntry, params object, stamp fileStamp, data, body []byte) string {
 	if o.roots != nil {
 		if prior, found := o.roots[s.uri]; !found {
 			o.roots[s.uri] = data

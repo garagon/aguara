@@ -67,7 +67,7 @@ type instructionReader struct {
 	skills   map[string]*skillEntry // keyed by the exact URI, never by display name
 	names    map[string]bool
 	files    map[string][]*skillEntry
-	reads    skillReadOptions
+	reads    captureReadOptions
 }
 
 func newInstructionReader(kind string) *instructionReader {
