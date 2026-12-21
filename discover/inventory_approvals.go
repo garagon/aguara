@@ -63,11 +63,12 @@ type ServerStateChange struct {
 // ServerIdentityChange identifies which parts of a named declaration
 // changed. Neither endpoint values nor reusable fingerprints are returned.
 type ServerIdentityChange struct {
-	Client   string   `json:"client"`
-	File     string   `json:"file"`
-	Server   string   `json:"server"`
-	Location string   `json:"location,omitempty"`
-	Changed  []string `json:"changed"`
+	Client            string   `json:"client"`
+	File              string   `json:"file"`
+	Server            string   `json:"server"`
+	Location          string   `json:"location,omitempty"`
+	Changed           []string `json:"changed"`
+	RetainedApprovals []string `json:"retained_approvals,omitempty"`
 }
 
 // ApprovalChange identifies a server default, per-tool mode or MCP
@@ -357,7 +358,9 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource)
 			}
 			if len(changed) > 0 {
 				d.ServerIdentityChanges = append(d.ServerIdentityChanges, ServerIdentityChange{
-					Client: spec.client, File: spec.file, Server: name, Location: location, Changed: changed})
+					Client: spec.client, File: spec.file, Server: name, Location: location, Changed: changed,
+					RetainedApprovals: retainedApprovals(spec.client, a, b),
+				})
 			}
 		}
 		filter := func(key string, from, to []string) {
@@ -408,6 +411,35 @@ func (d *ApprovalDiff) compareServers(spec sourceSpec, old, now InventorySource)
 			d.codexApprovals(spec, name, "", a, b)
 		}
 	}
+}
+
+// Keep only explicit, named approvals on both declarations. A default,
+// wildcard or selector in another file cannot establish this relationship.
+func retainedApprovals(client string, a, b Declaration) []string {
+	if !a.comparesTools() || !b.comparesTools() || slices.Contains(a.Deny, "*") || slices.Contains(b.Deny, "*") {
+		return nil
+	}
+	var retained []string
+	switch client {
+	case "codex":
+		for tool, mode := range a.ToolApprovalModes {
+			if mode == "approve" && b.ToolApprovalModes[tool] == "approve" && !a.excludesTool(tool) && !b.excludesTool(tool) {
+				retained = append(retained, tool)
+			}
+		}
+		slices.Sort(retained)
+	case "kiro", "cline", "gitlab-duo":
+		if client == "kiro" && (slices.Contains(a.AutoApprove, "*") || slices.Contains(b.AutoApprove, "*")) {
+			return nil
+		}
+		// The parser sorts and deduplicates these lists.
+		for _, tool := range a.AutoApprove {
+			if _, found := slices.BinarySearch(b.AutoApprove, tool); found && tool != "*" && !a.excludesTool(tool) && !b.excludesTool(tool) {
+				retained = append(retained, tool)
+			}
+		}
+	}
+	return retained
 }
 
 func (d *ApprovalDiff) codexApprovals(spec sourceSpec, name, location string, a, b Declaration) {

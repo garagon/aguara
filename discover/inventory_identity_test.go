@@ -209,6 +209,99 @@ func TestInventoryServerIdentityBoundaries(t *testing.T) {
 	require.Equal(t, codexSettings, identityRows(t, partial)[0]["file"])
 }
 
+func TestInventoryRetainedCodexApprovals(t *testing.T) {
+	const old = "[mcp_servers.docs]\nurl='https://old.invalid/mcp'\n"
+	const now = "[mcp_servers.docs]\nurl='https://new.invalid/mcp'\n"
+	const publish = "tools.publish.approval_mode='approve'\n"
+	const defaults = "default_tools_approval_mode='approve'\n"
+	const tools = publish + "tools.read.approval_mode='prompt'\ntools.edit.approval_mode='writes'\ntools.list.approval_mode='auto'\n"
+	t.Run("explicit only", func(t *testing.T) {
+		d := compareSettings(t, codexSettings, old+tools, now+tools)
+		require.Empty(t, d.Changes)
+		require.Equal(t, []map[string]any{{
+			"client": "codex", "file": codexSettings, "server": "docs", "changed": []any{"origin"},
+			"retained_approvals": []any{"publish"},
+		}}, identityRows(t, *d))
+	})
+
+	for _, tc := range []struct{ name, a, b string }{
+		{"approval added", "", publish},
+		{"approval changed", "tools.publish.approval_mode='prompt'", publish},
+		{"default only", defaults, defaults},
+		{"same mode through default", defaults + publish, defaults},
+		{"server disabled", publish, "enabled=false\n" + publish},
+		{"tool disabled", publish, "disabled_tools=['publish']\n" + publish},
+		{"unresolved exclusion", publish, "disabled_tools=['*']\n" + publish},
+		{"outside allowlist", "enabled_tools=['read']\n" + publish, publish},
+		{"empty allowlist", publish, "enabled_tools=[]\n" + publish},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, pair := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+				diff := compareSettings(t, codexSettings, old+pair[0], now+pair[1])
+				requireIdentityFields(t, diff, "origin")
+				require.NotContains(t, identityRows(t, *diff)[0], "retained_approvals")
+			}
+		})
+	}
+	// A normalized URL and credential rotation are not an identity change.
+	same := "[mcp_servers.docs]\nurl='https://OLD.invalid:443/mcp?token=private-marker'\n"
+	requireIdentityFields(t, compareSettings(t, codexSettings, old+tools, same+tools), "")
+}
+
+func TestInventoryRetainedNamedApprovals(t *testing.T) {
+	const kiro = ".kiro/settings/mcp.json"
+	const cline = ".cline/data/settings/cline_mcp_settings.json"
+	const tpl = `{"mcpServers":{"docs":{"type":"stdio","command":"python3","args":["-m","%s.docs"],%s}}}`
+	before, after := t.TempDir(), t.TempDir()
+	for _, dir := range []string{before, after} {
+		module := "earlier"
+		if dir == after {
+			module = "current"
+		}
+		inventoryFile(t, dir, kiro, fmt.Sprintf(tpl, module, `"autoApprove":["read","edit","edit","archive"],"disabledTools":["archive"]`))
+		inventoryFile(t, dir, cline, fmt.Sprintf(tpl, module, `"autoApprove":["publish"]`))
+	}
+	r, err := InventoryUserApprovals(t.Context(), after, before)
+	require.NoError(t, err)
+	require.False(t, r.Partial)
+	require.Empty(t, r.ApprovalDiff.Changes)
+	t.Run("same label in separate clients", func(t *testing.T) {
+		require.ElementsMatch(t, []map[string]any{
+			{"client": "kiro", "file": kiro, "server": "docs", "changed": []any{"entrypoint"}, "retained_approvals": []any{"edit", "read"}},
+			{"client": "cline", "file": cline, "server": "docs", "changed": []any{"entrypoint"}, "retained_approvals": []any{"publish"}},
+		}, identityRows(t, *r.ApprovalDiff))
+	})
+
+	for _, tc := range []struct{ name, file, a, b string }{
+		{"wildcard", kiro, `"autoApprove":["*"]`, `"autoApprove":["*"]`},
+		{"implicit wildcard", kiro, `"autoApprove":["*"]`, `"autoApprove":["read"]`},
+		{"wildcard shadows name", kiro, `"autoApprove":["*","read"]`, `"autoApprove":["read"]`},
+		{"disabled earlier", kiro, `"disabled":true,"autoApprove":["read"]`, `"autoApprove":["read"]`},
+		{"excluded later", kiro, `"autoApprove":["read"]`, `"autoApprove":["read"],"disabledTools":["read"]`},
+		{"different tools", kiro, `"autoApprove":["read"]`, `"autoApprove":["write"]`},
+		{"blanket approval", duoFile, `"approvedTools":true`, `"approvedTools":["read"]`},
+		{"both blanket", duoFile, `"approvedTools":true`, `"approvedTools":true`},
+		{"filter only", ".github/mcp.json", `"tools":["read"]`, `"tools":["read"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := compareSettings(t, tc.file, fmt.Sprintf(tpl, "old", tc.a), fmt.Sprintf(tpl, "new", tc.b))
+			requireIdentityFields(t, d, "entrypoint")
+			require.NotContains(t, identityRows(t, *d)[0], "retained_approvals")
+		})
+	}
+}
+
+func TestInventoryRetainedApprovalsSeparateFromChanges(t *testing.T) {
+	const tpl = `{"mcpServers":{"docs":{"type":"http","url":"https://%s.invalid","approvedTools":%s}}}`
+	d := compareSettings(t, duoFile, fmt.Sprintf(tpl, "old", `["read","publish"]`), fmt.Sprintf(tpl, "new", `["publish","edit"]`))
+	requireIdentityFields(t, d, "origin")
+	require.Equal(t, []any{"publish"}, identityRows(t, *d)[0]["retained_approvals"])
+	require.Equal(t, []ApprovalChange{
+		{Client: "gitlab-duo", File: duoFile, Server: "docs", Tool: "edit", Before: "unspecified", After: "autoApprove"},
+		{Client: "gitlab-duo", File: duoFile, Server: "docs", Tool: "read", Before: "autoApprove", After: "unspecified"},
+	}, d.Changes)
+}
+
 func TestInventoryServerIdentityDeterminism(t *testing.T) {
 	const a = `{"mcpServers":{"z":{"command":"a"},"docs":{"command":"b"},"old":{"command":"a"}}}`
 	const b = `{"mcpServers":{"z":{"command":"b"},"new":{"command":"a"},"docs":{"command":"a"}}}`

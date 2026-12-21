@@ -87,6 +87,7 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 | Dependency files and installed packages only | `aguara check .` |
 | A skill and its scripts | `aguara scan ./skills/ --project-policy ignore` |
 | Model Context Protocol (MCP) servers configured on your machine | `aguara discover` |
+| [MCP server targets and tool approvals](doc/inventory.md#same-name-different-target) across two checkouts | `aguara inventory ./after --compare-to ./before` |
 | Risky launch commands and credentials in those settings | `aguara scan --auto` |
 
 [Package checks](doc/packages.md) cover npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET. They match known malicious releases, including advisories affecting every version of a package and bounded npm version ranges. They do not replace a general CVE scanner. The [content scan](doc/scanning.md) also checks npm and pnpm settings that weaken install protections.

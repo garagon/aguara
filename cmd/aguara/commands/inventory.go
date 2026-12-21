@@ -16,6 +16,8 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
+const inventorySchemaVersion = "1.1"
+
 func init() {
 	cmd := &cobra.Command{
 		Use:     "inventory [directory]",
@@ -24,7 +26,8 @@ func init() {
 		Long: `Read supported user configuration files, or just the project directory given.
 Settings show declarations and filters, not effective permissions or calls.
 With a directory, --compare-to checks for changes to MCP approvals, filters,
-server targets and policies across two copies of a project. Use --user-snapshots
+server targets and policies across two copies of a project. For changed targets,
+it also lists named tool approvals kept in the same file. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
 Add --compare-to to compare listings for the same client and access context.
@@ -144,7 +147,9 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	cmd.SilenceUsage = true
 	if err := writeCommandReport(cmd, func(w io.Writer) error {
 		if flagFormat == "json" {
-			return output.EncodeJSONReport(w, reportHeader(nil), report)
+			header := reportHeader(nil)
+			header.SchemaVersion = inventorySchemaVersion
+			return output.EncodeJSONReport(w, header, report)
 		}
 		if cmd.Flags().Changed("compare-to") && (dir != "" || docker) {
 			_, err := io.WriteString(w, approvalText(report))
@@ -294,6 +299,14 @@ func approvalText(r *discover.InventoryReport) string {
 		for _, c := range d.ServerIdentityChanges {
 			fields := strings.ReplaceAll(strings.Join(c.Changed, ", "), "entrypoint", "entry point")
 			fmt.Fprintf(&b, "  %s  %s  %s: %s\n", inventoryClient(c.Client), c.File, serverLabel(c.Location, c.Server), fields)
+			if tools := c.RetainedApprovals; len(tools) > 0 {
+				const maxListed = 3
+				fmt.Fprintf(&b, "    Still approved in this file: %s", strings.Join(tools[:min(len(tools), maxListed)], ", "))
+				if len(tools) > maxListed {
+					fmt.Fprintf(&b, ", +%d more (--format json)", len(tools)-maxListed)
+				}
+				b.WriteByte('\n')
+			}
 		}
 	}
 	if len(d.Servers) != 0 {

@@ -237,6 +237,11 @@
               "file":{"type":"string"},
               "server":{"type":"string"},
               "location":{"type":"string","description":"Current report's T3 Code project ordinal, not a project identifier."},
+              "retained_approvals":{
+                "description":"Tool names explicitly approved in both versions of this server declaration, not new grants or evidence of effective access. Omitted when none can be established.",
+                "type":"array","minItems":1,"uniqueItems":true,
+                "items":{"type":"string","pattern":"^[a-zA-Z0-9_.-]{1,128}$"}
+              },
               "changed":{
                 "type":"array","minItems":1,"uniqueItems":true,
                 "items":{"type":"string","enum":["transport","command","entrypoint","origin","path","profile","image","source"]}
