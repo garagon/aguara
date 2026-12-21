@@ -136,9 +136,10 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 		}
 	}
 	require.NoError(t, json.Unmarshal(raw, &report))
-	require.Equal(t, "1.3", report.SchemaVersion)
 	require.JSONEq(t, `{"compared_to":"2026-12-01T09:00:00Z","added":[],"removed":[],
+		"header_mapping_changes":{"search":{"added":{"count":2,"sensitive_names":1}}},
 		"changed":{"search":["inputSchema","_meta.ui.resourceUri"]}}`, string(report.Observed.Catalog["requested_diff"]))
+	require.Equal(t, "1.4", report.SchemaVersion)
 	require.JSONEq(t, `["publish"]`, string(report.Observed.Catalog["listed_without_request"]))
 	require.JSONEq(t, `["archive"]`, string(report.Observed.Catalog["requested_not_listed"]))
 
@@ -149,10 +150,11 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 		"Listed without a request: publish", "Requested but not listed: archive",
 		"Requested tools compared with 2026-12-01T09:00:00Z",
 		"Changed: search (inputSchema, _meta.ui.resourceUri)",
+		"HTTP header mappings added: 2 (1 sensitive name to review)",
 	} {
 		require.Contains(t, string(out), line)
 	}
-	for _, bad := range []string{"Added: publish", "Removed: archive", "accessToken", "ui://", "sample.invalid", previous} {
+	for _, bad := range []string{"Added: publish", "Removed: archive", "accessToken", "Region", "x-mcp-header", "ui://", "sample.invalid", previous} {
 		require.NotContains(t, string(out), bad)
 		require.NotContains(t, string(raw), bad)
 	}
@@ -164,6 +166,7 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 	require.Contains(t, string(out), "publish (1)  tool errors: 1")
 	require.Contains(t, string(out), "Newly listed: publish")
 	require.NotContains(t, string(out), "Changed: search")
+	require.NotContains(t, string(out), "HTTP header mappings")
 	require.NotContains(t, string(out), "private-marker")
 }
 

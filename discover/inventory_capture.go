@@ -42,14 +42,15 @@ type AdvertisedCatalog struct {
 // EquivalentAnnotations preserves structural differences that do not change
 // the meaning of MCP's standard hints, separately from reviewable changes.
 type CatalogDiff struct {
-	ComparedTo            string                      `json:"compared_to"`
-	Added                 []string                    `json:"added"`
-	Removed               []string                    `json:"removed"`
-	Changed               map[string][]string         `json:"changed"`
-	HintChanges           map[string][]ToolHintChange `json:"hint_changes,omitempty"`
-	EquivalentAnnotations []string                    `json:"equivalent_annotations,omitempty"`
-	AppPolicyChanges      map[string]AppPolicyChange  `json:"app_policy_changes,omitempty"`
-	AppPolicyUncompared   []string                    `json:"app_policy_uncompared,omitempty"`
+	ComparedTo            string                         `json:"compared_to"`
+	Added                 []string                       `json:"added"`
+	Removed               []string                       `json:"removed"`
+	Changed               map[string][]string            `json:"changed"`
+	HintChanges           map[string][]ToolHintChange    `json:"hint_changes,omitempty"`
+	HeaderMappingChanges  map[string]HeaderMappingChange `json:"header_mapping_changes,omitempty"`
+	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
+	AppPolicyChanges      map[string]AppPolicyChange     `json:"app_policy_changes,omitempty"`
+	AppPolicyUncompared   []string                       `json:"app_policy_uncompared,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
@@ -59,6 +60,7 @@ var catalogFields = [...]string{"description", "inputSchema", "outputSchema", "a
 type toolFingerprint struct {
 	fields      [len(catalogFields)][sha256.Size]byte
 	annotations toolAnnotations
+	headers     headerMappings
 	app         *appResource
 }
 
@@ -110,7 +112,7 @@ func (c *capture) startDiff(old *capture) *CatalogDiff {
 	if c.instructions != nil && (c.Pages == 0 || old.Pages == 0) {
 		c.issue("listing_required")
 	}
-	if c.instructions != nil || len(c.AppPolicies)+len(old.AppPolicies) > 0 {
+	if c.instructions != nil || len(c.AppPolicies)+len(old.AppPolicies) > 0 || len(c.HeaderParameters)+len(old.HeaderParameters) > 0 {
 		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
 			if _, ok := callInstant(ts); !ok {
 				c.issue("catalog_time_uncertain")
@@ -175,6 +177,9 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 	var fields []string
 	for i, field := range catalogFields {
 		changed := prev.fields[i] != now.fields[i]
+		if field == "inputSchema" && changed {
+			d.compareHeaders(name, prev.headers, now.headers)
+		}
 		if field == "annotations" {
 			changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
 		}
@@ -541,7 +546,7 @@ func (c *capture) addTool(fields object) {
 		fp.fields[i] = sha256.Sum256(b)
 	}
 	if c.Transport == "streamable-http" && c.ProtocolVersion == currentMCP {
-		h, ok := headerMappings(input)
+		h, ok := fp.headerMappings(input)
 		if !ok {
 			c.issue("invalid_header_mapping")
 			return

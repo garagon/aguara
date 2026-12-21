@@ -16,12 +16,43 @@ func TestInventoryProtocolExamples(t *testing.T) {
 	requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), jsonReport)
 	data, err := runReport(t, "inventory", "--capture", now, "--compare-to", old)
 	require.NoError(t, err)
+	require.Contains(t, string(data), "HTTP header mappings added: 2 (1 sensitive name to review)")
+	require.Contains(t, string(jsonReport), `"header_mapping_changes"`)
 	for _, want := range []string{"Added: publish", "Changed: search (inputSchema, _meta.ui.resourceUri)", "2026-07-28", "HTTP header parameters: 2 (1 sensitive name", "MCP App", "skills", "private"} {
 		require.Contains(t, string(data), want)
 	}
-	for _, secret := range []string{"accessToken", "ui://", "Mcp-Param-", "sample.invalid"} {
+	for _, secret := range []string{"accessToken", "Region", "x-mcp-header", "ui://", "Mcp-Param-", "sample.invalid"} {
 		require.NotContains(t, string(data), secret)
 		require.NotContains(t, string(jsonReport), secret)
+	}
+}
+
+func TestInventoryHeaderMappingCLI(t *testing.T) {
+	dir := t.TempDir()
+	before := `{"client":"demo","server":"reports","scope":"team","access_profile":"reader",
+		"transport":"streamable-http","captured_at":"2026-12-01T00:00:00Z","messages":[
+		{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+			"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+		{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private",
+			"tools":[{"name":"view","inputSchema":{"type":"object","properties":{
+				"account":{"type":"string","x-mcp-header":"private-marker"},
+				"apiKey":{"type":"string","x-mcp-header":"OldLabel"},
+				"password":{"type":"string","x-mcp-header":"OtherLabel"}
+			}}}]}}]}`
+	after := strings.NewReplacer("12-01", "12-02", "private-marker", "NewLabel",
+		`,"x-mcp-header":"OldLabel"`, "", `,"x-mcp-header":"OtherLabel"`, "").Replace(before)
+	writeFiles(t, dir, map[string]string{"before": before, "after": after})
+	args := []string{"inventory", "--capture", filepath.Join(dir, "after"), "--compare-to", filepath.Join(dir, "before")}
+	text, err := runReport(t, args...)
+	require.NoError(t, err)
+	require.Contains(t, string(text), "HTTP header mappings removed: 2 (2 sensitive names to review)")
+	require.Contains(t, string(text), "Parameters mapped to a different HTTP header: 1")
+	require.NotContains(t, string(text), "mappings added")
+	data, err := runReport(t, append(args, "--format", "json")...)
+	require.NoError(t, err)
+	for _, marker := range []string{"private-marker", "apiKey", "password", "OldLabel", "NewLabel", "OtherLabel"} {
+		require.NotContains(t, string(text), marker)
+		require.NotContains(t, string(data), marker)
 	}
 }
 
@@ -66,7 +97,7 @@ func TestInventoryAppPolicyCLI(t *testing.T) {
 		require.Contains(t, out, want)
 	}
 	data := compare("after", "json")
-	require.Contains(t, data, `"schema_version": "1.3"`)
+	require.Contains(t, data, `"schema_version": "1.4"`)
 	require.Contains(t, data, `"app_policy_changes"`)
 	require.Contains(t, data, `"app_policies"`)
 	out = compare("missing", "terminal")

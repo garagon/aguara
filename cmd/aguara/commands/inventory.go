@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.3"
+const inventorySchemaVersion = "1.4"
 
 func init() {
 	cmd := &cobra.Command{
@@ -32,7 +32,8 @@ with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
 Tool listings can include captured app resources to review browser permission
 requests and content security policies. No app is fetched or rendered.
-Add --compare-to to compare listings for the same client and access context.
+Add --compare-to to compare listings for the same client and access context,
+including changes to declared HTTP header mappings.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
@@ -788,19 +789,24 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 				writeAppPolicy(&b, p)
 			}
 		}
-		if h, ok := c.HeaderParameters[name]; ok {
-			fmt.Fprintf(&b, "    HTTP header parameters: %d", h.Count)
-			if h.SensitiveNames > 0 {
-				label := "sensitive names"
-				if h.SensitiveNames == 1 {
-					label = "sensitive name"
-				}
-				fmt.Fprintf(&b, " (%d %s to review)", h.SensitiveNames, label)
-			}
-			b.WriteByte('\n')
-		}
+		writeHeaderCount(&b, "HTTP header parameters", c.HeaderParameters[name])
 	}
 	return catalogText(&b, c.Diff, c.Issues, "tool")
+}
+
+func writeHeaderCount(b *strings.Builder, label string, h discover.HeaderParameters) {
+	if h.Count == 0 {
+		return
+	}
+	fmt.Fprintf(b, "    %s: %d", label, h.Count)
+	if h.SensitiveNames > 0 {
+		noun := "sensitive names"
+		if h.SensitiveNames == 1 {
+			noun = "sensitive name"
+		}
+		fmt.Fprintf(b, " (%d %s to review)", h.SensitiveNames, noun)
+	}
+	b.WriteByte('\n')
 }
 
 func writeAppPolicy(b *strings.Builder, p discover.AppPolicy) {
@@ -846,6 +852,11 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Changed)) {
 		fmt.Fprintf(b, "  Changed: %s (%s)\n", name, strings.Join(d.Changed[name], ", "))
+		if h, ok := d.HeaderMappingChanges[name]; ok {
+			writeHeaderCount(b, "HTTP header mappings added", h.Added)
+			writeHeaderCount(b, "HTTP header mappings removed", h.Removed)
+			writeHeaderCount(b, "Parameters mapped to a different HTTP header", h.Remapped)
+		}
 		for _, change := range d.HintChanges[name] {
 			fmt.Fprintf(b, "    %s: %s -> %s\n", change.Hint, hintText(change.Before), hintText(change.After))
 		}

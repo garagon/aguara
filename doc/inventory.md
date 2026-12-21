@@ -451,6 +451,34 @@ Omit `--compare-to` for a single listing. Use `--format json` for the
 `advertised` object. The capture is **input**; the sanitized report alone
 does not contain enough information to compare definitions later.
 
+### Review HTTP header mappings
+
+**Coming in the next release.** A tool can keep the same arguments but
+start asking clients to copy one of them into an HTTP header. If a proxy
+logs headers, review what it retains before sending that input.
+
+For [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+captures with MCP 2026-07-28, Aguara compares `x-mcp-header` declarations
+on tools present in both lists. Inventory JSON 1.4 adds the optional
+`header_mapping_changes` field to `advertised.diff` and to
+[`observed.catalog.requested_diff`](#what-changed-in-the-requested-tools):
+
+- `added` and `removed` count parameter paths that gained or lost a mapping.
+  Moving a parameter to a different path counts as one of each.
+- `remapped` counts paths that now point to a different header, even if the
+  total number of mappings did not change. Header names ignore case;
+  parameter paths are case-sensitive.
+
+Each group reports a total (`count`) and how many parameter names resemble
+credentials (`sensitive_names`). The report omits parameter and header names,
+values and fingerprints. A change in header capitalization alone still
+appears as an `inputSchema` edit, not as a remapping. Even a recorded request
+does not establish that a particular value was sent.
+
+If either listing declares a mapping, use timestamps with a valid UTC
+offset and at most nine fractional digits. An ambiguous capture time
+withholds the comparison (`catalog_time_uncertain`, exit 2).
+
 ### Did the server change what it claims a tool can do?
 
 Suppose a tool called `search` used to declare that it was read-only. The
@@ -686,6 +714,7 @@ aguara inventory --calls doc/examples/mcp-calls.json \
 ```text
 Requested tools compared with 2026-12-01T09:00:00Z
   Changed: search (inputSchema, _meta.ui.resourceUri)
+    HTTP header mappings added: 2 (1 sensitive name to review)
 ```
 
 Review the new inputs and app reference for `search`. The two requests
@@ -697,7 +726,7 @@ Failed requests count too. The client requested `archive` and got an error.
 Neither listing contains `archive`, so it stays under **Requested but not
 listed**, not **No longer listed**.
 
-Inventory JSON 1.3 adds `observed.catalog.requested_diff` when all three
+Inventory JSON includes `observed.catalog.requested_diff` when all three
 files are comparable. It uses the [catalog comparison](#compare-captured-catalogs)
 fields, restricted to exact names in the request export. Omit `--calls` to
 see all changes, including tools with no recorded requests.

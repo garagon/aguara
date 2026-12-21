@@ -366,17 +366,18 @@
         "header_parameters": {
           "type":"object",
           "description":"Counts by tool for Streamable HTTP. Names are heuristics, not observed values.",
-          "additionalProperties":{
-            "type":"object",
-            "required":["count","sensitive_names"],
-            "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
-          }
+          "additionalProperties":{"$ref":"#/definitions/headerParameters"}
         },
         "pages": {"type":"integer","minimum":0},
         "tools": {"$ref":"#/definitions/names"},
         "issues": {"$ref":"#/definitions/names"},
         "diff": {"$ref":"#/definitions/catalogDiff"}
       }
+    },
+    "headerParameters": {
+      "type":"object",
+      "required":["count","sensitive_names"],
+      "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
     },
     "catalogDiff": {
       "description": "Only for a complete comparison against an earlier capture with matching labels.",
@@ -387,6 +388,18 @@
         "added": {"$ref":"#/definitions/names"},
         "removed": {"$ref":"#/definitions/names"},
         "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+        "header_mapping_changes": {
+          "type":"object",
+          "description":"Declared parameter-to-header changes for existing Streamable HTTP tools. Remapped means the same parameter path now names another header. Not evidence of transmission.",
+          "additionalProperties":{
+            "type":"object","minProperties":1,
+            "properties":{
+              "added":{"$ref":"#/definitions/headerParameters"},
+              "removed":{"$ref":"#/definitions/headerParameters"},
+              "remapped":{"$ref":"#/definitions/headerParameters"}
+            }
+          }
+        },
         "app_policy_uncompared":{"$ref":"#/definitions/names"},
         "app_policy_changes":{
           "description":"Changes to declarations on the same UI resource, not to effective permissions.",
