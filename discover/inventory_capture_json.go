@@ -3,9 +3,12 @@ package discover
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -82,4 +85,67 @@ func captureObject(ctx context.Context, data []byte) (object, error) {
 		return nil, errCaptureJSON
 	}
 	return root, nil
+}
+
+// decimalParts splits a decoded JSON number into a signed coefficient with
+// no trailing zeros and a power of ten, without rounding or expanding it.
+func decimalParts(x json.Number) (string, int64, bool) {
+	n := x.String()
+	var exp int64
+	if i := strings.IndexAny(n, "eE"); i >= 0 {
+		var err error
+		exp, err = strconv.ParseInt(n[i+1:], 10, 32)
+		if err != nil {
+			return "", 0, false
+		}
+		n = n[:i]
+	}
+	n, negative := strings.CutPrefix(n, "-")
+	whole, fraction, _ := strings.Cut(n, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "0", 0, true
+	}
+	coeff := strings.TrimRight(digits, "0")
+	exp += int64(len(digits) - len(coeff) - len(fraction))
+	if negative {
+		coeff = "-" + coeff
+	}
+	return coeff, exp, true
+}
+
+// canonicalObjectDigest consumes the decoded object. Only the digest is
+// retained for the duration of the comparison.
+func canonicalObjectDigest(fields object) ([sha256.Size]byte, bool) {
+	if fields == nil {
+		return [sha256.Size]byte{}, false
+	}
+	normalizeCaptureNumbers(fields)
+	data, err := json.Marshal(fields)
+	return sha256.Sum256(data), err == nil
+}
+
+// Both parsers give us private, depth-bounded trees. Compare numeric
+// values, not spellings, without rounding or expanding powers of ten.
+func normalizeCaptureNumbers(v any) any {
+	switch x := v.(type) {
+	case object:
+		for k, child := range x {
+			x[k] = normalizeCaptureNumbers(child)
+		}
+	case []any:
+		for i, child := range x {
+			x[i] = normalizeCaptureNumbers(child)
+		}
+	case json.Number:
+		coeff, exp, ok := decimalParts(x)
+		if !ok {
+			return json.Number("invalid")
+		}
+		if coeff == "0" {
+			return json.Number("0")
+		}
+		return json.Number(coeff + "e" + strconv.FormatInt(exp, 10))
+	}
+	return v
 }

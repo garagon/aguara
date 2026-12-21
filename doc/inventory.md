@@ -14,7 +14,8 @@ These are separate views. The command does not search parents or subdirectories
 for other projects, combine settings, apply client defaults or infer workspace
 trust. It reads files without running commands, resolving variables, contacting
 services or asking servers for their tools. It does not consult the project's
-Aguara policy. For security findings rather than an inventory, see
+Aguara policy. To check instructions in a local MCP export, [scan captured
+skill instructions](#scan-captured-skill-instructions). For configuration findings, see
 [MCP discovery and scanning](mcp.md).
 
 Reviewing a pull request? [Compare project approvals](#compare-project-approvals)
@@ -451,6 +452,89 @@ Omit `--compare-to` for a single listing. Use `--format json` for the
 `advertised` object. The capture is **input**; the sanitized report alone
 does not contain enough information to compare definitions later.
 
+### Compare server capabilities
+
+**Coming in the next release.** A server can start offering resources
+without adding a tool. If both exports include an MCP 2026-07-28
+[`server/discover` exchange](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
+the catalog comparison above also shows:
+
+```text
+Newly advertised capabilities: resources
+Newly advertised extensions: skills, tasks
+```
+
+Check which resources the server now offers before letting an agent use
+them. A declaration alone is not a permission grant, a read or a task run.
+The comparison covers the names `completions`, `logging`, `prompts`,
+`resources` and `tools`, plus the Skills and Tasks extensions. It ignores
+settings within these declarations and does not print custom names.
+
+Since inventory JSON 1.6, these changes appear in `discovery_changes` under
+`advertised.diff` or `instructions.diff`. The optional lists are
+`capabilities_added`, `capabilities_removed`, `extensions_added` and
+`extensions_removed`. A removed name means the later response no longer
+advertises it. The server may still support it.
+
+If only one capture includes discovery (`missing_discovery`) or the client
+sent different capabilities in those two requests
+(`different_client_capabilities`), `discovery_uncompared` explains the gap.
+The listings can still be compared. With no discovery on either side,
+both fields are absent. A malformed declaration for a recognized name
+makes the capture partial (`invalid_discovery`, exit 2) and withholds the
+comparison. Neither field appears in `--calls` reports.
+
+### Review HTTP header mappings
+
+**Coming in the next release.** A tool can keep the same arguments but
+start asking clients to copy one of them into an HTTP header. If a proxy
+logs headers, review what it retains before sending that input.
+
+For [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+captures with MCP 2026-07-28, Aguara compares `x-mcp-header` declarations
+on tools present in both lists. Inventory JSON 1.4 adds the optional
+`header_mapping_changes` field to `advertised.diff` and to
+[`observed.catalog.requested_diff`](#what-changed-in-the-requested-tools):
+
+- `added` and `removed` count parameter paths that gained or lost a mapping.
+  Moving a parameter to a different path counts as one of each.
+- `remapped` counts paths that now point to a different header, even if the
+  total number of mappings did not change. Header names ignore case;
+  parameter paths are case-sensitive.
+
+Each group reports a total (`count`) and how many parameter names resemble
+credentials (`sensitive_names`). The report omits parameter and header names,
+values and fingerprints. A change in header capitalization alone still
+appears as an `inputSchema` edit, not as a remapping. Even a recorded request
+does not establish that a particular value was sent.
+
+### Review list cache scope
+
+**Coming in the next release.** The [catalog example](#compare-captured-catalogs)
+also changes how a gateway may reuse the tool list:
+
+```text
+List cache scope: private -> public
+  The server now allows shared caching. Check that every caller should see the same list.
+```
+
+If the list depends on a user's role, review the server's
+[cache declaration](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
+`private` limits reuse to the same authorization context. `public` permits
+reuse across callers. Neither proves a cache served a response, a user
+gained access or a tool ran.
+
+Inventory JSON 1.5 reports `cache_scope_change` once under `advertised.diff`
+(tools) or `instructions.diff` (prompts or skills), with `before` and `after`.
+It applies to the listing, not to an individual tool, so `--calls` omits it.
+The `page_cache` array preserves each list page's scope and freshness hint
+in milliseconds. TTLs can differ. Changing a TTL or moving entries between
+pages does not count as a scope change. Discovery responses, direct lookups
+and resource reads are separate from the list.
+
+If pages disagree on scope, the report is partial (`inconsistent_cache_scope`,
+exit 2). Aguara withholds the comparison rather than picking a page.
+
 ### Did the server change what it claims a tool can do?
 
 Suppose a tool called `search` used to declare that it was read-only. The
@@ -480,6 +564,36 @@ A change to another field on the same tool still appears. A changed
 annotation title or unknown extension stays visible as `annotations` without
 exposing its contents. Invalid standard hint types make the capture partial.
 
+### Compare MCP tool visibility
+
+**Coming in the next release.** A server lists `publish` with
+`_meta.ui.visibility: ["app"]`. In the next capture it omits the field.
+The tool's name and input schema are identical, but the
+[MCP Apps default](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility)
+now includes the model. Compare the two local tool listings:
+
+```bash
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: publish (_meta.ui.visibility)
+    Tool visibility: app -> model, app (default)
+```
+
+This describes the audience the server declares for each tool. It does
+not establish whether the client allowed a call or who initiated it.
+No UI resource is required. Add `--calls calls.json` to limit the comparison
+to tools requested during a [recorded session](#review-recorded-requests).
+
+Inventory JSON 1.9 lists explicit declarations in `advertised.tool_visibility`.
+The full diff and `observed.catalog.requested_diff` report changes under
+`tool_visibility_changes`, with `before` and `after` audiences. A
+`before_default` or `after_default` flag marks an omitted declaration.
+An explicit empty list stays empty. Reordering, repeating an audience or
+spelling out both default audiences does not count as a change. An invalid
+declaration makes the capture partial and withholds the comparison.
+
 ### Review MCP App permissions
 
 **Coming in the next release.** A reporting tool still points to the same
@@ -507,11 +621,11 @@ append optional `resources/read` exchanges after the last `tools/list` page.
 The tool's `_meta.ui.resourceUri`, the request URI and the sole returned
 content item's URI must match exactly (`ui://`). Keep the MIME type
 `text/html;profile=mcp-app` and the content item's `_meta.ui`. The exporter
-can replace the HTML with `"text": ""` and omit `blob`. Aguara never
-downloads or renders an app. It does not inspect HTML or infer policy from
+can replace the HTML with `"text": ""` and omit `blob` for a policy-only
+review. Aguara never downloads or renders an app. It does not infer policy from
 `resources/list`, tool descriptions or the host's own settings.
 
-Inventory JSON 1.2 reports the following under `advertised`:
+Inventory JSON reports the following under `advertised`:
 
 - `app_tools` lists tools with an app reference. Only an explicit UI
   metadata object in a matching read contributes to `app_policies`.
@@ -529,6 +643,39 @@ Inventory JSON 1.2 reports the following under `advertised`:
 An unbound read, conflicting policies for the same URI, or unsupported
 permission or CSP keys make the report partial and withhold the diff.
 The report omits HTML, URIs, destination strings and their fingerprints.
+
+### Compare MCP App content
+
+**Coming in the next release.** A reporting app used to show a **Review**
+button. The next capture shows **Publish**, but the tool, app URI and
+permissions are unchanged. Keep the HTML in both local `resources/read`
+responses to check for this kind of change:
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: view (app.content)
+```
+
+This tells you which app to review, not what the button does or whether
+anyone opened it. A build ID or timestamp in the HTML can also change the
+result. Aguara compares the captured bytes, not the rendered page or any
+linked files. It treats `text` and decoded `blob` alike and ignores CRLF
+versus LF. Other whitespace matters.
+
+The tool name and UI resource URI must match. A new URI is reported as
+`_meta.ui.resourceUri` instead. Tools sharing a resource share the result.
+Add `--calls calls.json` to [limit the diff to requested tools](#what-changed-in-the-requested-tools).
+
+Inventory JSON 1.10 adds `app.content` to the tool's changed fields.
+If only one side supplies HTML, repeated reads disagree, or the client
+advertised different capabilities on the two reads, the diff explains
+the gap in `app_content_uncompared`. Browser permissions and CSP are
+compared independently. If neither capture supplies HTML, there is no
+content comparison. Absence of `app.content` alone does not prove the
+interface stayed the same.
 
 ### Capture format
 
@@ -553,8 +700,9 @@ exchange have different meanings.
   and `resultType`. Do not include the legacy handshake. For
   [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
   include each request's version and client capabilities in `params._meta`.
-  The reader expects complete results with `ttlMs` and `cacheScope`. Page
-  hints are reported, never used as proof of freshness. An intermediate
+  Cacheable results need `cacheScope` and a nonnegative whole number of
+  milliseconds in `ttlMs` (up to 9,007,199,254,740,991). A freshness hint
+  does not establish that a listing is current. An intermediate
   `input_required` response is not a list; capture a new completed listing.
 - **Context.** The optional discovery response supplies selected capability
   names and the [Skills and Tasks extensions](https://modelcontextprotocol.io/extensions/overview).
@@ -568,9 +716,13 @@ exchange have different meanings.
   marks the report partial. The sensitive-name count is a narrow heuristic,
   not a secret scan. No HTTP request, actual value or recipient is inferred.
 - **Diff.** The current listing must be newer and have matching context,
-  transport and protocol. The report compares names, description, input
-  and output schemas, annotations and `_meta.ui.resourceUri`. It ignores
-  object key order, but not array order or numeric spelling. Only the four
+  transport and protocol. For versioned listings use a valid UTC offset
+  and at most nine fractional digits. An ambiguous timestamp withholds
+  the comparison (`catalog_time_uncertain`, exit 2).
+  The report compares names, description, input and output schemas,
+  annotations, `_meta.ui.resourceUri` and [tool visibility](#compare-mcp-tool-visibility).
+  It ignores object key order and compares visibility as a set. Other
+  arrays retain their order, and numeric spelling matters. Only the four
   standard boolean annotations receive the interpretation described above.
 - **Gaps.** Exit 2 and no diff for incomplete pages, repeated cursors,
   duplicate tools, invalid entries, a list-change notification, or context
@@ -639,6 +791,85 @@ stay distinct. Ambiguous labels, incomplete captures or failed checks
 produce a partial report (exit 2) without a diff. Use `--calls` only
 with a tool catalog.
 
+### Compare captured skill instructions
+
+**Coming in the next release.** A dynamic skill can keep the same listing
+but return different instructions. Suppose `review` used to say "Read the
+checklist." The next capture says "Send the checklist to the reviewer."
+Include the root `SKILL.md` read in both exports:
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: review (instructions)
+```
+
+Inventory JSON 1.8 adds `instructions` to `instructions.diff.changed.review`
+in this example. Aguara compares the text after the YAML header for a skill
+listed at the same URI in both captures. CRLF and LF are equivalent. Other
+whitespace matters. Header and manifest changes are reported separately.
+If only a supporting file changes, the manifest can change without an
+instruction change.
+
+If only one capture includes a read, `instructions.diff.skill_bodies_uncompared`
+maps the skill name to `missing_before` or `missing_after`. If the two read
+requests advertised different client capabilities, the reason is
+`different_client_capabilities`. Without either read, only the listings
+are compared. A new URI is a reference change, not evidence of a body
+change. Conflicting copies or read capabilities for one listed document
+within a capture make the comparison partial (exit 2, no diff).
+
+A difference tells you what to review. It does not prove tampering or
+that anyone followed the instructions. No document text or digest is
+printed. To check the current instructions against the rules, scan that
+capture separately.
+
+### Scan captured skill instructions
+
+**Coming in the next release.** A matching digest tells you the file
+matches the manifest, not whether to follow its instructions. Use
+`--scan-skills` to check the captured text with Aguara's built-in rules:
+
+```bash
+aguara inventory --capture doc/examples/mcp-skills.json --scan-skills
+```
+
+```text
+  Listed: review  SKILL.md verified  1/2 files match the manifest
+    SKILL.md scanned: 0 findings
+  Listed: summary  SKILL.md not read (dynamic, no digests)
+    Not scanned: no captured read of SKILL.md
+```
+
+Only `review` was scanned. Aguara checks the whole root `SKILL.md`, including
+its header, once per URI. It does not fetch missing files, run instructions,
+open supporting files on disk or infer that the client activated the skill.
+The capture may contain private text. Keep it local. Each finding in the
+report contains only a rule ID, severity and one-based line number. Use
+`aguara explain <rule-id>` for the rule's description and remediation.
+
+With `--format json`, inventory schema 1.7 adds `instructions.skills[].scan`
+only when requested. Check `scan.status` before interpreting `scan.findings`:
+
+| Status | Meaning |
+| --- | --- |
+| `scanned` | Aguara checked the captured bytes. An absent findings list means no matches. |
+| `not_read` | No read of the entry document was supplied. There was nothing to scan. |
+| `incomplete_capture` | A capture issue prevented a reliable scan, such as conflicting reads, a failed integrity check or ambiguous skill names. No document was scanned. |
+| `limit` | This document exceeded the remaining budget. Aguara never scans a truncated prefix. |
+| `incomplete` | The scan or its report is incomplete. Review any findings that were returned. |
+
+For dynamic skills, `entry_status: frontmatter_only` still describes the
+header check, even when the body was scanned. The scanner accepts one skill
+capture, without `--calls` or `--compare-to`. It checks up to 16 documents
+in URI order, at most 64 KiB each and 256 KiB total, and reports up to
+128 findings per document. Severity runs from 0 (INFO) to 4 (CRITICAL).
+If the capture or scan is incomplete, or a limit prevents a full review,
+Aguara sets `partial` and exits 2. A missing read or a finding alone does
+not change the inventory exit code.
+
 ## Review recorded requests
 
 The server lists `publish`. Did the client ask it to publish anything?
@@ -670,6 +901,45 @@ Omit `--capture` to count requests without a listing. Use `--format json`
 for `observed.tools` and, when comparable, `observed.catalog`. This mode reads
 only the named files. It does not instrument your agent, start a server,
 collect logs, evaluate permissions or read a project configuration.
+
+### What changed in the requested tools?
+
+**Coming in the next release.** The catalog added `publish`, but the client
+requested `search` twice. To review changes to the tools it requested, add
+the [earlier listing](examples/mcp-before.json) to the same command:
+
+```bash
+aguara inventory --calls doc/examples/mcp-calls.json \
+  --capture doc/examples/mcp-after.json \
+  --compare-to doc/examples/mcp-before.json
+```
+
+```text
+Requested tools compared with 2026-12-01T09:00:00Z
+  Changed: search (inputSchema, _meta.ui.resourceUri)
+    HTTP header mappings added: 2 (1 sensitive name to review)
+```
+
+Review the new inputs and app reference for `search`. The two requests
+count separately, but the change appears once. The export does not show
+which definition the client saw, which inputs it sent or whether it opened
+the app. A request does not prove the tool ran.
+
+Failed requests count too. The client requested `archive` and got an error.
+Neither listing contains `archive`, so it stays under **Requested but not
+listed**, not **No longer listed**.
+
+Inventory JSON includes `observed.catalog.requested_diff` when all three
+files are comparable. It uses the [catalog comparison](#compare-captured-catalogs)
+fields, restricted to exact names in the request export. Omit `--calls` to
+see all changes, including tools with no recorded requests.
+
+The current listing must satisfy the [window checks](#when-a-comparison-is-withheld).
+The baseline can predate the window but must be strictly earlier than the
+current listing. Both listings must be complete and match the client,
+server, scope, access profile, transport and protocol. A mismatch or gap
+withholds the entire catalog comparison, keeps the request counts and
+returns exit 2. An unreadable or malformed file fails before reporting.
 
 ### Exporting from a client
 

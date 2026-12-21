@@ -18,8 +18,11 @@ type InstructionCatalog struct {
 	CapturedAt      string          `json:"captured_at"`
 	Transport       string          `json:"transport,omitempty"`
 	ProtocolVersion string          `json:"protocol_version,omitempty"`
+	Capabilities    []string        `json:"capabilities,omitempty"`
+	Extensions      []string        `json:"extensions,omitempty"`
 	Kind            string          `json:"kind"`
 	Pages           int             `json:"pages"`
+	PageCache       []PageCache     `json:"page_cache,omitempty"`
 	Prompts         []ListedPrompt  `json:"prompts,omitempty"`
 	ReceivedPrompts []string        `json:"received_prompts,omitempty"`
 	Skills          []CapturedSkill `json:"skills,omitempty"`
@@ -37,12 +40,13 @@ type ListedPrompt struct {
 // CapturedSkill counts distinct verified files. EntryStatus concerns only
 // the root SKILL.md, never approval, activation or safety.
 type CapturedSkill struct {
-	Name          string `json:"name"`
-	Listed        bool   `json:"listed"`
-	Dynamic       bool   `json:"dynamic"`
-	DeclaredFiles int    `json:"declared_files,omitempty"`
-	VerifiedFiles int    `json:"verified_files"`
-	EntryStatus   string `json:"entry_status"`
+	Name          string     `json:"name"`
+	Listed        bool       `json:"listed"`
+	Dynamic       bool       `json:"dynamic"`
+	DeclaredFiles int        `json:"declared_files,omitempty"`
+	VerifiedFiles int        `json:"verified_files"`
+	EntryStatus   string     `json:"entry_status"`
+	Scan          *SkillScan `json:"scan,omitempty"`
 }
 
 type promptArgument struct {
@@ -63,6 +67,7 @@ type instructionReader struct {
 	skills   map[string]*skillEntry // keyed by the exact URI, never by display name
 	names    map[string]bool
 	files    map[string][]*skillEntry
+	reads    captureReadOptions
 }
 
 func newInstructionReader(kind string) *instructionReader {
@@ -82,7 +87,8 @@ func (c *capture) instructionReport() *InstructionCatalog {
 	r := c.instructions
 	out := &InstructionCatalog{Client: c.Client, Scope: c.Scope, Server: c.Server, AccessProfile: c.AccessProfile,
 		CapturedAt: c.CapturedAt, Transport: c.Transport, ProtocolVersion: c.ProtocolVersion, Kind: r.kind,
-		Pages: c.Pages, Issues: c.Issues, Diff: c.Diff, ReceivedPrompts: sortedKeys(r.received)}
+		Capabilities: c.Capabilities, Extensions: c.Extensions,
+		Pages: c.Pages, PageCache: c.PageCache, Issues: c.Issues, Diff: c.Diff, ReceivedPrompts: sortedKeys(r.received)}
 	for _, name := range sortedKeys(r.prompts) {
 		out.Prompts = append(out.Prompts, r.prompts[name].ListedPrompt)
 	}

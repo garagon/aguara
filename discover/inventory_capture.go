@@ -29,6 +29,7 @@ type AdvertisedCatalog struct {
 	Extensions       []string                    `json:"extensions,omitempty"`
 	AppTools         []string                    `json:"app_tools,omitempty"`
 	AppPolicies      map[string]AppPolicy        `json:"app_policies,omitempty"`
+	ToolVisibility   map[string][]string         `json:"tool_visibility,omitempty"`
 	PageCache        []PageCache                 `json:"page_cache,omitempty"`
 	HeaderParameters map[string]HeaderParameters `json:"header_parameters,omitempty"`
 	Pages            int                         `json:"pages"`
@@ -42,14 +43,23 @@ type AdvertisedCatalog struct {
 // EquivalentAnnotations preserves structural differences that do not change
 // the meaning of MCP's standard hints, separately from reviewable changes.
 type CatalogDiff struct {
-	ComparedTo            string                      `json:"compared_to"`
-	Added                 []string                    `json:"added"`
-	Removed               []string                    `json:"removed"`
-	Changed               map[string][]string         `json:"changed"`
-	HintChanges           map[string][]ToolHintChange `json:"hint_changes,omitempty"`
-	EquivalentAnnotations []string                    `json:"equivalent_annotations,omitempty"`
-	AppPolicyChanges      map[string]AppPolicyChange  `json:"app_policy_changes,omitempty"`
-	AppPolicyUncompared   []string                    `json:"app_policy_uncompared,omitempty"`
+	ComparedTo            string                         `json:"compared_to"`
+	Added                 []string                       `json:"added"`
+	Removed               []string                       `json:"removed"`
+	Changed               map[string][]string            `json:"changed"`
+	CacheScopeChange      *CacheScopeChange              `json:"cache_scope_change,omitempty"`
+	DiscoveryChanges      *DiscoveryChanges              `json:"discovery_changes,omitempty"`
+	DiscoveryUncompared   string                         `json:"discovery_uncompared,omitempty"`
+	HintChanges           map[string][]ToolHintChange    `json:"hint_changes,omitempty"`
+	HeaderMappingChanges  map[string]HeaderMappingChange `json:"header_mapping_changes,omitempty"`
+	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
+	AppPolicyChanges      map[string]AppPolicyChange     `json:"app_policy_changes,omitempty"`
+	AppPolicyUncompared   []string                       `json:"app_policy_uncompared,omitempty"`
+	AppContentUncompared  map[string]string              `json:"app_content_uncompared,omitempty"`
+	SkillBodiesUncompared map[string]string              `json:"skill_bodies_uncompared,omitempty"`
+
+	// Only tools present in both listings can change their declared audience.
+	ToolVisibilityChanges map[string]ToolVisibilityChange `json:"tool_visibility_changes,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
@@ -59,7 +69,14 @@ var catalogFields = [...]string{"description", "inputSchema", "outputSchema", "a
 type toolFingerprint struct {
 	fields      [len(catalogFields)][sha256.Size]byte
 	annotations toolAnnotations
+	headers     headerMappings
 	app         *appResource
+	visibility  []string // nil means omitted; an explicit empty list is distinct
+}
+
+type captureReadOptions struct {
+	roots   map[string][]byte // Only an explicit skill scan retains documents.
+	compare bool
 }
 
 type capture struct {
@@ -67,9 +84,11 @@ type capture struct {
 	at time.Time
 	// Check the original precision before joining a listing to a call window.
 	rawTimestamp string
-	tools        map[string]toolFingerprint
-	apps         map[string]*appResource
-	instructions *instructionReader
+	// Only for comparing the two server/discover requests. Never exported.
+	discoveryClient *[sha256.Size]byte
+	tools           map[string]toolFingerprint
+	apps            map[string]*appResource
+	instructions    *instructionReader
 }
 
 func (c *capture) issue(code string) {
@@ -83,34 +102,39 @@ func (c *capture) issue(code string) {
 // An earlier listing can be compared only within the same family and context.
 // Partial reports never contain a diff.
 func InventoryCapture(ctx context.Context, path, previous string) (*InventoryReport, error) {
-	current, err := loadCapture(ctx, path)
+	reads := captureReadOptions{compare: previous != ""}
+	current, err := readCapture(ctx, path, reads)
 	if err != nil {
 		return nil, err
 	}
 	if previous != "" {
-		old, err := loadCapture(ctx, previous)
+		old, err := readCapture(ctx, previous, reads)
 		if err != nil {
 			return nil, fmt.Errorf("comparison capture: %w", err)
 		}
 		current.compare(old)
 	}
-	report := &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(current.Issues) > 0}
-	if current.instructions != nil {
-		report.Instructions = current.instructionReport()
-	} else {
-		report.Advertised = &current.AdvertisedCatalog
-	}
-	return report, nil
+	return current.report(), nil
 }
 
-func (c *capture) compare(old *capture) {
+func (c *capture) report() *InventoryReport {
+	report := &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(c.Issues) > 0}
+	if c.instructions != nil {
+		report.Instructions = c.instructionReport()
+	} else {
+		report.Advertised = &c.AdvertisedCatalog
+	}
+	return report
+}
+
+func (c *capture) startDiff(old *capture) *CatalogDiff {
 	if c.kind() != old.kind() {
 		c.issue("catalog_kind_mismatch")
 	}
 	if c.instructions != nil && (c.Pages == 0 || old.Pages == 0) {
 		c.issue("listing_required")
 	}
-	if c.instructions != nil || len(c.AppPolicies)+len(old.AppPolicies) > 0 {
+	if c.instructions != nil || c.ProtocolVersion != "" || old.ProtocolVersion != "" || c.hasAppRead() || old.hasAppRead() {
 		for _, ts := range []string{c.rawTimestamp, old.rawTimestamp} {
 			if _, ok := callInstant(ts); !ok {
 				c.issue("catalog_time_uncertain")
@@ -130,15 +154,30 @@ func (c *capture) compare(old *capture) {
 		c.issue("capture_order")
 	}
 	if len(c.Issues) > 0 {
+		return nil
+	}
+	return &CatalogDiff{ComparedTo: old.CapturedAt, Added: []string{}, Removed: []string{}, Changed: map[string][]string{}}
+}
+
+func (c *capture) compare(old *capture) {
+	d := c.startDiff(old)
+	if d == nil {
 		return
 	}
-	d := &CatalogDiff{ComparedTo: old.CapturedAt, Added: []string{}, Removed: []string{}, Changed: map[string][]string{}}
 	c.Diff = d
+	d.compareDiscovery(old, c)
+	// A list-wide declaration is not a change to any requested tool.
+	if len(c.PageCache) > 0 && len(old.PageCache) > 0 {
+		before, after := old.PageCache[0].CacheScope, c.PageCache[0].CacheScope
+		if before != after {
+			d.CacheScopeChange = &CacheScopeChange{Before: before, After: after}
+		}
+	}
 	switch c.kind() {
 	case "prompts":
 		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
 	case "skills":
-		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), skillChanges)
+		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), d.skillChanges)
 	default:
 		compareEntries(d, c.tools, old.tools, d.toolChanges)
 	}
@@ -146,12 +185,7 @@ func (c *capture) compare(old *capture) {
 
 func compareEntries[V any](d *CatalogDiff, now, old map[string]V, changes func(string, V, V) []string) {
 	for _, name := range sortedKeys(now) {
-		prev, ok := old[name]
-		if !ok {
-			d.Added = append(d.Added, name)
-		} else if fields := changes(name, now[name], prev); len(fields) > 0 {
-			d.Changed[name] = fields
-		}
+		compareListed(d, name, now[name], old, changes)
 	}
 	for _, name := range sortedKeys(old) {
 		if _, exists := now[name]; !exists {
@@ -160,24 +194,42 @@ func compareEntries[V any](d *CatalogDiff, now, old map[string]V, changes func(s
 	}
 }
 
+func compareListed[V any](d *CatalogDiff, name string, now V, old map[string]V, changes func(string, V, V) []string) {
+	prev, ok := old[name]
+	if !ok {
+		d.Added = append(d.Added, name)
+	} else if fields := changes(name, now, prev); len(fields) > 0 {
+		d.Changed[name] = fields
+	}
+}
+
 func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []string {
 	var fields []string
 	for i, field := range catalogFields {
 		changed := prev.fields[i] != now.fields[i]
+		if field == "inputSchema" && changed {
+			d.compareHeaders(name, prev.headers, now.headers)
+		}
 		if field == "annotations" {
 			changed = d.annotationsChanged(name, prev.annotations, now.annotations, changed)
 		}
 		if field == appReference && !changed && now.app != nil && prev.app != nil {
 			fields = append(fields, d.compareApp(name, prev.app.policy, now.app.policy)...)
+			if d.appContentChanged(name, prev.app, now.app) {
+				fields = append(fields, "app.content")
+			}
 		}
 		if changed {
 			fields = append(fields, field)
 		}
 	}
+	if d.visibilityChanged(name, prev.visibility, now.visibility) {
+		fields = append(fields, "_meta.ui.visibility")
+	}
 	return fields
 }
 
-func loadCapture(ctx context.Context, path string) (*capture, error) {
+func readCapture(ctx context.Context, path string, reads captureReadOptions) (*capture, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -215,7 +267,7 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	if !ok || len(messages) == 0 || len(messages) > 512 {
 		return nil, errors.New("expected 1 to 512 messages from one MCP capture")
 	}
-	c.readMessages(ctx, messages)
+	c.readMessages(ctx, messages, reads)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -244,7 +296,7 @@ func (c *capture) kind() string {
 
 // Only requests select the reader. A response alone cannot identify
 // its method. An optional discovery pair must advertise the selected family.
-func (c *capture) readMessages(ctx context.Context, messages []any) {
+func (c *capture) readMessages(ctx context.Context, messages []any, reads captureReadOptions) {
 	first, _ := messages[0].(object)
 	if first["method"] == "server/discover" && len(messages) > 2 {
 		first, _ = messages[2].(object)
@@ -262,6 +314,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			}
 		}
 		c.instructions = newInstructionReader("skills")
+		c.instructions.reads = reads
 	}
 
 	kind := c.kind()
@@ -323,7 +376,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			}
 			var code string
 			if c.instructions == nil {
-				code = c.readApp(params, result)
+				code = c.readApp(params, result, reads.compare)
 			} else {
 				code = c.instructions.receive(ctx, method, params, result)
 			}
@@ -402,7 +455,12 @@ func (c *capture) checkCache(result object, listPage bool) bool {
 		c.issue("invalid_cache_metadata")
 		return false
 	}
-	if listPage && c.instructions == nil {
+	if listPage {
+		// Freshness is per page, but every page must declare the same scope.
+		// Keep the entries for review even if the list cannot be compared.
+		if len(c.PageCache) > 0 && c.PageCache[0].CacheScope != cache.CacheScope {
+			c.issue("inconsistent_cache_scope")
+		}
 		c.PageCache = append(c.PageCache, cache)
 	}
 	return true
@@ -449,7 +507,7 @@ func (c *capture) request(m object, cursor any, first, discovery bool) (object, 
 }
 
 // A skill file or app read must yield one content item for the requested URI.
-// Decode binary data once. Text stays in the item until a skill needs its bytes.
+// Decode binary data once. Text stays in the item until a consumer needs its bytes.
 func capturedResource(uri string, result object) (object, []byte, string) {
 	contents, _ := result["contents"].([]any)
 	if len(contents) != 1 {
@@ -484,8 +542,16 @@ func (c *capture) addTool(fields object) {
 		c.issue("duplicate_tool")
 		return
 	}
-	meta, _ := fields["_meta"].(object)
-	ui, _ := meta["ui"].(object)
+	meta, metaOK := fields["_meta"].(object)
+	if _, present := fields["_meta"]; present && !metaOK {
+		c.issue("invalid_tool")
+		return
+	}
+	ui, uiOK := meta["ui"].(object)
+	if _, present := meta["ui"]; present && !uiOK {
+		c.issue("invalid_tool")
+		return
+	}
 	uri, app := ui["resourceUri"]
 	if app {
 		raw, _ := uri.(string)
@@ -496,6 +562,14 @@ func (c *capture) addTool(fields object) {
 		}
 	}
 	var fp toolFingerprint
+	if raw, present := ui["visibility"]; present {
+		v, ok := parseToolVisibility(raw)
+		if !ok {
+			c.issue("invalid_tool_visibility")
+			return
+		}
+		fp.visibility = v
+	}
 	for i, key := range catalogFields {
 		field, exists := fields[key]
 		if key == appReference {
@@ -530,7 +604,7 @@ func (c *capture) addTool(fields object) {
 		fp.fields[i] = sha256.Sum256(b)
 	}
 	if c.Transport == "streamable-http" && c.ProtocolVersion == currentMCP {
-		h, ok := headerMappings(input)
+		h, ok := fp.headerMappings(input)
 		if !ok {
 			c.issue("invalid_header_mapping")
 			return
@@ -552,6 +626,12 @@ func (c *capture) addTool(fields object) {
 		}
 		fp.app = c.apps[key]
 		c.AppTools = append(c.AppTools, name)
+	}
+	if fp.visibility != nil {
+		if c.ToolVisibility == nil {
+			c.ToolVisibility = make(map[string][]string)
+		}
+		c.ToolVisibility[name] = fp.visibility
 	}
 	c.tools[name] = fp
 }

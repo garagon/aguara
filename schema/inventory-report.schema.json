@@ -82,8 +82,9 @@
   "definitions": {
     "instructions": {
       "type":"object",
-      "description":"One offline MCP capture. A listing, lookup or read does not establish activation. Only listings are compared.",
+      "description":"One offline MCP capture. A listing, lookup or read does not establish activation. Only listed entries are compared, including captured instructions where available.",
       "required":["client","scope","server","access_profile","captured_at","kind","pages"],
+      "not":{"required":["diff"],"properties":{"kind":{"enum":["prompts"]},"diff":{"required":["skill_bodies_uncompared"]}}},
       "properties":{
         "client":{"type":"string"},
         "scope":{"type":"string"},
@@ -93,7 +94,10 @@
         "transport":{"type":"string"},
         "protocol_version":{"type":"string"},
         "kind":{"enum":["prompts","skills"]},
+        "capabilities":{"$ref":"#/definitions/serverCapabilities"},
+        "extensions":{"$ref":"#/definitions/serverExtensions"},
         "pages":{"type":"integer","minimum":0},
+        "page_cache":{"$ref":"#/definitions/pageCache"},
         "prompts":{
           "type":"array",
           "items":{
@@ -116,12 +120,32 @@
               "dynamic":{"type":"boolean"},
               "declared_files":{"type":"integer","minimum":1},
               "verified_files":{"type":"integer","minimum":0},
-              "entry_status":{"enum":["not_read","unverified","verified","frontmatter_only"],"description":"Only for SKILL.md. Verified means consistent with the supplied metadata and file digest, not trusted."}
+              "entry_status":{"enum":["not_read","unverified","verified","frontmatter_only"],"description":"Only for SKILL.md. Verified means consistent with the supplied metadata and file digest, not trusted."},
+              "scan":{"$ref":"#/definitions/skillScan"}
             }
           }
         },
         "issues":{"$ref":"#/definitions/names"},
-        "diff":{"$ref":"#/definitions/catalogDiff"}
+        "diff":{"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"anyOf":[{"required":["tool_visibility_changes"]},{"required":["app_content_uncompared"]}]}}
+      }
+    },
+    "skillScan": {
+      "type":"object",
+      "description":"Optional analysis of a captured SKILL.md, independent of integrity or activation. Only scanned with no findings means a complete scan reported nothing.",
+      "required":["status"],
+      "properties":{
+        "status":{"enum":["scanned","not_read","incomplete_capture","limit","incomplete"]},
+        "findings":{
+          "type":"array","maxItems":128,
+          "items":{
+            "type":"object","required":["rule_id","severity","line"],
+            "properties":{
+              "rule_id":{"type":"string","minLength":1,"maxLength":128},
+              "severity":{"type":"integer","minimum":0,"maximum":4},
+              "line":{"type":"integer","minimum":1}
+            }
+          }
+        }
       }
     },
     "observed": {
@@ -150,7 +174,12 @@
             "captured_at":{"type":"string","format":"date-time"},
             "listed_and_requested":{"$ref":"#/definitions/names"},
             "listed_without_request":{"$ref":"#/definitions/names"},
-            "requested_not_listed":{"$ref":"#/definitions/names"}
+            "requested_not_listed":{"$ref":"#/definitions/names"},
+            "requested_diff":{
+              "description":"Only names requested in this window, compared between the earlier and current tool lists. These are changes in listings, not proof of execution or access.",
+              "allOf":[{"$ref":"#/definitions/catalogDiff"}],
+              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]},{"required":["skill_bodies_uncompared"]}]}
+            }
           }
         }
       }
@@ -312,6 +341,10 @@
         }
       }
     },
+    "toolAudience": {
+      "type":"array","maxItems":2,"uniqueItems":true,
+      "items":{"type":"string","enum":["model","app"]}
+    },
     "appPermissions": {
       "type":"array","minItems":1,"uniqueItems":true,
       "items":{"type":"string","enum":["camera","clipboardWrite","geolocation","microphone"]}
@@ -331,6 +364,11 @@
         "capabilities": {"$ref":"#/definitions/names"},
         "extensions": {"$ref":"#/definitions/names"},
         "app_tools": {"$ref":"#/definitions/names"},
+        "tool_visibility": {
+          "type":"object","minProperties":1,
+          "description":"Explicit _meta.ui.visibility declarations by tool, including empty arrays. No host permission or use inferred.",
+          "additionalProperties":{"$ref":"#/definitions/toolAudience"}
+        },
         "app_policies": {
           "description":"Captured UI requests by tool, not grants. An empty object means explicit UI metadata without requested permissions or CSP entries. A missing tool has no verified policy metadata.",
           "type":"object",
@@ -351,39 +389,108 @@
             }
           }
         },
-        "page_cache": {
-          "type":"array",
-          "items":{
-            "type":"object",
-            "required":["cache_scope","ttl_ms"],
-            "properties":{"cache_scope":{"type":"string"},"ttl_ms":{"type":"number","minimum":0}}
-          }
-        },
+        "page_cache":{"$ref":"#/definitions/pageCache"},
         "header_parameters": {
           "type":"object",
           "description":"Counts by tool for Streamable HTTP. Names are heuristics, not observed values.",
-          "additionalProperties":{
-            "type":"object",
-            "required":["count","sensitive_names"],
-            "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
-          }
+          "additionalProperties":{"$ref":"#/definitions/headerParameters"}
         },
         "pages": {"type":"integer","minimum":0},
         "tools": {"$ref":"#/definitions/names"},
         "issues": {"$ref":"#/definitions/names"},
-        "diff": {"$ref":"#/definitions/catalogDiff"}
+        "diff": {"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"required":["skill_bodies_uncompared"]}}
       }
+    },
+    "pageCache": {
+      "type":"array",
+      "description":"Server declarations in listing order. Each page may have its own freshness hint.",
+      "items":{
+        "type":"object",
+        "required":["cache_scope","ttl_ms"],
+        "properties":{"cache_scope":{"enum":["private","public"]},"ttl_ms":{"type":"number","minimum":0}}
+      }
+    },
+    "headerParameters": {
+      "type":"object",
+      "required":["count","sensitive_names"],
+      "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
+    },
+    "serverCapabilities": {
+      "type":"array","minItems":1,"uniqueItems":true,
+      "items":{"enum":["completions","logging","prompts","resources","tools"]}
+    },
+    "serverExtensions": {
+      "type":"array","minItems":1,"uniqueItems":true,
+      "items":{"enum":["skills","tasks"]}
     },
     "catalogDiff": {
       "description": "Only for a complete comparison against an earlier capture with matching labels.",
       "type": "object",
       "required": ["compared_to", "added", "removed", "changed"],
+      "not":{"required":["discovery_changes","discovery_uncompared"]},
       "properties": {
         "compared_to": {"type":"string","format":"date-time"},
         "added": {"$ref":"#/definitions/names"},
         "removed": {"$ref":"#/definitions/names"},
-        "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+        "changed": {
+          "type":"object","additionalProperties":{"$ref":"#/definitions/names"},
+          "description":"Changed fields per listed entry. For tools, app.content means the captured HTML changed at the same app URI. For skills, instructions means the SKILL.md body changed at the same URI. Both ignore CRLF vs LF."
+        },
+        "skill_bodies_uncompared": {
+          "description":"Listed skills with the same URI but a read in only one capture or different client capabilities on the two reads.",
+          "type":"object","minProperties":1,
+          "additionalProperties":{"enum":["missing_before","missing_after","different_client_capabilities"]}
+        },
+        "discovery_changes": {
+          "description":"Recognized names added to or removed from server/discover responses. No permissions or calls inferred.",
+          "type":"object","minProperties":1,
+          "properties":{
+            "capabilities_added":{"$ref":"#/definitions/serverCapabilities"},
+            "capabilities_removed":{"$ref":"#/definitions/serverCapabilities"},
+            "extensions_added":{"$ref":"#/definitions/serverExtensions"},
+            "extensions_removed":{"$ref":"#/definitions/serverExtensions"}
+          }
+        },
+        "discovery_uncompared": {
+          "description":"Why discovery could not be compared even though the lists could.",
+          "enum":["missing_discovery","different_client_capabilities"]
+        },
+        "cache_scope_change": {
+          "description":"The declared sharing scope changed for the whole list. No cache use is inferred.",
+          "type":"object","required":["before","after"],
+          "properties":{"before":{"enum":["private","public"]},"after":{"enum":["private","public"]}}
+        },
+        "header_mapping_changes": {
+          "type":"object",
+          "description":"Declared parameter-to-header changes for existing Streamable HTTP tools. Remapped means the same parameter path now names another header. Not evidence of transmission.",
+          "additionalProperties":{
+            "type":"object","minProperties":1,
+            "properties":{
+              "added":{"$ref":"#/definitions/headerParameters"},
+              "removed":{"$ref":"#/definitions/headerParameters"},
+              "remapped":{"$ref":"#/definitions/headerParameters"}
+            }
+          }
+        },
+        "tool_visibility_changes": {
+          "type":"object","minProperties":1,
+          "description":"MCP Apps audience changes on tools in both listings. Omitted visibility defaults to both model and app.",
+          "additionalProperties":{
+            "type":"object","required":["before","after"],
+            "properties":{
+              "before":{"$ref":"#/definitions/toolAudience"},
+              "after":{"$ref":"#/definitions/toolAudience"},
+              "before_default":{"enum":[true]},
+              "after_default":{"enum":[true]}
+            }
+          }
+        },
         "app_policy_uncompared":{"$ref":"#/definitions/names"},
+        "app_content_uncompared":{
+          "type":"object","minProperties":1,
+          "description":"Why the HTML for a tool with the same app URI could not be compared. No content, URI or fingerprint is included.",
+          "additionalProperties":{"enum":["missing_before","missing_after","empty_before","empty_after","ambiguous_before","ambiguous_after","different_client_capabilities"]}
+        },
         "app_policy_changes":{
           "description":"Changes to declarations on the same UI resource, not to effective permissions.",
           "type":"object",
