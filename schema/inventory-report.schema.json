@@ -442,13 +442,17 @@
           "additionalProperties":{"enum":["missing_before","missing_after","different_client_capabilities"]}
         },
         "discovery_changes": {
-          "description":"Recognized names added to or removed from server/discover responses. No permissions or calls inferred.",
+          "description":"Changes to recognized capabilities, extensions and instructions in server/discover. No permissions or calls inferred.",
           "type":"object","minProperties":1,
           "properties":{
             "capabilities_added":{"$ref":"#/definitions/serverCapabilities"},
             "capabilities_removed":{"$ref":"#/definitions/serverCapabilities"},
             "extensions_added":{"$ref":"#/definitions/serverExtensions"},
-            "extensions_removed":{"$ref":"#/definitions/serverExtensions"}
+            "extensions_removed":{"$ref":"#/definitions/serverExtensions"},
+            "instructions":{
+              "description":"Change to the server's guidance, not to a listed tool, prompt or skill. Blank and omitted instructions are equivalent. No text or digest is included.",
+              "enum":["added","removed","changed"]
+            }
           }
         },
         "discovery_uncompared": {

@@ -57,6 +57,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   stayed the same. Inventory JSON 1.10 reports `app.content` separately
   from policy changes and explains gaps in `app_content_uncompared`.
   The comparison works offline without rendering or printing the HTML.
+- `aguara inventory --compare-to` reports changes to the instructions an
+  MCP server gives the client, even when the tool list stays the same.
+  Inventory JSON 1.11 adds `discovery_changes.instructions` for comparable
+  `server/discover` responses. The report identifies additions, removals
+  and edits without exposing the instructions or their fingerprints.
 
 ### Changed
 

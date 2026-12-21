@@ -15,6 +15,101 @@ func discoveryPair(caps object) string {
 	})
 }
 
+func TestInventoryDiscoveryGuidance(t *testing.T) {
+	// Text group identifies equivalent instructions independently of their wire representation.
+	const invalid = -1
+	states := []struct {
+		name   string
+		fields object
+		group  int
+	}{
+		{"absent", object{}, 0},
+		{"empty", object{"instructions": ""}, 0},
+		{"blank", object{"instructions": " \t\r\n"}, 0},
+		{"text", object{"instructions": "private-marker\nnext"}, 1},
+		{"CRLF", object{"instructions": "private-marker\r\nnext"}, 1},
+		{"indent", object{"instructions": "private-marker\n next"}, 2},
+		{"new", object{"instructions": "never-print"}, 3},
+		{"null", object{"instructions": nil}, invalid},
+		{"boolean", object{"instructions": false}, invalid},
+		{"list", object{"instructions": []any{privateNote}}, invalid},
+		{"object", object{"instructions": object{"note": privateNote}}, invalid},
+	}
+	for _, s := range states {
+		s.fields["supportedVersions"] = []string{currentMCP}
+		s.fields["capabilities"] = object{"tools": object{}}
+	}
+	// Rows: earlier group. Columns: current group.
+	want := [4][4]string{
+		{"", "added", "added", "added"},
+		{"removed", "", "changed", "changed"},
+		{"removed", "changed", "", "changed"},
+		{"removed", "changed", "changed", ""},
+	}
+	captureWith := func(fields object) string {
+		return captureHTTP(instructionPair("server/discover", nil, fields), modernRequest, modernResult)
+	}
+	for _, before := range states {
+		for _, after := range states {
+			t.Run(before.name+"/"+after.name, func(t *testing.T) {
+				var issues []string
+				if before.group == invalid {
+					issues = append(issues, "partial_baseline")
+				}
+				if after.group == invalid {
+					issues = append(issues, "invalid_discovery")
+				}
+				r := appReport(t, captureWith(after.fields), captureWith(before.fields), issues...)
+				if len(issues) > 0 {
+					return
+				}
+				d := r["diff"].(object)
+				if change := want[before.group][after.group]; change != "" {
+					require.Equal(t, object{"instructions": change}, d["discovery_changes"])
+				} else {
+					require.NotContains(t, d, "discovery_changes")
+				}
+				require.NotContains(t, d, "discovery_uncompared")
+				require.Empty(t, d["changed"])
+				require.Empty(t, d["added"])
+				require.Empty(t, d["removed"])
+			})
+		}
+	}
+}
+
+func TestInventoryDiscoveryGuidanceScope(t *testing.T) {
+	for _, kind := range []string{"prompts", "skills"} {
+		t.Run(kind, func(t *testing.T) {
+			list := instructionPair(kind+"/list", nil, object{kind: []object{}})
+			caps := object{"resources": object{}, "prompts": object{},
+				"extensions": object{"io.modelcontextprotocol/skills": object{}}}
+			before := captureJSON(discoveryPair(caps), list)
+			caps["logging"] = object{}
+			after := strings.NewReplacer("10-01", "10-02", privateNote, "never-print").Replace(captureJSON(discoveryPair(caps), list))
+			d := instructionReport(t, after, before)["diff"].(object)
+			require.Equal(t, object{"instructions": "changed", "capabilities_added": []any{"logging"}}, d["discovery_changes"])
+			require.Empty(t, d["changed"])
+		})
+	}
+}
+
+func TestInventoryDiscoveryGuidanceBoundaries(t *testing.T) {
+	disco := discoveryPair(object{"tools": object{}})
+	before := captureHTTP(disco, modernRequest, modernResult)
+	after := captureHTTP(strings.Replace(disco, privateNote, "never-print", 1), modernRequest, modernResult)
+	appReport(t, after, "")
+	appReport(t, strings.Replace(after, "reader", "writer", 1), before, "context_mismatch")
+	appReport(t, strings.Replace(after, `"tools":[`, `"nextCursor":"next","tools":[`, 1), before, "missing_page")
+	appReport(t, strings.Replace(after, `"never-print"`, "1", 1), "", "invalid_discovery")
+	// A field with the same name outside result.instructions is not server guidance.
+	other := strings.Replace(discoveryResult, `"version":"1"`, `"version":"1","instructions":"never-print"`, 1)
+	req := strings.Replace(modernRequest, "tools/list", "server/discover", 1)
+	d := appReport(t, captureHTTP(req, other, modernRequest, modernResult),
+		captureHTTP(req, discoveryResult, modernRequest, modernResult))["diff"].(object)
+	require.NotContains(t, d, "discovery_changes")
+}
+
 func TestInventoryDiscoveryChanges(t *testing.T) {
 	before := discoveryPair(object{
 		"tools": object{}, "logging": object{}, "prompts": object{},
@@ -69,6 +164,7 @@ func TestInventoryDiscoveryUncompared(t *testing.T) {
 	list := instructionPair("tools/list", nil, object{"tools": []object{{"name": "view", "inputSchema": object{"type": "object"}}}})
 	later := strings.NewReplacer("view", "publish", "private", "public").Replace(list)
 	client := strings.Replace(disco, `clientCapabilities":{}`, `clientCapabilities":{"private-marker":{}}`, 1)
+	client = strings.Replace(client, `"instructions":"private-marker"`, `"instructions":"never-print"`, 1)
 	for _, tc := range []struct{ name, now, prev, reason string }{
 		{"new only", captureHTTP(disco, later), captureHTTP(list), "missing_discovery"},
 		{"old only", captureHTTP(later), captureHTTP(disco, list), "missing_discovery"},
@@ -139,6 +235,7 @@ func TestInventoryDiscoveryRequestedTools(t *testing.T) {
 	prev := captureHTTP(discoveryPair(object{"tools": object{}}), modernRequest, modernResult)
 	prev = strings.Replace(prev, "10-01", "09-30", 1)
 	now := captureHTTP(discoveryPair(object{"tools": object{}, "resources": object{}}), modernRequest, modernResult)
+	now = strings.Replace(now, `"instructions":"private-marker"`, `"instructions":"never-print"`, 1)
 	for _, listing := range []string{now, captureHTTP(modernRequest, modernResult)} {
 		got := requestedCatalog(t, window, listing, prev)
 		raw, err := json.Marshal(got)

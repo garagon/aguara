@@ -128,7 +128,9 @@ aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-
 
 The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
 
-**Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare the full catalogs to see what else changed: the server now [advertises resources, Skills and Tasks](doc/inventory.md#compare-server-capabilities) and allows [shared caching of the tool list](doc/inventory.md#review-list-cache-scope).
+**Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare full catalogs to check [server capabilities](doc/inventory.md#compare-server-capabilities) and [who can reuse the cached list](doc/inventory.md#review-list-cache-scope).
+
+A server can start asking the agent to publish a report instead of drafting it, even when the tools stay the same. Aguara flags [changes to server instructions](doc/inventory.md#compare-server-instructions) without printing the text.
 
 An app-only tool like `publish` can [become visible to the model](doc/inventory.md#compare-mcp-tool-visibility) without changing its name or schema. An MCP App can also [serve different HTML at the same URI](doc/inventory.md#compare-mcp-app-content) without requesting new [browser permissions](doc/inventory.md#review-mcp-app-permissions).
 

@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,7 +48,37 @@ func TestInventoryDiscoveryCLI(t *testing.T) {
 	now := strings.NewReplacer("12-01", "12-02", "logging", "resources", "tasks", "private-marker").Replace(before)
 	different := strings.Replace(now, `clientCapabilities":{}`, `clientCapabilities":{"never-print":{}}`, 1)
 	missing := strings.Replace(start, "12-01", "12-02", 1) + list + "]}"
-	writeFiles(t, dir, map[string]string{"old": before, "new": now, "missing": missing, "different": different})
+	const note = "private-marker: draft the report."
+	withNote := func(data, s string) string {
+		return strings.Replace(data, `"supportedVersions":`, `"instructions":"`+s+`","supportedVersions":`, 1)
+	}
+	same := strings.Replace(before, "12-01", "12-02", 1)
+	writeFiles(t, dir, map[string]string{
+		"old": before, "new": now, "missing": missing, "different": different,
+		"prior": withNote(before, note), "same": same, "draft": withNote(same, note),
+		"publish": withNote(same, "never-print: publish the report."),
+	})
+	for _, tc := range []struct{ kind, before, after string }{
+		{"added", "old", "draft"},
+		{"changed", "prior", "publish"},
+		{"removed", "prior", "same"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			args := []string{"inventory", "--capture", filepath.Join(dir, tc.after), "--compare-to", filepath.Join(dir, tc.before)}
+			out, err := runReport(t, args...)
+			require.NoError(t, err)
+			report, err := runReport(t, append(args, "--format", "json")...)
+			require.NoError(t, err)
+			for _, hidden := range []string{dir, "private-marker", "never-print", fmt.Sprintf("%x", sha256.Sum256([]byte(note)))} {
+				require.NotContains(t, string(out)+string(report), hidden)
+			}
+			require.Contains(t, string(out), "Server instructions: "+tc.kind)
+			require.NotContains(t, string(out), "No changes")
+			require.NotContains(t, string(out), "Changed:")
+			require.Contains(t, string(report), `"instructions": "`+tc.kind+`"`)
+			requireNoUndocumented(t, filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json"), report)
+		})
+	}
 	for _, tc := range []struct {
 		path, field string
 		lines       []string
@@ -172,7 +204,7 @@ func TestInventoryAppPolicyCLI(t *testing.T) {
 		require.Contains(t, out, want)
 	}
 	data := compare("after", "json")
-	require.Contains(t, data, `"schema_version": "1.10"`)
+	require.Contains(t, data, `"schema_version": "1.11"`)
 	require.Contains(t, data, `"app_policy_changes"`)
 	require.Contains(t, data, `"app_policies"`)
 	out = compare("missing", "terminal")
