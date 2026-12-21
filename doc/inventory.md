@@ -621,8 +621,8 @@ append optional `resources/read` exchanges after the last `tools/list` page.
 The tool's `_meta.ui.resourceUri`, the request URI and the sole returned
 content item's URI must match exactly (`ui://`). Keep the MIME type
 `text/html;profile=mcp-app` and the content item's `_meta.ui`. The exporter
-can replace the HTML with `"text": ""` and omit `blob`. Aguara never
-downloads or renders an app. It does not inspect HTML or infer policy from
+can replace the HTML with `"text": ""` and omit `blob` for a policy-only
+review. Aguara never downloads or renders an app. It does not infer policy from
 `resources/list`, tool descriptions or the host's own settings.
 
 Inventory JSON reports the following under `advertised`:
@@ -643,6 +643,39 @@ Inventory JSON reports the following under `advertised`:
 An unbound read, conflicting policies for the same URI, or unsupported
 permission or CSP keys make the report partial and withhold the diff.
 The report omits HTML, URIs, destination strings and their fingerprints.
+
+### Compare MCP App content
+
+**Coming in the next release.** A reporting app used to show a **Review**
+button. The next capture shows **Publish**, but the tool, app URI and
+permissions are unchanged. Keep the HTML in both local `resources/read`
+responses to check for this kind of change:
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: view (app.content)
+```
+
+This tells you which app to review, not what the button does or whether
+anyone opened it. A build ID or timestamp in the HTML can also change the
+result. Aguara compares the captured bytes, not the rendered page or any
+linked files. It treats `text` and decoded `blob` alike and ignores CRLF
+versus LF. Other whitespace matters.
+
+The tool name and UI resource URI must match. A new URI is reported as
+`_meta.ui.resourceUri` instead. Tools sharing a resource share the result.
+Add `--calls calls.json` to [limit the diff to requested tools](#what-changed-in-the-requested-tools).
+
+Inventory JSON 1.10 adds `app.content` to the tool's changed fields.
+If only one side supplies HTML, repeated reads disagree, or the client
+advertised different capabilities on the two reads, the diff explains
+the gap in `app_content_uncompared`. Browser permissions and CSP are
+compared independently. If neither capture supplies HTML, there is no
+content comparison. Absence of `app.content` alone does not prove the
+interface stayed the same.
 
 ### Capture format
 

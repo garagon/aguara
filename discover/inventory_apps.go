@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
@@ -95,6 +96,24 @@ var appDirectives = [...]string{"baseUriDomains", "connectDomains", "frameDomain
 type appResource struct {
 	read   bool
 	policy *capturedPolicy
+	body   *appDocument
+}
+
+// A missing read and an export with the HTML removed convey different
+// information. Only comparisons keep fingerprints, never the document.
+type appDocument struct {
+	content   [sha256.Size]byte
+	client    [sha256.Size]byte
+	ambiguous bool
+}
+
+func (c *capture) hasAppRead() bool {
+	for _, app := range c.apps {
+		if app.read {
+			return true
+		}
+	}
+	return false
 }
 
 type capturedPolicy struct {
@@ -102,7 +121,7 @@ type capturedPolicy struct {
 	lists   [len(appDirectives)][sha256.Size]byte
 }
 
-func (c *capture) readApp(params, result object) string {
+func (c *capture) readApp(params, result object, compare bool) string {
 	if c.Capabilities != nil && !slices.Contains(c.Capabilities, "resources") {
 		return "capability_mismatch"
 	}
@@ -111,7 +130,7 @@ func (c *capture) readApp(params, result object) string {
 	if app == nil || !strings.HasPrefix(uri, "ui://") {
 		return "unbound_resource"
 	}
-	item, _, issue := capturedResource(uri, result)
+	item, data, issue := capturedResource(uri, result)
 	if issue != "" {
 		return issue
 	}
@@ -125,8 +144,79 @@ func (c *capture) readApp(params, result object) string {
 	if app.read && !sameAppPolicy(app.policy, p) {
 		return "ambiguous_app_policy"
 	}
+	if compare {
+		if text, ok := item["text"].(string); ok {
+			data = []byte(text)
+		}
+		if code := app.recordContent(params, data); code != "" {
+			return code
+		}
+	}
 	app.read, app.policy = true, p
 	return ""
+}
+
+func (app *appResource) recordContent(params object, data []byte) string {
+	// Exporters may retain the policy while removing the entire HTML body.
+	if len(bytes.TrimSpace(data)) == 0 {
+		if app.body != nil {
+			app.body.ambiguous = true
+		}
+		return ""
+	}
+	var doc appDocument
+	meta, _ := params["_meta"].(object)
+	if raw, present := meta["io.modelcontextprotocol/clientCapabilities"]; present {
+		client, _ := raw.(object)
+		sum, ok := canonicalObjectDigest(client)
+		if !ok {
+			return "invalid_request_meta"
+		}
+		doc.client = sum
+	}
+	if bytes.Contains(data, []byte("\r\n")) {
+		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	}
+	doc.content = sha256.Sum256(data)
+	if app.body == nil {
+		// Prior reads with no body were empty. Mixing empty and complete
+		// copies is ambiguous regardless of which one arrived first.
+		doc.ambiguous = app.read
+		app.body = &doc
+	} else if *app.body != doc {
+		// Never select the first or last response of a dynamic resource.
+		app.body.ambiguous = true
+	}
+	return ""
+}
+
+func (d *CatalogDiff) appContentChanged(name string, before, after *appResource) bool {
+	var gap string
+	switch {
+	case before.body == nil && after.body == nil:
+		return false
+	case !before.read:
+		gap = "missing_before"
+	case !after.read:
+		gap = "missing_after"
+	case before.body == nil:
+		gap = "empty_before"
+	case after.body == nil:
+		gap = "empty_after"
+	case before.body.ambiguous:
+		gap = "ambiguous_before"
+	case after.body.ambiguous:
+		gap = "ambiguous_after"
+	case before.body.client != after.body.client:
+		gap = "different_client_capabilities"
+	default:
+		return before.body.content != after.body.content
+	}
+	if d.AppContentUncompared == nil {
+		d.AppContentUncompared = make(map[string]string)
+	}
+	d.AppContentUncompared[name] = gap
+	return false
 }
 
 func sameAppPolicy(a, b *capturedPolicy) bool {

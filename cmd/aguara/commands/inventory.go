@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.9"
+const inventorySchemaVersion = "1.10"
 
 func init() {
 	cmd := &cobra.Command{
@@ -37,8 +37,9 @@ or both. Include captured app resources to review browser permission requests
 and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
 including changes to advertised server capabilities, list cache scope and
-HTTP header mappings. For remote skills, supply both SKILL.md reads to
-compare their instructions without scanning them.
+HTTP header mappings. Include the same MCP App's HTML in both captures to
+compare its content without rendering it. For remote skills, supply both
+SKILL.md reads to compare their instructions without scanning them.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
@@ -901,7 +902,7 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 			b.WriteString("    The server now limits cache reuse to the same authorization context.\n")
 		}
 	} else if d.DiscoveryChanges == nil && d.DiscoveryUncompared == "" &&
-		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared)+len(d.SkillBodiesUncompared) == 0 {
+		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared)+len(d.AppContentUncompared)+len(d.SkillBodiesUncompared) == 0 {
 		if len(d.EquivalentAnnotations) > 0 {
 			b.WriteString("  Only the representation of tool annotations changed.\n")
 		} else {
@@ -942,20 +943,35 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 	for _, name := range d.AppPolicyUncompared {
 		fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
 	}
+	for _, name := range slices.Sorted(maps.Keys(d.AppContentUncompared)) {
+		fmt.Fprintf(b, "  App content not compared: %s (%s)\n", name, readGapText(d.AppContentUncompared[name]))
+	}
 	for _, name := range slices.Sorted(maps.Keys(d.SkillBodiesUncompared)) {
-		var reason string
-		switch d.SkillBodiesUncompared[name] {
-		case "missing_before":
-			reason = "no read in earlier capture"
-		case "missing_after":
-			reason = "no read in current capture"
-		case "different_client_capabilities":
-			reason = "different client capabilities on the two reads"
-		}
-		fmt.Fprintf(b, "  SKILL.md not compared: %s (%s)\n", name, reason)
+		fmt.Fprintf(b, "  SKILL.md not compared: %s (%s)\n", name, readGapText(d.SkillBodiesUncompared[name]))
 	}
 	if len(d.EquivalentAnnotations) > 0 {
 		fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
+	}
+}
+
+func readGapText(code string) string {
+	switch code {
+	case "missing_before":
+		return "no read in earlier capture"
+	case "missing_after":
+		return "no read in current capture"
+	case "empty_before":
+		return "empty content in earlier capture"
+	case "empty_after":
+		return "empty content in current capture"
+	case "ambiguous_before":
+		return "conflicting reads in earlier capture"
+	case "ambiguous_after":
+		return "conflicting reads in current capture"
+	case "different_client_capabilities":
+		return "different client capabilities on the two reads"
+	default:
+		return "incomparable reads"
 	}
 }
 

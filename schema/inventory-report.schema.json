@@ -126,7 +126,7 @@
           }
         },
         "issues":{"$ref":"#/definitions/names"},
-        "diff":{"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"required":["tool_visibility_changes"]}}
+        "diff":{"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"anyOf":[{"required":["tool_visibility_changes"]},{"required":["app_content_uncompared"]}]}}
       }
     },
     "skillScan": {
@@ -434,7 +434,7 @@
         "removed": {"$ref":"#/definitions/names"},
         "changed": {
           "type":"object","additionalProperties":{"$ref":"#/definitions/names"},
-          "description":"Changed fields per listed entry. For skills, instructions means the captured SKILL.md body changed at the same URI, ignoring CRLF vs LF."
+          "description":"Changed fields per listed entry. For tools, app.content means the captured HTML changed at the same app URI. For skills, instructions means the SKILL.md body changed at the same URI. Both ignore CRLF vs LF."
         },
         "skill_bodies_uncompared": {
           "description":"Listed skills with the same URI but a read in only one capture or different client capabilities on the two reads.",
@@ -486,6 +486,11 @@
           }
         },
         "app_policy_uncompared":{"$ref":"#/definitions/names"},
+        "app_content_uncompared":{
+          "type":"object","minProperties":1,
+          "description":"Why the HTML for a tool with the same app URI could not be compared. No content, URI or fingerprint is included.",
+          "additionalProperties":{"enum":["missing_before","missing_after","empty_before","empty_after","ambiguous_before","ambiguous_after","different_client_capabilities"]}
+        },
         "app_policy_changes":{
           "description":"Changes to declarations on the same UI resource, not to effective permissions.",
           "type":"object",

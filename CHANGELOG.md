@@ -52,6 +52,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   the restriction. Inventory JSON 1.9 adds `tool_visibility` to captured
   listings and `tool_visibility_changes` to full and requested-tool
   comparisons. Visibility describes the listing, not a permission grant.
+- Compare two MCP tool captures to see when the same app URI returned
+  different HTML, even if the tool definition and browser permissions
+  stayed the same. Inventory JSON 1.10 reports `app.content` separately
+  from policy changes and explains gaps in `app_content_uncompared`.
+  The comparison works offline without rendering or printing the HTML.
 
 ### Changed
 

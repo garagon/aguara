@@ -86,13 +86,14 @@ func InventoryCallsWithBaseline(ctx context.Context, path, catalog, previous str
 		return nil, err
 	}
 	if catalog != "" {
-		c, err := loadCapture(ctx, catalog)
+		reads := captureReadOptions{compare: previous != ""}
+		c, err := readCapture(ctx, catalog, reads)
 		if err != nil {
 			return nil, fmt.Errorf("tool catalog: %w", err)
 		}
 		var old *capture
 		if previous != "" {
-			old, err = loadCapture(ctx, previous)
+			old, err = readCapture(ctx, previous, reads)
 			if err != nil {
 				return nil, fmt.Errorf("earlier tool catalog: %w", err)
 			}
