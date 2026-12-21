@@ -25,6 +25,68 @@ func TestInventoryProtocolExamples(t *testing.T) {
 	}
 }
 
+func TestInventoryAppPolicyCLI(t *testing.T) {
+	dir := t.TempDir()
+	list := `{"client":"codex","server":"docs","scope":"demo","access_profile":"reader",
+		"captured_at":"2026-12-01T00:00:00Z","messages":[
+		{"jsonrpc":"2.0","id":1,"method":"tools/list"},
+		{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"view","inputSchema":{"type":"object"},
+			"_meta":{"ui":{"resourceUri":"ui://private-marker/view"}}}]}}`
+	read := `,{"jsonrpc":"2.0","id":"app","method":"resources/read","params":{"uri":"ui://private-marker/view"}},
+		{"jsonrpc":"2.0","id":"app","result":{"contents":[{"uri":"ui://private-marker/view",
+			"mimeType":"text/html;profile=mcp-app","text":"<html>never-print</html>",
+			"_meta":{"ui":{"permissions":{"camera":{}},"csp":{"connectDomains":["https://a.invalid"]}}}}]}}`
+	before := list + read + "]}"
+	after := strings.NewReplacer("12-01", "12-02", "camera", "microphone", "a.invalid", "b.invalid").Replace(before)
+	writeFiles(t, dir, map[string]string{
+		"before": before, "after": after, "missing": strings.Replace(list, "12-01", "12-02", 1) + "]}",
+		"bad": strings.Replace(after, `"microphone":{}`, `"microphone":true`, 1),
+	})
+	compare := func(name, format string) string {
+		t.Helper()
+		b, err := runReport(t, "inventory", "--capture", filepath.Join(dir, name),
+			"--compare-to", filepath.Join(dir, "before"), "--format", format)
+		if name == "bad" {
+			require.ErrorContains(t, err, "partial")
+		} else {
+			require.NoError(t, err)
+		}
+		if format == "json" {
+			requireNoUndocumented(t, absTestPath("../../../schema/inventory-report.schema.json"), b)
+		}
+		for _, hidden := range []string{"private-marker", "never-print", "ui://", ".invalid", dir} {
+			require.NotContains(t, string(b), hidden)
+		}
+		return string(b)
+	}
+	out := compare("after", "terminal")
+	for _, want := range []string{"MCP App", "Requested permissions: microphone", "CSP entries: connectDomains=1",
+		"Changed: view (app.permissions, app.csp)", "New permission requests: microphone", "No longer requested: camera",
+		"CSP lists changed: connectDomains"} {
+		require.Contains(t, out, want)
+	}
+	data := compare("after", "json")
+	require.Contains(t, data, `"schema_version": "1.2"`)
+	require.Contains(t, data, `"app_policy_changes"`)
+	require.Contains(t, data, `"app_policies"`)
+	out = compare("missing", "terminal")
+	require.Contains(t, out, "App policy not compared: view")
+	require.NotContains(t, out, "No longer requested")
+	require.Contains(t, compare("missing", "json"), `"app_policy_uncompared"`)
+	require.NotContains(t, compare("bad", "json"), `"diff"`)
+	require.Contains(t, compare("bad", "terminal"), "invalid app policy")
+}
+
+func TestInventoryAppPolicyExamples(t *testing.T) {
+	old := absTestPath("../../../doc/examples/mcp-app-before.json")
+	now := absTestPath("../../../doc/examples/mcp-app-after.json")
+	b, err := runReport(t, "inventory", "--capture", now, "--compare-to", old)
+	require.NoError(t, err)
+	require.Contains(t, string(b), "Changed: view (app.permissions, app.csp)\n    New permission requests: microphone\n    CSP lists changed: connectDomains")
+	require.NotContains(t, string(b), "example.invalid")
+	require.NotContains(t, string(b), "ui://")
+}
+
 func TestInventoryAnnotationDiffCLI(t *testing.T) {
 	dir := t.TempDir()
 	before := `{"client":"codex","server":"reports","scope":"demo","access_profile":"reader",

@@ -21,7 +21,8 @@ Reviewing a pull request? [Compare project approvals](#compare-project-approvals
 to see what changed before opening the checkout in your agent. For settings
 outside the repository, [compare user snapshots](#compare-user-snapshots).
 For Docker MCP Toolkit, [inspect a profile export](#docker-mcp-toolkit).
-With a local export, compare [tool catalogs](#compare-captured-catalogs) or
+With a local export, compare [tool catalogs](#compare-captured-catalogs),
+[MCP App permissions](#review-mcp-app-permissions) or
 [prompts and remote skills](#review-prompts-and-remote-skills). These modes
 read only the files you supply.
 For a recorded session, [review which tools the client requested](#review-recorded-requests).
@@ -394,7 +395,7 @@ lists earlier relative filenames. `changes`, `filters`, `servers` and the option
 `server_identity_changes`, `selections` and `policies` arrays describe separate kinds of
 changes. Order and duplicates in name lists do not affect the result.
 
-**Coming in the next release.** Inventory JSON 1.1 includes the full sorted
+**Coming in the next release.** Inventory JSON includes the full sorted
 list in `server_identity_changes[].retained_approvals` when it can confirm
 named approvals in both snapshots. The field is otherwise absent. These
 names do not count as approval changes in `changes`. The same distinction
@@ -479,6 +480,56 @@ A change to another field on the same tool still appears. A changed
 annotation title or unknown extension stays visible as `annotations` without
 exposing its contents. Invalid standard hint types make the capture partial.
 
+### Review MCP App permissions
+
+**Coming in the next release.** A reporting tool still points to the same
+interface. Its app now requests the microphone and replaces its one network
+destination with another. Compare the [earlier](examples/mcp-app-before.json)
+and [later](examples/mcp-app-after.json) captures from the repository root:
+
+```bash
+aguara inventory --capture doc/examples/mcp-app-after.json \
+  --compare-to doc/examples/mcp-app-before.json
+```
+
+```text
+  Changed: view (app.permissions, app.csp)
+    New permission requests: microphone
+    CSP lists changed: connectDomains
+```
+
+Review the new request and the destination in the original export. The
+report does not establish that the host granted access, that the microphone
+was used or that data left the device.
+
+For [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview),
+append optional `resources/read` exchanges after the last `tools/list` page.
+The tool's `_meta.ui.resourceUri`, the request URI and the sole returned
+content item's URI must match exactly (`ui://`). Keep the MIME type
+`text/html;profile=mcp-app` and the content item's `_meta.ui`. The exporter
+can replace the HTML with `"text": ""` and omit `blob`. Aguara never
+downloads or renders an app. It does not inspect HTML or infer policy from
+`resources/list`, tool descriptions or the host's own settings.
+
+Inventory JSON 1.2 reports the following under `advertised`:
+
+- `app_tools` lists tools with an app reference. Only an explicit UI
+  metadata object in a matching read contributes to `app_policies`.
+  An empty policy object means no listed requests or CSP entries in that
+  metadata. A missing policy is unknown.
+- `permissions` lists requests for `camera`, `clipboardWrite`, `geolocation`
+  or `microphone`. `csp` counts distinct strings in `connectDomains`,
+  `resourceDomains`, `frameDomains` and `baseUriDomains`. Order and duplicates
+  do not matter. CSP values are compared literally, not as browser rules.
+- `diff.app_policy_changes` shows added and removed permission requests and
+  the names of changed CSP lists for the same tool and URI. If only one
+  capture supplies metadata, `diff.app_policy_uncompared` names the tool.
+  A different URI is a reference change, not a permission change.
+
+An unbound read, conflicting policies for the same URI, or unsupported
+permission or CSP keys make the report partial and withhold the diff.
+The report omits HTML, URIs, destination strings and their fingerprints.
+
 ### Capture format
 
 Use a trusted client or test harness to export one family per file. Aguara
@@ -508,7 +559,8 @@ exchange have different meanings.
 - **Context.** The optional discovery response supplies selected capability
   names and the [Skills and Tasks extensions](https://modelcontextprotocol.io/extensions/overview).
   They are not extra tools. A tool's [MCP App](https://modelcontextprotocol.io/extensions/apps/overview)
-  reference appears by tool name only. No resource is read or rendered.
+  reference appears by tool name only. Optional [captured app reads](#review-mcp-app-permissions)
+  supply policy metadata. No resources are fetched or rendered.
 - **HTTP review.** Only a current, explicitly Streamable HTTP capture is
   checked for [parameter mappings](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
   Aguara checks the header token, case-insensitive uniqueness, primitive

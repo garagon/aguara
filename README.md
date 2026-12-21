@@ -128,6 +128,8 @@ aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-
 
 The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
 
+**Coming in the next release:** a tool can keep its name and interface while its app starts requesting microphone access. [Compare two captured MCP App policies](doc/inventory.md#review-mcp-app-permissions) without opening the app.
+
 The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
 
 ### Pass the decision to a coding agent

@@ -3,7 +3,6 @@ package discover
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"maps"
@@ -174,38 +173,18 @@ func resourceValue(m object) (value string, binary, valid bool) {
 	return value, hasBlob, valid
 }
 
-func capturedFile(uri string, result object) ([]byte, string) {
-	contents, _ := result["contents"].([]any)
-	if len(contents) != 1 {
-		return nil, "invalid_resource"
-	}
-	item, _ := contents[0].(object)
-	if uri == "" || item["uri"] != uri {
-		return nil, "resource_mismatch"
-	}
-	value, blob, ok := resourceValue(item)
-	if !ok {
-		return nil, "invalid_resource"
-	}
-	if !blob {
-		return []byte(value), ""
-	}
-	data, err := base64.StdEncoding.Strict().DecodeString(value)
-	if err != nil {
-		return nil, "invalid_resource"
-	}
-	return data, ""
-}
-
 func (r *instructionReader) readResource(ctx context.Context, params, result object) string {
 	uri, _ := params["uri"].(string)
-	data, issue := capturedFile(uri, result)
+	item, data, issue := capturedResource(uri, result)
 	entries := r.files[uri]
 	if len(entries) == 0 {
 		if issue != "" {
 			return issue
 		}
 		return "unbound_resource"
+	}
+	if text, ok := item["text"].(string); ok {
+		data = []byte(text)
 	}
 	stamp := fileStamp{size: int64(len(data)), digest: sha256.Sum256(data)}
 	// A nested SKILL.md can appear in two manifests. Check both claims

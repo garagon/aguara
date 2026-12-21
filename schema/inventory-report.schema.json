@@ -312,6 +312,10 @@
         }
       }
     },
+    "appPermissions": {
+      "type":"array","minItems":1,"uniqueItems":true,
+      "items":{"type":"string","enum":["camera","clipboardWrite","geolocation","microphone"]}
+    },
     "advertised": {
       "description": "Only present for capture scope. Labels supplied by the caller, not independently verified. No tool use inferred.",
       "type": "object",
@@ -327,6 +331,26 @@
         "capabilities": {"$ref":"#/definitions/names"},
         "extensions": {"$ref":"#/definitions/names"},
         "app_tools": {"$ref":"#/definitions/names"},
+        "app_policies": {
+          "description":"Captured UI requests by tool, not grants. An empty object means explicit UI metadata without requested permissions or CSP entries. A missing tool has no verified policy metadata.",
+          "type":"object",
+          "additionalProperties":{
+            "type":"object",
+            "properties":{
+              "permissions":{"$ref":"#/definitions/appPermissions"},
+              "csp":{
+                "description":"Distinct declarations per CSP list. Destination values are withheld.",
+                "type":"object",
+                "properties":{
+                  "baseUriDomains":{"type":"integer","minimum":1},
+                  "connectDomains":{"type":"integer","minimum":1},
+                  "frameDomains":{"type":"integer","minimum":1},
+                  "resourceDomains":{"type":"integer","minimum":1}
+                }
+              }
+            }
+          }
+        },
         "page_cache": {
           "type":"array",
           "items":{
@@ -359,6 +383,22 @@
         "added": {"$ref":"#/definitions/names"},
         "removed": {"$ref":"#/definitions/names"},
         "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+        "app_policy_uncompared":{"$ref":"#/definitions/names"},
+        "app_policy_changes":{
+          "description":"Changes to declarations on the same UI resource, not to effective permissions.",
+          "type":"object",
+          "additionalProperties":{
+            "type":"object","minProperties":1,
+            "properties":{
+              "permissions_added":{"$ref":"#/definitions/appPermissions"},
+              "permissions_removed":{"$ref":"#/definitions/appPermissions"},
+              "csp_changed":{
+                "type":"array","minItems":1,"uniqueItems":true,
+                "items":{"type":"string","enum":["baseUriDomains","connectDomains","frameDomains","resourceDomains"]}
+              }
+            }
+          }
+        },
         "equivalent_annotations": {
           "type":"array","items":{"type":"string"},"uniqueItems":true,
           "description":"Tools whose annotations differ only in explicit defaults, empty annotations or inapplicable hints. Other fields may still change."

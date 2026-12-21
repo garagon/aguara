@@ -1,0 +1,81 @@
+{
+  "client": "demo-client",
+  "server": "reports",
+  "scope": "demo",
+  "access_profile": "reviewer",
+  "transport": "stdio",
+  "captured_at": "2026-12-01T09:00:00Z",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/list",
+      "params": {
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {}
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "resultType": "complete",
+        "ttlMs": 0,
+        "cacheScope": "private",
+        "tools": [
+          {
+            "name": "view",
+            "inputSchema": {
+              "type": "object"
+            },
+            "_meta": {
+              "ui": {
+                "resourceUri": "ui://reports/panel"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "resources/read",
+      "params": {
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {}
+        },
+        "uri": "ui://reports/panel"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "resultType": "complete",
+        "ttlMs": 0,
+        "cacheScope": "private",
+        "contents": [
+          {
+            "uri": "ui://reports/panel",
+            "mimeType": "text/html;profile=mcp-app",
+            "text": "",
+            "_meta": {
+              "ui": {
+                "permissions": {},
+                "csp": {
+                  "connectDomains": [
+                    "https://reports.example.invalid"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

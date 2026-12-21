@@ -11,8 +11,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   shows which tools the same file still explicitly approves. For example,
   a reviewer can see that `publish` remains approved after `docs` moves to
   a different host. This covers Codex, Kiro, Cline and GitLab Duo.
-  Inventory JSON 1.1 adds the optional `retained_approvals` list to server
+  Inventory JSON adds the optional `retained_approvals` list to server
   identity changes. These are not new approvals or evidence of tool use.
+- `aguara inventory --capture` can show which browser permissions an MCP
+  App requests and which Content Security Policy lists changed, even when
+  the tool definition and app URI stay the same. Supply the captured
+  resource reads after the tool list. No HTML or destination is printed.
+  Inventory JSON 1.2 adds optional app policy summaries and comparison
+  details. Other report versions are unchanged.
 
 ### Changed
 
