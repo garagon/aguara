@@ -58,6 +58,10 @@ type CatalogDiff struct {
 	AppContentUncompared  map[string]string              `json:"app_content_uncompared,omitempty"`
 	SkillBodiesUncompared map[string]string              `json:"skill_bodies_uncompared,omitempty"`
 
+	// Only prompts listed in both captures can have comparable replies.
+	PromptMessageChanges     map[string]PromptMessageChange `json:"prompt_message_changes,omitempty"`
+	PromptMessagesUncompared map[string]string              `json:"prompt_messages_uncompared,omitempty"`
+
 	// Only tools present in both listings can change their declared audience.
 	ToolVisibilityChanges map[string]ToolVisibilityChange `json:"tool_visibility_changes,omitempty"`
 }
@@ -176,7 +180,7 @@ func (c *capture) compare(old *capture) {
 	}
 	switch c.kind() {
 	case "prompts":
-		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
+		compareEntries(d, c.instructions.prompts, old.instructions.prompts, d.promptChanges)
 	case "skills":
 		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), d.skillChanges)
 	default:
@@ -305,6 +309,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 	switch first["method"] {
 	case "prompts/list", "prompts/get":
 		c.instructions = newInstructionReader("prompts")
+		c.instructions.reads = reads
 	case "skills/list", "skills/get", "resources/read":
 		if first["method"] == "resources/read" {
 			params, _ := first["params"].(object)

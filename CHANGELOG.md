@@ -62,6 +62,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   Inventory JSON 1.11 adds `discovery_changes.instructions` for comparable
   `server/discover` responses. The report identifies additions, removals
   and edits without exposing the instructions or their fingerprints.
+- Compare the replies to an MCP prompt even if its listing stayed the same.
+  `aguara inventory` shows the first change in message role or content type
+  and the message counts, without printing or comparing the payloads.
+  Inventory JSON 1.12 adds `prompt_message_changes` and
+  `prompt_messages_uncompared` to explain changes and gaps in the captures.
 
 ### Changed
 

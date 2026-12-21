@@ -62,7 +62,7 @@ func TestInventoryScanSkillsCLI(t *testing.T) {
 			continue
 		}
 		requireNoUndocumented(t, schema, out)
-		require.Contains(t, text, "\"schema_version\": \"1.11\"")
+		require.Contains(t, text, "\"schema_version\": \"1.12\"")
 		var report struct {
 			Instructions struct {
 				Skills []struct {

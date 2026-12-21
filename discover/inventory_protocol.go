@@ -172,6 +172,18 @@ func (c *capture) readProtocol(params object, first, discovery bool) bool {
 	return true
 }
 
+// Compare the capabilities on the read itself, not on the earlier listing.
+// Legacy requests may omit them; absence is distinct from an explicit {}.
+func readClientDigest(params object) ([sha256.Size]byte, bool) {
+	meta, _ := params["_meta"].(object)
+	raw, present := meta["io.modelcontextprotocol/clientCapabilities"]
+	if !present {
+		return [sha256.Size]byte{}, true
+	}
+	client, _ := raw.(object)
+	return canonicalObjectDigest(client)
+}
+
 func (c *capture) complete(result object) bool {
 	kind, present := result["resultType"]
 	switch {

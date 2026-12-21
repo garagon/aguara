@@ -84,7 +84,10 @@
       "type":"object",
       "description":"One offline MCP capture. A listing, lookup or read does not establish activation. Only listed entries are compared, including captured instructions where available.",
       "required":["client","scope","server","access_profile","captured_at","kind","pages"],
-      "not":{"required":["diff"],"properties":{"kind":{"enum":["prompts"]},"diff":{"required":["skill_bodies_uncompared"]}}},
+      "not":{"anyOf":[
+        {"required":["diff"],"properties":{"kind":{"enum":["prompts"]},"diff":{"required":["skill_bodies_uncompared"]}}},
+        {"required":["diff"],"properties":{"kind":{"enum":["skills"]},"diff":{"$ref":"#/definitions/hasPromptDiff"}}}
+      ]},
       "properties":{
         "client":{"type":"string"},
         "scope":{"type":"string"},
@@ -178,7 +181,7 @@
             "requested_diff":{
               "description":"Only names requested in this window, compared between the earlier and current tool lists. These are changes in listings, not proof of execution or access.",
               "allOf":[{"$ref":"#/definitions/catalogDiff"}],
-              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]},{"required":["skill_bodies_uncompared"]}]}
+              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]},{"required":["skill_bodies_uncompared"]},{"$ref":"#/definitions/hasPromptDiff"}]}
             }
           }
         }
@@ -398,7 +401,7 @@
         "pages": {"type":"integer","minimum":0},
         "tools": {"$ref":"#/definitions/names"},
         "issues": {"$ref":"#/definitions/names"},
-        "diff": {"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"required":["skill_bodies_uncompared"]}}
+        "diff": {"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"anyOf":[{"required":["skill_bodies_uncompared"]},{"$ref":"#/definitions/hasPromptDiff"}]}}
       }
     },
     "pageCache": {
@@ -423,6 +426,16 @@
       "type":"array","minItems":1,"uniqueItems":true,
       "items":{"enum":["skills","tasks"]}
     },
+    "hasPromptDiff": {
+      "anyOf":[{"required":["prompt_message_changes"]},{"required":["prompt_messages_uncompared"]}]
+    },
+    "promptMessageShape": {
+      "type":"object","required":["role","content_type"],"additionalProperties":false,
+      "properties":{
+        "role":{"enum":["user","assistant"]},
+        "content_type":{"enum":["text","image","audio","resource","resource_link"]}
+      }
+    },
     "catalogDiff": {
       "description": "Only for a complete comparison against an earlier capture with matching labels.",
       "type": "object",
@@ -434,7 +447,27 @@
         "removed": {"$ref":"#/definitions/names"},
         "changed": {
           "type":"object","additionalProperties":{"$ref":"#/definitions/names"},
-          "description":"Changed fields per listed entry. For tools, app.content means the captured HTML changed at the same app URI. For skills, instructions means the SKILL.md body changed at the same URI. Both ignore CRLF vs LF."
+          "description":"Changed fields per listed entry. For tools, app.content means the captured HTML changed at the same app URI. For skills, instructions means the SKILL.md body changed at the same URI. Both ignore CRLF vs LF. For prompts, messages.structure compares ordered roles and content types, never payloads."
+        },
+        "prompt_message_changes": {
+          "description":"Message counts and the first differing position (one-based) in prompts/get replies. An absent side ended at the common prefix.",
+          "type":"object","minProperties":1,
+          "additionalProperties":{
+            "type":"object","required":["before_count","after_count","first_difference"],"additionalProperties":false,
+            "anyOf":[{"required":["before"]},{"required":["after"]}],
+            "properties":{
+              "before_count":{"type":"integer","minimum":1},
+              "after_count":{"type":"integer","minimum":1},
+              "first_difference":{"type":"integer","minimum":1},
+              "before":{"$ref":"#/definitions/promptMessageShape"},
+              "after":{"$ref":"#/definitions/promptMessageShape"}
+            }
+          }
+        },
+        "prompt_messages_uncompared": {
+          "description":"Why the replies to a listed prompt could not be compared. Listing changes are still reported.",
+          "type":"object","minProperties":1,
+          "additionalProperties":{"enum":["missing_before","missing_after","ambiguous_before","ambiguous_after","different_client_capabilities","request_state"]}
         },
         "skill_bodies_uncompared": {
           "description":"Listed skills with the same URI but a read in only one capture or different client capabilities on the two reads.",

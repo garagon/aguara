@@ -164,20 +164,14 @@ func (app *appResource) recordContent(params object, data []byte) string {
 		}
 		return ""
 	}
-	var doc appDocument
-	meta, _ := params["_meta"].(object)
-	if raw, present := meta["io.modelcontextprotocol/clientCapabilities"]; present {
-		client, _ := raw.(object)
-		sum, ok := canonicalObjectDigest(client)
-		if !ok {
-			return "invalid_request_meta"
-		}
-		doc.client = sum
+	client, ok := readClientDigest(params)
+	if !ok {
+		return "invalid_request_meta"
 	}
 	if bytes.Contains(data, []byte("\r\n")) {
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	}
-	doc.content = sha256.Sum256(data)
+	doc := appDocument{content: sha256.Sum256(data), client: client}
 	if app.body == nil {
 		// Prior reads with no body were empty. Mixing empty and complete
 		// copies is ambiguous regardless of which one arrived first.

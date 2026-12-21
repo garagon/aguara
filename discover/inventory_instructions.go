@@ -58,6 +58,7 @@ type promptEntry struct {
 	ListedPrompt
 	description string
 	args        map[string]promptArgument
+	messages    *promptRead
 }
 
 type instructionReader struct {
@@ -167,12 +168,29 @@ func (r *instructionReader) receive(ctx context.Context, method string, params, 
 	if !ok || len(msgs) == 0 {
 		return "invalid_prompt_result"
 	}
+	// Direct lookups record receipt but never manufacture a listed prompt.
+	p, listed := r.prompts[name]
+	var shape []PromptMessageShape
+	if listed && r.reads.compare {
+		shape = make([]PromptMessageShape, 0, len(msgs))
+	}
 	for _, raw := range msgs {
 		msg, _ := raw.(object)
 		content, _ := msg["content"].(object)
-		if msg["role"] != "user" && msg["role"] != "assistant" || !promptContent(content) {
+		role, _ := msg["role"].(string)
+		if role != "user" && role != "assistant" || !promptContent(content) {
 			return "invalid_prompt_result"
 		}
+		if shape != nil {
+			kind, _ := content["type"].(string)
+			shape = append(shape, PromptMessageShape{Role: role, ContentType: kind})
+		}
+	}
+	if shape != nil {
+		if !p.recordMessages(params, shape) {
+			return "invalid_request_meta"
+		}
+		r.prompts[name] = p
 	}
 	r.received[name] = true
 	return ""
@@ -202,13 +220,16 @@ func promptContent(m object) bool {
 	return false
 }
 
-func promptChanges(_ string, now, prev promptEntry) []string {
+func (d *CatalogDiff) promptChanges(name string, now, prev promptEntry) []string {
 	var fields []string
 	if now.description != prev.description {
 		fields = append(fields, "description")
 	}
 	if !maps.Equal(now.args, prev.args) {
 		fields = append(fields, "arguments")
+	}
+	if d.promptMessagesChanged(name, prev.messages, now.messages) {
+		fields = append(fields, "messages.structure")
 	}
 	return fields
 }

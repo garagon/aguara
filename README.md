@@ -130,7 +130,7 @@ The server lists `publish`, but the client never requests it during the recorded
 
 **Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare full catalogs to check [server capabilities](doc/inventory.md#compare-server-capabilities) and [who can reuse the cached list](doc/inventory.md#review-list-cache-scope).
 
-A server can start asking the agent to publish a report instead of drafting it, even when the tools stay the same. Aguara flags [changes to server instructions](doc/inventory.md#compare-server-instructions) without printing the text.
+A server can ask the agent to publish a report instead of drafting it, or start returning an assistant message in a familiar prompt. Compare [server instructions](doc/inventory.md#compare-server-instructions) and [prompt message structure](doc/inventory.md#compare-prompt-messages) without printing the text.
 
 An app-only tool like `publish` can [become visible to the model](doc/inventory.md#compare-mcp-tool-visibility) without changing its name or schema. An MCP App can also [serve different HTML at the same URI](doc/inventory.md#compare-mcp-app-content) without requesting new [browser permissions](doc/inventory.md#review-mcp-app-permissions).
 
