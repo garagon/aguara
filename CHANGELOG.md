@@ -20,8 +20,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   Inventory JSON adds optional app policy summaries and comparison details.
 - With `aguara inventory --calls` and `--capture`, pass an earlier tool list
   to `--compare-to` to review changes only to tools the client requested.
-  Inventory JSON 1.3 adds `observed.catalog.requested_diff`.
-  Other report versions are unchanged.
+  Inventory JSON includes `observed.catalog.requested_diff`.
+- MCP inventory comparisons now show when an existing tool starts or stops
+  mapping an input to an HTTP header, or switches headers for the same input.
+  Inventory JSON 1.4 adds `header_mapping_changes` to full and requested-tool
+  comparisons. Counts describe the server's declarations, not data sent by
+  the client. Other report versions are unchanged.
 
 ### Changed
 

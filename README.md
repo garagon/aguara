@@ -128,7 +128,7 @@ aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-
 
 The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
 
-**Coming in the next release:** [Check what changed in the tools the client requested](doc/inventory.md#what-changed-in-the-requested-tools). In this example, `search` accepts new inputs and now points to an MCP App. You can also [check whether an app started requesting microphone access](doc/inventory.md#review-mcp-app-permissions) without opening it.
+**Coming in the next release:** [Check what changed in the tools the client requested](doc/inventory.md#what-changed-in-the-requested-tools). Here, `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). One has a credential-like name. You can also [check whether an MCP App started requesting microphone access](doc/inventory.md#review-mcp-app-permissions) without opening it.
 
 The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
 

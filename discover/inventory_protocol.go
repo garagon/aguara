@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -23,6 +24,50 @@ type PageCache struct {
 type HeaderParameters struct {
 	Count          int `json:"count"`
 	SensitiveNames int `json:"sensitive_names"`
+}
+
+func (p *HeaderParameters) record(sensitive bool) {
+	p.Count++
+	if sensitive {
+		p.SensitiveNames++
+	}
+}
+
+// HeaderMappingChange counts declared HTTP mappings by exact parameter path.
+// Remapped means the same path now names a different header.
+type HeaderMappingChange struct {
+	Added    HeaderParameters `json:"added,omitzero"`
+	Removed  HeaderParameters `json:"removed,omitzero"`
+	Remapped HeaderParameters `json:"remapped,omitzero"`
+}
+
+type headerMapping struct {
+	header    [sha256.Size]byte
+	sensitive bool
+}
+
+type headerMappings map[[sha256.Size]byte]headerMapping
+
+func (d *CatalogDiff) compareHeaders(name string, before, after headerMappings) {
+	var change HeaderMappingChange
+	for path, now := range after {
+		if prev, ok := before[path]; !ok {
+			change.Added.record(now.sensitive)
+		} else if prev.header != now.header {
+			change.Remapped.record(now.sensitive)
+		}
+	}
+	for path, prev := range before {
+		if _, ok := after[path]; !ok {
+			change.Removed.record(prev.sensitive)
+		}
+	}
+	if change != (HeaderMappingChange{}) {
+		if d.HeaderMappingChanges == nil {
+			d.HeaderMappingChanges = make(map[string]HeaderMappingChange)
+		}
+		d.HeaderMappingChanges[name] = change
+	}
 }
 
 func (c *capture) readProtocol(params object, first, discovery bool) bool {
@@ -120,11 +165,11 @@ var headerToken = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 // Only follow JSON Schema positions. A literal object in default, examples
 // or const is data, not a schema. HTTP mappings are valid only along a
 // properties-only path, never through composition, arrays or references.
-func headerMappings(schema object) (HeaderParameters, bool) {
+func (fp *toolFingerprint) headerMappings(schema object) (HeaderParameters, bool) {
 	seen := map[string]bool{}
 	var summary HeaderParameters
-	var walk func(object, string, bool, bool) bool
-	walk = func(node object, param string, reachable, root bool) bool {
+	var walk func(object, string, [sha256.Size]byte, bool, bool) bool
+	walk = func(node object, param string, path [sha256.Size]byte, reachable, root bool) bool {
 		if value, present := node["x-mcp-header"]; present {
 			label, _ := value.(string)
 			primitive := node["type"]
@@ -137,10 +182,12 @@ func headerMappings(schema object) (HeaderParameters, bool) {
 				return false
 			}
 			seen[key] = true
-			summary.Count++
-			if sensitiveHeaderParam(param) {
-				summary.SensitiveNames++
+			if fp.headers == nil {
+				fp.headers = make(headerMappings)
 			}
+			sensitive := sensitiveHeaderParam(param)
+			summary.record(sensitive)
+			fp.headers[path] = headerMapping{sha256.Sum256([]byte(key)), sensitive}
 		}
 		for key, value := range node {
 			switch key {
@@ -148,7 +195,14 @@ func headerMappings(schema object) (HeaderParameters, bool) {
 				subschemas, _ := value.(object)
 				for name, sub := range subschemas {
 					child, _ := sub.(object)
-					if !walk(child, name, reachable && key == "properties", false) {
+					// Skip ordinary leaves. Hash each shared prefix just once;
+					// a fixed-size parent keeps literal dots and empty keys distinct.
+					childPath := path
+					staticallyReachable := reachable && key == "properties"
+					if staticallyReachable && (child["x-mcp-header"] != nil || child["properties"] != nil) {
+						childPath = sha256.Sum256(append(path[:], name...))
+					}
+					if !walk(child, name, childPath, staticallyReachable, false) {
 						return false
 					}
 				}
@@ -156,20 +210,20 @@ func headerMappings(schema object) (HeaderParameters, bool) {
 				list, _ := value.([]any)
 				for _, sub := range list {
 					child, _ := sub.(object)
-					if !walk(child, "", false, false) {
+					if !walk(child, "", path, false, false) {
 						return false
 					}
 				}
 			case "not", "items", "contains", "if", "then", "else", "additionalProperties", "propertyNames", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
 				child, _ := value.(object)
-				if !walk(child, "", false, false) {
+				if !walk(child, "", path, false, false) {
 					return false
 				}
 			}
 		}
 		return true
 	}
-	ok := walk(schema, "", true, true)
+	ok := walk(schema, "", [sha256.Size]byte{}, true, true)
 	return summary, ok
 }
 
