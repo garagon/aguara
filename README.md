@@ -128,7 +128,7 @@ aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-
 
 The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
 
-**Coming in the next release:** [Compare the tools the client requested](doc/inventory.md#what-changed-in-the-requested-tools). In this example, `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). The [full catalog comparison](doc/inventory.md#review-list-cache-scope) also shows that the server now allows caches to share the tool list across users. Check whether everyone should see the same list.
+**Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare the full catalogs to see what else changed: the server now [advertises resources, Skills and Tasks](doc/inventory.md#compare-server-capabilities) and allows [shared caching of the tool list](doc/inventory.md#review-list-cache-scope).
 
 For tools with an interface, you can also [review new MCP App permission requests](doc/inventory.md#review-mcp-app-permissions) before opening the app.
 

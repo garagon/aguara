@@ -30,6 +30,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   starts or stops allowing a cached list of tools, prompts or skills to be
   shared across callers. Inventory JSON 1.5 adds `cache_scope_change` to
   full listing comparisons and per-page cache hints to instruction reports.
+- Compare two MCP captures to see which capabilities and extensions a
+  server started or stopped advertising, even when the tools stayed the
+  same. Inventory JSON 1.6 reports these changes separately from tool,
+  prompt and skill changes. If discovery is available on only one side or
+  the client advertised different capabilities, Aguara explains why it
+  skipped that part of the comparison.
 
 ### Changed
 

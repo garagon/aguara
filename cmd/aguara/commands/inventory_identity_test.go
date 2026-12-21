@@ -76,7 +76,7 @@ func TestInventoryServerIdentityCLI(t *testing.T) {
 	require.Contains(t, report.Diff, "server_identity_changes")
 	require.JSONEq(t, `[{"client":"codex","file":".codex/config.toml","server":"docs","changed":["origin","path"],"retained_approvals":["publish"]}]`,
 		string(report.Diff["server_identity_changes"]))
-	require.Equal(t, "1.5", report.SchemaVersion)
+	require.Equal(t, "1.6", report.SchemaVersion)
 	require.Equal(t, "1.0", reportHeader(nil).SchemaVersion, "other command contracts must not change")
 	for _, key := range []string{"changes", "filters", "servers"} {
 		require.JSONEq(t, "[]", string(report.Diff[key]))

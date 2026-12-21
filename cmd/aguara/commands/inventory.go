@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.5"
+const inventorySchemaVersion = "1.6"
 
 func init() {
 	cmd := &cobra.Command{
@@ -33,7 +33,8 @@ With --capture, inspect one local export of tools, prompts or remote skills.
 Tool listings can include captured app resources to review browser permission
 requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
-including changes to the list's cache scope and HTTP header mappings.
+including changes to advertised server capabilities, list cache scope and
+HTTP header mappings.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
@@ -709,6 +710,7 @@ func instructionText(c *discover.InstructionCatalog) string {
 	}
 	b.WriteByte('\n')
 	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
+	writeDiscovery(&b, c.Capabilities, c.Extensions)
 	writePageCache(&b, c.PageCache)
 	if c.Pages == 0 {
 		b.WriteString("No listing in this capture.\n")
@@ -764,6 +766,15 @@ func writeCaptureContext(b *strings.Builder, client, server, scope, profile, at 
 	}
 }
 
+func writeDiscovery(b *strings.Builder, capabilities, extensions []string) {
+	if len(capabilities) > 0 {
+		fmt.Fprintf(b, "Capabilities: %s\n", strings.Join(capabilities, ", "))
+	}
+	if len(extensions) > 0 {
+		fmt.Fprintf(b, "Extensions: %s\n", strings.Join(extensions, ", "))
+	}
+}
+
 func writePageCache(b *strings.Builder, pages []discover.PageCache) {
 	for i, hint := range pages {
 		fmt.Fprintf(b, "Page %d cache hint: %s, %.0f ms\n", i+1, hint.CacheScope, hint.TTLMillis)
@@ -778,12 +789,7 @@ func advertisedText(c *discover.AdvertisedCatalog) string {
 	}
 	fmt.Fprintf(&b, "Advertised MCP tools%s: %d\n", status, len(c.Tools))
 	writeCaptureContext(&b, c.Client, c.Server, c.Scope, c.AccessProfile, c.CapturedAt, c.Pages, c.ProtocolVersion, c.Transport)
-	if len(c.Capabilities) > 0 {
-		fmt.Fprintf(&b, "Capabilities: %s\n", strings.Join(c.Capabilities, ", "))
-	}
-	if len(c.Extensions) > 0 {
-		fmt.Fprintf(&b, "Extensions: %s\n", strings.Join(c.Extensions, ", "))
-	}
+	writeDiscovery(&b, c.Capabilities, c.Extensions)
 	writePageCache(&b, c.PageCache)
 	b.WriteString("No calls or effective permissions inferred. Context labels supplied by the capture.\n")
 	for _, name := range c.Tools {
@@ -842,6 +848,23 @@ func catalogText(b *strings.Builder, d *discover.CatalogDiff, issues []string, k
 }
 
 func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, added, removed string) {
+	if change := d.DiscoveryChanges; change != nil {
+		writeNames := func(label string, names []string) {
+			if len(names) > 0 {
+				fmt.Fprintf(b, "  %s: %s\n", label, strings.Join(names, ", "))
+			}
+		}
+		writeNames("Newly advertised capabilities", change.CapabilitiesAdded)
+		writeNames("Capabilities no longer advertised", change.CapabilitiesRemoved)
+		writeNames("Newly advertised extensions", change.ExtensionsAdded)
+		writeNames("Extensions no longer advertised", change.ExtensionsRemoved)
+	}
+	switch d.DiscoveryUncompared {
+	case "missing_discovery":
+		b.WriteString("  Server capabilities not compared. Only one capture includes server/discover.\n")
+	case "different_client_capabilities":
+		b.WriteString("  Server capabilities not compared. The client advertised different capabilities in the two requests.\n")
+	}
 	if change := d.CacheScopeChange; change != nil {
 		fmt.Fprintf(b, "  List cache scope: %s -> %s\n", change.Before, change.After)
 		if change.After == "public" {
@@ -849,7 +872,8 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 		} else {
 			b.WriteString("    The server now limits cache reuse to the same authorization context.\n")
 		}
-	} else if len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
+	} else if d.DiscoveryChanges == nil && d.DiscoveryUncompared == "" &&
+		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
 		if len(d.EquivalentAnnotations) > 0 {
 			b.WriteString("  Only the representation of tool annotations changed.\n")
 		} else {

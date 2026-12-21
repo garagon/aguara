@@ -47,6 +47,8 @@ type CatalogDiff struct {
 	Removed               []string                       `json:"removed"`
 	Changed               map[string][]string            `json:"changed"`
 	CacheScopeChange      *CacheScopeChange              `json:"cache_scope_change,omitempty"`
+	DiscoveryChanges      *DiscoveryChanges              `json:"discovery_changes,omitempty"`
+	DiscoveryUncompared   string                         `json:"discovery_uncompared,omitempty"`
 	HintChanges           map[string][]ToolHintChange    `json:"hint_changes,omitempty"`
 	HeaderMappingChanges  map[string]HeaderMappingChange `json:"header_mapping_changes,omitempty"`
 	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
@@ -70,9 +72,11 @@ type capture struct {
 	at time.Time
 	// Check the original precision before joining a listing to a call window.
 	rawTimestamp string
-	tools        map[string]toolFingerprint
-	apps         map[string]*appResource
-	instructions *instructionReader
+	// Only for comparing the two server/discover requests. Never exported.
+	discoveryClient *[sha256.Size]byte
+	tools           map[string]toolFingerprint
+	apps            map[string]*appResource
+	instructions    *instructionReader
 }
 
 func (c *capture) issue(code string) {
@@ -144,6 +148,7 @@ func (c *capture) compare(old *capture) {
 		return
 	}
 	c.Diff = d
+	d.compareDiscovery(old, c)
 	// A list-wide declaration is not a change to any requested tool.
 	if len(c.PageCache) > 0 && len(old.PageCache) > 0 {
 		before, after := old.PageCache[0].CacheScope, c.PageCache[0].CacheScope

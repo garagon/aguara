@@ -4,11 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"maps"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -113,7 +111,7 @@ func (r *instructionReader) addSkill(item object, listed bool) string {
 		!strings.HasSuffix(uri, "/"+name+"/SKILL.md") || !validSkillURI(uri) {
 		return "invalid_skill"
 	}
-	digest, ok := headerDigest(fields)
+	digest, ok := canonicalObjectDigest(fields)
 	if !ok {
 		return "invalid_skill"
 	}
@@ -251,7 +249,7 @@ func (s *skillEntry) verify(ctx context.Context, uri string, stamp fileStamp, da
 		return "invalid_frontmatter"
 	}
 	var source InventorySource
-	digest, ok := headerDigest(source.yamlObject(ctx, header, true))
+	digest, ok := canonicalObjectDigest(source.yamlObject(ctx, header, true))
 	if !ok {
 		return "invalid_frontmatter"
 	}
@@ -259,38 +257,4 @@ func (s *skillEntry) verify(ctx context.Context, uri string, stamp fileStamp, da
 		return "frontmatter_mismatch"
 	}
 	return ""
-}
-
-func headerDigest(fields object) ([sha256.Size]byte, bool) {
-	if fields == nil {
-		return [sha256.Size]byte{}, false
-	}
-	normalizeHeader(fields)
-	data, err := json.Marshal(fields)
-	return sha256.Sum256(data), err == nil
-}
-
-// Both parsers give us private, depth-bounded trees. Compare numeric
-// values, not spellings, without rounding or expanding powers of ten.
-func normalizeHeader(v any) any {
-	switch x := v.(type) {
-	case object:
-		for k, child := range x {
-			x[k] = normalizeHeader(child)
-		}
-	case []any:
-		for i, child := range x {
-			x[i] = normalizeHeader(child)
-		}
-	case json.Number:
-		coeff, exp, ok := decimalParts(x)
-		if !ok {
-			return json.Number("invalid")
-		}
-		if coeff == "0" {
-			return json.Number("0")
-		}
-		return json.Number(coeff + "e" + strconv.FormatInt(exp, 10))
-	}
-	return v
 }

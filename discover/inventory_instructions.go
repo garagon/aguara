@@ -18,6 +18,8 @@ type InstructionCatalog struct {
 	CapturedAt      string          `json:"captured_at"`
 	Transport       string          `json:"transport,omitempty"`
 	ProtocolVersion string          `json:"protocol_version,omitempty"`
+	Capabilities    []string        `json:"capabilities,omitempty"`
+	Extensions      []string        `json:"extensions,omitempty"`
 	Kind            string          `json:"kind"`
 	Pages           int             `json:"pages"`
 	PageCache       []PageCache     `json:"page_cache,omitempty"`
@@ -83,6 +85,7 @@ func (c *capture) instructionReport() *InstructionCatalog {
 	r := c.instructions
 	out := &InstructionCatalog{Client: c.Client, Scope: c.Scope, Server: c.Server, AccessProfile: c.AccessProfile,
 		CapturedAt: c.CapturedAt, Transport: c.Transport, ProtocolVersion: c.ProtocolVersion, Kind: r.kind,
+		Capabilities: c.Capabilities, Extensions: c.Extensions,
 		Pages: c.Pages, PageCache: c.PageCache, Issues: c.Issues, Diff: c.Diff, ReceivedPrompts: sortedKeys(r.received)}
 	for _, name := range sortedKeys(r.prompts) {
 		out.Prompts = append(out.Prompts, r.prompts[name].ListedPrompt)
