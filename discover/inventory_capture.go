@@ -101,13 +101,17 @@ func InventoryCapture(ctx context.Context, path, previous string) (*InventoryRep
 		}
 		current.compare(old)
 	}
-	report := &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(current.Issues) > 0}
-	if current.instructions != nil {
-		report.Instructions = current.instructionReport()
+	return current.report(), nil
+}
+
+func (c *capture) report() *InventoryReport {
+	report := &InventoryReport{Scope: "capture", Sources: []InventorySource{}, Partial: len(c.Issues) > 0}
+	if c.instructions != nil {
+		report.Instructions = c.instructionReport()
 	} else {
-		report.Advertised = &current.AdvertisedCatalog
+		report.Advertised = &c.AdvertisedCatalog
 	}
-	return report, nil
+	return report
 }
 
 func (c *capture) startDiff(old *capture) *CatalogDiff {
@@ -207,6 +211,10 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 }
 
 func loadCapture(ctx context.Context, path string) (*capture, error) {
+	return readCapture(ctx, path, nil)
+}
+
+func readCapture(ctx context.Context, path string, roots map[string][]byte) (*capture, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -244,7 +252,7 @@ func loadCapture(ctx context.Context, path string) (*capture, error) {
 	if !ok || len(messages) == 0 || len(messages) > 512 {
 		return nil, errors.New("expected 1 to 512 messages from one MCP capture")
 	}
-	c.readMessages(ctx, messages)
+	c.readMessages(ctx, messages, roots)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -273,7 +281,7 @@ func (c *capture) kind() string {
 
 // Only requests select the reader. A response alone cannot identify
 // its method. An optional discovery pair must advertise the selected family.
-func (c *capture) readMessages(ctx context.Context, messages []any) {
+func (c *capture) readMessages(ctx context.Context, messages []any, roots map[string][]byte) {
 	first, _ := messages[0].(object)
 	if first["method"] == "server/discover" && len(messages) > 2 {
 		first, _ = messages[2].(object)
@@ -291,6 +299,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any) {
 			}
 		}
 		c.instructions = newInstructionReader("skills")
+		c.instructions.roots = roots
 	}
 
 	kind := c.kind()

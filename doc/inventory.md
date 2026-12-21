@@ -14,7 +14,8 @@ These are separate views. The command does not search parents or subdirectories
 for other projects, combine settings, apply client defaults or infer workspace
 trust. It reads files without running commands, resolving variables, contacting
 services or asking servers for their tools. It does not consult the project's
-Aguara policy. For security findings rather than an inventory, see
+Aguara policy. To check instructions in a local MCP export, [scan captured
+skill instructions](#scan-captured-skill-instructions). For configuration findings, see
 [MCP discovery and scanning](mcp.md).
 
 Reviewing a pull request? [Compare project approvals](#compare-project-approvals)
@@ -469,7 +470,7 @@ The comparison covers the names `completions`, `logging`, `prompts`,
 `resources` and `tools`, plus the Skills and Tasks extensions. It ignores
 settings within these declarations and does not print custom names.
 
-Inventory JSON 1.6 puts these changes in `discovery_changes` under
+Since inventory JSON 1.6, these changes appear in `discovery_changes` under
 `advertised.diff` or `instructions.diff`. The optional lists are
 `capabilities_added`, `capabilities_removed`, `extensions_added` and
 `extensions_removed`. A removed name means the later response no longer
@@ -725,6 +726,50 @@ remove entries in a comparison. Same-named skills with different URIs
 stay distinct. Ambiguous labels, incomplete captures or failed checks
 produce a partial report (exit 2) without a diff. Use `--calls` only
 with a tool catalog.
+
+### Scan captured skill instructions
+
+**Coming in the next release.** A matching digest tells you the file
+matches the manifest, not whether to follow its instructions. Use
+`--scan-skills` to check the captured text with Aguara's built-in rules:
+
+```bash
+aguara inventory --capture doc/examples/mcp-skills.json --scan-skills
+```
+
+```text
+  Listed: review  SKILL.md verified  1/2 files match the manifest
+    SKILL.md scanned: 0 findings
+  Listed: summary  SKILL.md not read (dynamic, no digests)
+    Not scanned: no captured read of SKILL.md
+```
+
+Only `review` was scanned. Aguara checks the whole root `SKILL.md`, including
+its header, once per URI. It does not fetch missing files, run instructions,
+open supporting files on disk or infer that the client activated the skill.
+The capture may contain private text. Keep it local. Each finding in the
+report contains only a rule ID, severity and one-based line number. Use
+`aguara explain <rule-id>` for the rule's description and remediation.
+
+With `--format json`, inventory schema 1.7 adds `instructions.skills[].scan`
+only when requested. Check `scan.status` before interpreting `scan.findings`:
+
+| Status | Meaning |
+| --- | --- |
+| `scanned` | Aguara checked the captured bytes. An absent findings list means no matches. |
+| `not_read` | No read of the entry document was supplied. There was nothing to scan. |
+| `incomplete_capture` | A capture issue prevented a reliable scan, such as conflicting reads, a failed integrity check or ambiguous skill names. No document was scanned. |
+| `limit` | This document exceeded the remaining budget. Aguara never scans a truncated prefix. |
+| `incomplete` | The scan or its report is incomplete. Review any findings that were returned. |
+
+For dynamic skills, `entry_status: frontmatter_only` still describes the
+header check, even when the body was scanned. The scanner accepts one skill
+capture, without `--calls` or `--compare-to`. It checks up to 16 documents
+in URI order, at most 64 KiB each and 256 KiB total, and reports up to
+128 findings per document. Severity runs from 0 (INFO) to 4 (CRITICAL).
+If the capture or scan is incomplete, or a limit prevents a full review,
+Aguara sets `partial` and exits 2. A missing read or a finding alone does
+not change the inventory exit code.
 
 ## Review recorded requests
 

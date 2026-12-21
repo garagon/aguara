@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.6"
+const inventorySchemaVersion = "1.7"
 
 func init() {
 	cmd := &cobra.Command{
@@ -30,6 +30,8 @@ server targets and policies across two copies of a project. For changed targets,
 it also lists named tool approvals kept in the same file. Use --user-snapshots
 with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
+With --scan-skills, also check captured SKILL.md documents with the built-in
+rules. This scans the supplied reads only, not URLs or supporting files.
 Tool listings can include captured app resources to review browser permission
 requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
@@ -51,6 +53,7 @@ compare in full.`,
 	addFormatFlag(cmd, "terminal", "json")
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local MCP tool, prompt or skill capture")
+	cmd.Flags().Bool("scan-skills", false, "Scan SKILL.md reads in one local MCP skill capture")
 	cmd.Flags().String("calls", "", "Read a minimized MCP call export, optionally alongside --capture")
 	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
 	cmd.Flags().String("compare-to", "", "Earlier settings directory, MCP capture or Docker MCP profile export")
@@ -71,6 +74,10 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	user, _ := cmd.Flags().GetBool("user-snapshots")
 	docker := cmd.Flags().Changed("docker-profile")
 	calls := cmd.Flags().Changed("calls")
+	scanSkills, _ := cmd.Flags().GetBool("scan-skills")
+	if scanSkills && (!cmd.Flags().Changed("capture") || calls || docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
+		return errors.New("--scan-skills requires a single skill capture supplied with --capture")
+	}
 	if calls && (docker || user || dir != "") {
 		return errors.New("--calls accepts a call export and optional tool listings, not settings")
 	}
@@ -120,6 +127,8 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		}
 		if docker {
 			report, err = discover.InventoryDockerProfile(cmd.Context(), current, previous)
+		} else if scanSkills {
+			report, err = scanSkillCapture(cmd.Context(), current)
 		} else {
 			report, err = discover.InventoryCapture(cmd.Context(), current, previous)
 		}
@@ -746,6 +755,9 @@ func instructionText(c *discover.InstructionCatalog) string {
 				b.WriteString(" (dynamic, no digests)\n")
 			} else {
 				fmt.Fprintf(&b, "  %d/%d files match the manifest\n", s.VerifiedFiles, s.DeclaredFiles)
+			}
+			if s.Scan != nil {
+				writeSkillScan(&b, s.Scan)
 			}
 		}
 		if len(c.Skills) > 0 {

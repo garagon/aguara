@@ -119,12 +119,32 @@
               "dynamic":{"type":"boolean"},
               "declared_files":{"type":"integer","minimum":1},
               "verified_files":{"type":"integer","minimum":0},
-              "entry_status":{"enum":["not_read","unverified","verified","frontmatter_only"],"description":"Only for SKILL.md. Verified means consistent with the supplied metadata and file digest, not trusted."}
+              "entry_status":{"enum":["not_read","unverified","verified","frontmatter_only"],"description":"Only for SKILL.md. Verified means consistent with the supplied metadata and file digest, not trusted."},
+              "scan":{"$ref":"#/definitions/skillScan"}
             }
           }
         },
         "issues":{"$ref":"#/definitions/names"},
         "diff":{"$ref":"#/definitions/catalogDiff"}
+      }
+    },
+    "skillScan": {
+      "type":"object",
+      "description":"Optional analysis of a captured SKILL.md, independent of integrity or activation. Only scanned with no findings means a complete scan reported nothing.",
+      "required":["status"],
+      "properties":{
+        "status":{"enum":["scanned","not_read","incomplete_capture","limit","incomplete"]},
+        "findings":{
+          "type":"array","maxItems":128,
+          "items":{
+            "type":"object","required":["rule_id","severity","line"],
+            "properties":{
+              "rule_id":{"type":"string","minLength":1,"maxLength":128},
+              "severity":{"type":"integer","minimum":0,"maximum":4},
+              "line":{"type":"integer","minimum":1}
+            }
+          }
+        }
       }
     },
     "observed": {
