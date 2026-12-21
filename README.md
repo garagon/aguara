@@ -130,7 +130,7 @@ The server lists `publish`, but the client never requests it during the recorded
 
 **Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare the full catalogs to see what else changed: the server now [advertises resources, Skills and Tasks](doc/inventory.md#compare-server-capabilities) and allows [shared caching of the tool list](doc/inventory.md#review-list-cache-scope).
 
-For tools with an interface, you can also [review new MCP App permission requests](doc/inventory.md#review-mcp-app-permissions) before opening the app.
+You can also [review MCP App permissions](doc/inventory.md#review-mcp-app-permissions) before opening an app. A remote skill can match its manifest and still ask the agent to share credentials. Use [`--scan-skills`](doc/inventory.md#scan-captured-skill-instructions) to check the captured instructions offline.
 
 The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
 

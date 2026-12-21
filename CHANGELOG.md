@@ -36,6 +36,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   prompt and skill changes. If discovery is available on only one side or
   the client advertised different capabilities, Aguara explains why it
   skipped that part of the comparison.
+- `aguara inventory --capture skills.json --scan-skills` checks the
+  instructions in each captured `SKILL.md` even when its digest matches
+  the server's manifest. Inventory JSON 1.7 distinguishes a missing read
+  from a scan with no findings. Findings include the rule ID, severity
+  and line, without reproducing instructions or credentials.
 
 ### Changed
 

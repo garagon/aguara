@@ -40,12 +40,13 @@ type ListedPrompt struct {
 // CapturedSkill counts distinct verified files. EntryStatus concerns only
 // the root SKILL.md, never approval, activation or safety.
 type CapturedSkill struct {
-	Name          string `json:"name"`
-	Listed        bool   `json:"listed"`
-	Dynamic       bool   `json:"dynamic"`
-	DeclaredFiles int    `json:"declared_files,omitempty"`
-	VerifiedFiles int    `json:"verified_files"`
-	EntryStatus   string `json:"entry_status"`
+	Name          string     `json:"name"`
+	Listed        bool       `json:"listed"`
+	Dynamic       bool       `json:"dynamic"`
+	DeclaredFiles int        `json:"declared_files,omitempty"`
+	VerifiedFiles int        `json:"verified_files"`
+	EntryStatus   string     `json:"entry_status"`
+	Scan          *SkillScan `json:"scan,omitempty"`
 }
 
 type promptArgument struct {
@@ -66,6 +67,7 @@ type instructionReader struct {
 	skills   map[string]*skillEntry // keyed by the exact URI, never by display name
 	names    map[string]bool
 	files    map[string][]*skillEntry
+	roots    map[string][]byte // opt-in only; never copied into the report
 }
 
 func newInstructionReader(kind string) *instructionReader {

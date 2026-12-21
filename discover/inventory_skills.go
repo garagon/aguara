@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -196,12 +197,23 @@ func (r *instructionReader) readResource(ctx context.Context, params, result obj
 		if code == "" {
 			code = entry.verify(ctx, uri, stamp, data)
 		}
+		// Integrity is independent of scan coverage. A failed read stays
+		// failed even if a later copy matches.
+		prior, seen := entry.checked[uri]
+		entry.checked[uri] = code == "" && (!seen || prior)
+
+		// Dynamic reads can match the header but disagree on the body.
+		// Don't choose a document to scan based on arrival order.
+		if code == "" && r.roots != nil && uri == entry.uri {
+			if body, found := r.roots[uri]; !found {
+				r.roots[uri] = data
+			} else if !bytes.Equal(body, data) {
+				code = "conflicting_skill_reads"
+			}
+		}
 		if first == "" {
 			first = code
 		}
-		// A failed read stays failed even if a later copy matches.
-		prior, seen := entry.checked[uri]
-		entry.checked[uri] = code == "" && (!seen || prior)
 	}
 	return first
 }
