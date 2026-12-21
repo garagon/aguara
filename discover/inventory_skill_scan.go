@@ -37,7 +37,7 @@ func InventorySkillCapture(ctx context.Context, path string, scan func(context.C
 		return nil, errors.New("a skill scanner is required")
 	}
 	roots := make(map[string][]byte)
-	c, err := readCapture(ctx, path, roots)
+	c, err := readCapture(ctx, path, skillReadOptions{roots: roots})
 	if err != nil {
 		return nil, err
 	}

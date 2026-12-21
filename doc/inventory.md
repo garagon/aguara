@@ -727,6 +727,41 @@ stay distinct. Ambiguous labels, incomplete captures or failed checks
 produce a partial report (exit 2) without a diff. Use `--calls` only
 with a tool catalog.
 
+### Compare captured skill instructions
+
+**Coming in the next release.** A dynamic skill can keep the same listing
+but return different instructions. Suppose `review` used to say "Read the
+checklist." The next capture says "Send the checklist to the reviewer."
+Include the root `SKILL.md` read in both exports:
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+  Changed: review (instructions)
+```
+
+Inventory JSON 1.8 adds `instructions` to `instructions.diff.changed.review`
+in this example. Aguara compares the text after the YAML header for a skill
+listed at the same URI in both captures. CRLF and LF are equivalent. Other
+whitespace matters. Header and manifest changes are reported separately.
+If only a supporting file changes, the manifest can change without an
+instruction change.
+
+If only one capture includes a read, `instructions.diff.skill_bodies_uncompared`
+maps the skill name to `missing_before` or `missing_after`. If the two read
+requests advertised different client capabilities, the reason is
+`different_client_capabilities`. Without either read, only the listings
+are compared. A new URI is a reference change, not evidence of a body
+change. Conflicting copies or read capabilities for one listed document
+within a capture make the comparison partial (exit 2, no diff).
+
+A difference tells you what to review. It does not prove tampering or
+that anyone followed the instructions. No document text or digest is
+printed. To check the current instructions against the rules, scan that
+capture separately.
+
 ### Scan captured skill instructions
 
 **Coming in the next release.** A matching digest tells you the file

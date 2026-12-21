@@ -132,11 +132,11 @@ func (r *InventoryReport) readProfiles(ctx context.Context, root *os.Root, dir s
 
 // Ignore prose, fenced examples and later horizontal rules. YAML is
 // parsed only between a leading delimiter and its matching closing line.
-func frontmatterHeader(data []byte, limit int) ([]byte, bool) {
+func splitFrontmatter(data []byte, limit int) (header, content []byte, started bool) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	first, body, ok := bytes.Cut(data, []byte("\n"))
 	if !ok || strings.TrimRight(string(first), "\r\t ") != "---" {
-		return nil, false
+		return nil, nil, false
 	}
 	offset := 0
 	for line := range bytes.Lines(body) {
@@ -144,15 +144,15 @@ func frontmatterHeader(data []byte, limit int) ([]byte, bool) {
 			break
 		}
 		if strings.TrimRight(string(line), "\r\n\t ") == "---" {
-			return body[:offset], true
+			return body[:offset], body[offset+len(line):], true
 		}
 		offset += len(line)
 	}
-	return nil, true
+	return nil, nil, true
 }
 
 func (s *InventorySource) readProfile(ctx context.Context, data []byte) {
-	header, started := frontmatterHeader(data, len(data))
+	header, _, started := splitFrontmatter(data, len(data))
 	if !started {
 		return
 	}

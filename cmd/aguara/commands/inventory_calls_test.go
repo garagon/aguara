@@ -139,7 +139,7 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 	require.JSONEq(t, `{"compared_to":"2026-12-01T09:00:00Z","added":[],"removed":[],
 		"header_mapping_changes":{"search":{"added":{"count":2,"sensitive_names":1}}},
 		"changed":{"search":["inputSchema","_meta.ui.resourceUri"]}}`, string(report.Observed.Catalog["requested_diff"]))
-	require.Equal(t, "1.7", report.SchemaVersion)
+	require.Equal(t, "1.8", report.SchemaVersion)
 	require.JSONEq(t, `["publish"]`, string(report.Observed.Catalog["listed_without_request"]))
 	require.JSONEq(t, `["archive"]`, string(report.Observed.Catalog["requested_not_listed"]))
 

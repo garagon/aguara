@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.7"
+const inventorySchemaVersion = "1.8"
 
 func init() {
 	cmd := &cobra.Command{
@@ -36,7 +36,8 @@ Tool listings can include captured app resources to review browser permission
 requests and content security policies. No app is fetched or rendered.
 Add --compare-to to compare listings for the same client and access context,
 including changes to advertised server capabilities, list cache scope and
-HTTP header mappings.
+HTTP header mappings. For remote skills, supply both SKILL.md reads to
+compare their instructions without scanning them.
 With --calls, summarize a minimized tool request export. Add --capture to
 check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
@@ -885,7 +886,7 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 			b.WriteString("    The server now limits cache reuse to the same authorization context.\n")
 		}
 	} else if d.DiscoveryChanges == nil && d.DiscoveryUncompared == "" &&
-		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared) == 0 {
+		len(d.Added)+len(d.Removed)+len(d.Changed)+len(d.AppPolicyUncompared)+len(d.SkillBodiesUncompared) == 0 {
 		if len(d.EquivalentAnnotations) > 0 {
 			b.WriteString("  Only the representation of tool annotations changed.\n")
 		} else {
@@ -922,6 +923,18 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 	}
 	for _, name := range d.AppPolicyUncompared {
 		fmt.Fprintf(b, "  App policy not compared: %s (metadata in only one capture)\n", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.SkillBodiesUncompared)) {
+		var reason string
+		switch d.SkillBodiesUncompared[name] {
+		case "missing_before":
+			reason = "no read in earlier capture"
+		case "missing_after":
+			reason = "no read in current capture"
+		case "different_client_capabilities":
+			reason = "different client capabilities on the two reads"
+		}
+		fmt.Fprintf(b, "  SKILL.md not compared: %s (%s)\n", name, reason)
 	}
 	if len(d.EquivalentAnnotations) > 0 {
 		fmt.Fprintf(b, "  Equivalent annotations: %s\n", strings.Join(d.EquivalentAnnotations, ", "))
