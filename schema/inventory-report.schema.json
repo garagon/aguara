@@ -82,8 +82,9 @@
   "definitions": {
     "instructions": {
       "type":"object",
-      "description":"One offline MCP capture. A listing, lookup or read does not establish activation. Only listings are compared.",
+      "description":"One offline MCP capture. A listing, lookup or read does not establish activation. Only listed entries are compared, including captured instructions where available.",
       "required":["client","scope","server","access_profile","captured_at","kind","pages"],
+      "not":{"required":["diff"],"properties":{"kind":{"enum":["prompts"]},"diff":{"required":["skill_bodies_uncompared"]}}},
       "properties":{
         "client":{"type":"string"},
         "scope":{"type":"string"},
@@ -177,7 +178,7 @@
             "requested_diff":{
               "description":"Only names requested in this window, compared between the earlier and current tool lists. These are changes in listings, not proof of execution or access.",
               "allOf":[{"$ref":"#/definitions/catalogDiff"}],
-              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]}]}
+              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]},{"required":["skill_bodies_uncompared"]}]}
             }
           }
         }
@@ -388,7 +389,7 @@
         "pages": {"type":"integer","minimum":0},
         "tools": {"$ref":"#/definitions/names"},
         "issues": {"$ref":"#/definitions/names"},
-        "diff": {"$ref":"#/definitions/catalogDiff"}
+        "diff": {"allOf":[{"$ref":"#/definitions/catalogDiff"}],"not":{"required":["skill_bodies_uncompared"]}}
       }
     },
     "pageCache": {
@@ -422,7 +423,15 @@
         "compared_to": {"type":"string","format":"date-time"},
         "added": {"$ref":"#/definitions/names"},
         "removed": {"$ref":"#/definitions/names"},
-        "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+        "changed": {
+          "type":"object","additionalProperties":{"$ref":"#/definitions/names"},
+          "description":"Changed fields per listed entry. For skills, instructions means the captured SKILL.md body changed at the same URI, ignoring CRLF vs LF."
+        },
+        "skill_bodies_uncompared": {
+          "description":"Listed skills with the same URI but a read in only one capture or different client capabilities on the two reads.",
+          "type":"object","minProperties":1,
+          "additionalProperties":{"enum":["missing_before","missing_after","different_client_capabilities"]}
+        },
         "discovery_changes": {
           "description":"Recognized names added to or removed from server/discover responses. No permissions or calls inferred.",
           "type":"object","minProperties":1,

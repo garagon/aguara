@@ -54,6 +54,7 @@ type CatalogDiff struct {
 	EquivalentAnnotations []string                       `json:"equivalent_annotations,omitempty"`
 	AppPolicyChanges      map[string]AppPolicyChange     `json:"app_policy_changes,omitempty"`
 	AppPolicyUncompared   []string                       `json:"app_policy_uncompared,omitempty"`
+	SkillBodiesUncompared map[string]string              `json:"skill_bodies_uncompared,omitempty"`
 }
 
 const appReference = "_meta.ui.resourceUri"
@@ -90,12 +91,13 @@ func (c *capture) issue(code string) {
 // An earlier listing can be compared only within the same family and context.
 // Partial reports never contain a diff.
 func InventoryCapture(ctx context.Context, path, previous string) (*InventoryReport, error) {
-	current, err := loadCapture(ctx, path)
+	reads := skillReadOptions{compare: previous != ""}
+	current, err := readCapture(ctx, path, reads)
 	if err != nil {
 		return nil, err
 	}
 	if previous != "" {
-		old, err := loadCapture(ctx, previous)
+		old, err := readCapture(ctx, previous, reads)
 		if err != nil {
 			return nil, fmt.Errorf("comparison capture: %w", err)
 		}
@@ -164,7 +166,7 @@ func (c *capture) compare(old *capture) {
 	case "prompts":
 		compareEntries(d, c.instructions.prompts, old.instructions.prompts, promptChanges)
 	case "skills":
-		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), skillChanges)
+		compareEntries(d, c.instructions.listedSkills(), old.instructions.listedSkills(), d.skillChanges)
 	default:
 		compareEntries(d, c.tools, old.tools, d.toolChanges)
 	}
@@ -211,10 +213,10 @@ func (d *CatalogDiff) toolChanges(name string, now, prev toolFingerprint) []stri
 }
 
 func loadCapture(ctx context.Context, path string) (*capture, error) {
-	return readCapture(ctx, path, nil)
+	return readCapture(ctx, path, skillReadOptions{})
 }
 
-func readCapture(ctx context.Context, path string, roots map[string][]byte) (*capture, error) {
+func readCapture(ctx context.Context, path string, reads skillReadOptions) (*capture, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -252,7 +254,7 @@ func readCapture(ctx context.Context, path string, roots map[string][]byte) (*ca
 	if !ok || len(messages) == 0 || len(messages) > 512 {
 		return nil, errors.New("expected 1 to 512 messages from one MCP capture")
 	}
-	c.readMessages(ctx, messages, roots)
+	c.readMessages(ctx, messages, reads)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -281,7 +283,7 @@ func (c *capture) kind() string {
 
 // Only requests select the reader. A response alone cannot identify
 // its method. An optional discovery pair must advertise the selected family.
-func (c *capture) readMessages(ctx context.Context, messages []any, roots map[string][]byte) {
+func (c *capture) readMessages(ctx context.Context, messages []any, reads skillReadOptions) {
 	first, _ := messages[0].(object)
 	if first["method"] == "server/discover" && len(messages) > 2 {
 		first, _ = messages[2].(object)
@@ -299,7 +301,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any, roots map[st
 			}
 		}
 		c.instructions = newInstructionReader("skills")
-		c.instructions.roots = roots
+		c.instructions.reads = reads
 	}
 
 	kind := c.kind()

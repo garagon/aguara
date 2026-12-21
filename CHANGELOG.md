@@ -41,6 +41,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   the server's manifest. Inventory JSON 1.7 distinguishes a missing read
   from a scan with no findings. Findings include the rule ID, severity
   and line, without reproducing instructions or credentials.
+- Compare two MCP captures to see which remote skills returned different
+  instructions even when the server's listing stayed the same. Inventory
+  JSON 1.8 reports `instructions` under the skill's changed fields.
+  If only one capture contains the document or the client advertised
+  different capabilities on the reads, `skill_bodies_uncompared` explains
+  why the bodies were not compared.
 
 ### Changed
 

@@ -17,15 +17,27 @@ type fileStamp struct {
 	digest [sha256.Size]byte
 }
 
+type skillReadOptions struct {
+	roots   map[string][]byte // Only an explicit scan retains the documents.
+	compare bool
+}
+
+type skillBody struct {
+	document fileStamp
+	client   [sha256.Size]byte
+	content  [sha256.Size]byte
+}
+
 type skillEntry struct {
 	CapturedSkill
 	uri         string
 	frontmatter [sha256.Size]byte
 	manifest    map[string]fileStamp
 	checked     map[string]bool // nil if contradictory entries invalidate the manifest
+	body        *skillBody      // only for listed roots in a comparison
 }
 
-func skillChanges(_ string, now, prev *skillEntry) []string {
+func skillDeclarationChanges(now, prev *skillEntry) []string {
 	var fields []string
 	if now.uri != prev.uri {
 		fields = append(fields, "uri")
@@ -36,6 +48,31 @@ func skillChanges(_ string, now, prev *skillEntry) []string {
 	if now.Dynamic != prev.Dynamic || !maps.Equal(now.manifest, prev.manifest) {
 		fields = append(fields, "manifest")
 	}
+	return fields
+}
+
+func (d *CatalogDiff) skillChanges(name string, now, prev *skillEntry) []string {
+	fields := skillDeclarationChanges(now, prev)
+	var gap string
+	switch {
+	case now.uri != prev.uri, now.body == nil && prev.body == nil:
+		return fields
+	case prev.body == nil:
+		gap = "missing_before"
+	case now.body == nil:
+		gap = "missing_after"
+	case now.body.client != prev.body.client:
+		gap = "different_client_capabilities"
+	default:
+		if now.body.content != prev.body.content {
+			fields = append(fields, "instructions")
+		}
+		return fields
+	}
+	if d.SkillBodiesUncompared == nil {
+		d.SkillBodiesUncompared = make(map[string]string)
+	}
+	d.SkillBodiesUncompared[name] = gap
 	return fields
 }
 
@@ -126,7 +163,7 @@ func (r *instructionReader) addSkill(item object, listed bool) string {
 			prior.checked = nil
 			return "duplicate_skill"
 		}
-		if len(skillChanges(name, s, prior)) != 0 {
+		if len(skillDeclarationChanges(s, prior)) != 0 {
 			prior.checked = nil
 			return "entry_changed"
 		}
@@ -194,8 +231,9 @@ func (r *instructionReader) readResource(ctx context.Context, params, result obj
 			continue
 		}
 		code := issue
+		var body []byte
 		if code == "" {
-			code = entry.verify(ctx, uri, stamp, data)
+			body, code = entry.verify(ctx, uri, stamp, data)
 		}
 		// Integrity is independent of scan coverage. A failed read stays
 		// failed even if a later copy matches.
@@ -203,19 +241,49 @@ func (r *instructionReader) readResource(ctx context.Context, params, result obj
 		entry.checked[uri] = code == "" && (!seen || prior)
 
 		// Dynamic reads can match the header but disagree on the body.
-		// Don't choose a document to scan based on arrival order.
-		if code == "" && r.roots != nil && uri == entry.uri {
-			if body, found := r.roots[uri]; !found {
-				r.roots[uri] = data
-			} else if !bytes.Equal(body, data) {
-				code = "conflicting_skill_reads"
-			}
+		// Don't choose a document to scan or compare based on arrival order.
+		if code == "" && uri == entry.uri {
+			code = r.reads.record(entry, params, stamp, data, body)
 		}
 		if first == "" {
 			first = code
 		}
 	}
 	return first
+}
+
+func (o skillReadOptions) record(s *skillEntry, params object, stamp fileStamp, data, body []byte) string {
+	if o.roots != nil {
+		if prior, found := o.roots[s.uri]; !found {
+			o.roots[s.uri] = data
+		} else if !bytes.Equal(prior, data) {
+			return "conflicting_skill_reads"
+		}
+	}
+	if !o.compare || !s.Listed {
+		return ""
+	}
+	// The read request, not the optional discovery exchange, determines
+	// which client capabilities accompanied this particular document.
+	meta, _ := params["_meta"].(object)
+	client, _ := meta["io.modelcontextprotocol/clientCapabilities"].(object)
+	sum, ok := canonicalObjectDigest(client)
+	if !ok {
+		return "invalid_request_meta"
+	}
+	// Require one unambiguous document per capture. Only normalize line
+	// endings when comparing the verified bodies across captures.
+	if s.body != nil {
+		if s.body.document != stamp || s.body.client != sum {
+			return "conflicting_skill_reads"
+		}
+		return ""
+	}
+	if bytes.Contains(body, []byte("\r\n")) {
+		body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
+	}
+	s.body = &skillBody{document: stamp, client: sum, content: sha256.Sum256(body)}
+	return ""
 }
 
 func (s *skillEntry) report() CapturedSkill {
@@ -243,30 +311,30 @@ func (s *skillEntry) report() CapturedSkill {
 	return out
 }
 
-func (s *skillEntry) verify(ctx context.Context, uri string, stamp fileStamp, data []byte) string {
+func (s *skillEntry) verify(ctx context.Context, uri string, stamp fileStamp, data []byte) ([]byte, string) {
 	if !s.Dynamic {
 		expected := s.manifest[uri]
 		if expected.size != stamp.size {
-			return "size_mismatch"
+			return nil, "size_mismatch"
 		}
 		if expected.digest != stamp.digest {
-			return "digest_mismatch"
+			return nil, "digest_mismatch"
 		}
 	}
 	if uri != s.uri {
-		return ""
+		return nil, ""
 	}
-	header, _ := frontmatterHeader(data, 64<<10)
+	header, body, _ := splitFrontmatter(data, 64<<10)
 	if header == nil || !utf8.Valid(data) {
-		return "invalid_frontmatter"
+		return nil, "invalid_frontmatter"
 	}
 	var source InventorySource
 	digest, ok := canonicalObjectDigest(source.yamlObject(ctx, header, true))
 	if !ok {
-		return "invalid_frontmatter"
+		return nil, "invalid_frontmatter"
 	}
 	if digest != s.frontmatter {
-		return "frontmatter_mismatch"
+		return nil, "frontmatter_mismatch"
 	}
-	return ""
+	return body, ""
 }
