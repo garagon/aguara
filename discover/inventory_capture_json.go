@@ -3,6 +3,7 @@ package discover
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -111,4 +112,40 @@ func decimalParts(x json.Number) (string, int64, bool) {
 		coeff = "-" + coeff
 	}
 	return coeff, exp, true
+}
+
+// canonicalObjectDigest consumes the decoded object. Only the digest is
+// retained for the duration of the comparison.
+func canonicalObjectDigest(fields object) ([sha256.Size]byte, bool) {
+	if fields == nil {
+		return [sha256.Size]byte{}, false
+	}
+	normalizeCaptureNumbers(fields)
+	data, err := json.Marshal(fields)
+	return sha256.Sum256(data), err == nil
+}
+
+// Both parsers give us private, depth-bounded trees. Compare numeric
+// values, not spellings, without rounding or expanding powers of ten.
+func normalizeCaptureNumbers(v any) any {
+	switch x := v.(type) {
+	case object:
+		for k, child := range x {
+			x[k] = normalizeCaptureNumbers(child)
+		}
+	case []any:
+		for i, child := range x {
+			x[i] = normalizeCaptureNumbers(child)
+		}
+	case json.Number:
+		coeff, exp, ok := decimalParts(x)
+		if !ok {
+			return json.Number("invalid")
+		}
+		if coeff == "0" {
+			return json.Number("0")
+		}
+		return json.Number(coeff + "e" + strconv.FormatInt(exp, 10))
+	}
+	return v
 }

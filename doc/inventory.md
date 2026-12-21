@@ -451,6 +451,38 @@ Omit `--compare-to` for a single listing. Use `--format json` for the
 `advertised` object. The capture is **input**; the sanitized report alone
 does not contain enough information to compare definitions later.
 
+### Compare server capabilities
+
+**Coming in the next release.** A server can start offering resources
+without adding a tool. If both exports include an MCP 2026-07-28
+[`server/discover` exchange](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
+the catalog comparison above also shows:
+
+```text
+Newly advertised capabilities: resources
+Newly advertised extensions: skills, tasks
+```
+
+Check which resources the server now offers before letting an agent use
+them. A declaration alone is not a permission grant, a read or a task run.
+The comparison covers the names `completions`, `logging`, `prompts`,
+`resources` and `tools`, plus the Skills and Tasks extensions. It ignores
+settings within these declarations and does not print custom names.
+
+Inventory JSON 1.6 puts these changes in `discovery_changes` under
+`advertised.diff` or `instructions.diff`. The optional lists are
+`capabilities_added`, `capabilities_removed`, `extensions_added` and
+`extensions_removed`. A removed name means the later response no longer
+advertises it. The server may still support it.
+
+If only one capture includes discovery (`missing_discovery`) or the client
+sent different capabilities in those two requests
+(`different_client_capabilities`), `discovery_uncompared` explains the gap.
+The listings can still be compared. With no discovery on either side,
+both fields are absent. A malformed declaration for a recognized name
+makes the capture partial (`invalid_discovery`, exit 2) and withholds the
+comparison. Neither field appears in `--calls` reports.
+
 ### Review HTTP header mappings
 
 **Coming in the next release.** A tool can keep the same arguments but

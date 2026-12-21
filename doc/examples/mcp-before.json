@@ -30,11 +30,6 @@
         "capabilities": {
           "tools": {
             "listChanged": true
-          },
-          "resources": {},
-          "extensions": {
-            "io.modelcontextprotocol/skills": {},
-            "io.modelcontextprotocol/tasks": {}
           }
         }
       }

@@ -26,6 +26,44 @@ type CacheScopeChange struct {
 	After  string `json:"after"`
 }
 
+// DiscoveryChanges compares names in server/discover, not client permissions
+// or whether the server actually provided the advertised features.
+type DiscoveryChanges struct {
+	CapabilitiesAdded   []string `json:"capabilities_added,omitempty"`
+	CapabilitiesRemoved []string `json:"capabilities_removed,omitempty"`
+	ExtensionsAdded     []string `json:"extensions_added,omitempty"`
+	ExtensionsRemoved   []string `json:"extensions_removed,omitempty"`
+}
+
+func (d *CatalogDiff) compareDiscovery(before, after *capture) {
+	switch {
+	case before.discoveryClient == nil && after.discoveryClient == nil:
+		return
+	case before.discoveryClient == nil || after.discoveryClient == nil:
+		d.DiscoveryUncompared = "missing_discovery"
+	case *before.discoveryClient != *after.discoveryClient:
+		d.DiscoveryUncompared = "different_client_capabilities"
+	case !slices.Equal(before.Capabilities, after.Capabilities) || !slices.Equal(before.Extensions, after.Extensions):
+		d.DiscoveryChanges = &DiscoveryChanges{
+			CapabilitiesAdded:   advertisedOnlyIn(after.Capabilities, before.Capabilities),
+			CapabilitiesRemoved: advertisedOnlyIn(before.Capabilities, after.Capabilities),
+			ExtensionsAdded:     advertisedOnlyIn(after.Extensions, before.Extensions),
+			ExtensionsRemoved:   advertisedOnlyIn(before.Extensions, after.Extensions),
+		}
+	}
+}
+
+// Both slices come from the same fixed, ordered vocabulary in readDiscovery.
+func advertisedOnlyIn(names, other []string) []string {
+	var out []string
+	for _, name := range names {
+		if !slices.Contains(other, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // HeaderParameters counts declared parameter-to-header mappings. A
 // sensitive-looking parameter name is a review hint, not evidence of a leak.
 type HeaderParameters struct {
@@ -101,9 +139,18 @@ func (c *capture) readProtocol(params object, first, discovery bool) bool {
 		c.issue("protocol_mismatch")
 		return false
 	}
-	if _, ok := meta["io.modelcontextprotocol/clientCapabilities"].(object); !ok {
+	client, ok := meta["io.modelcontextprotocol/clientCapabilities"].(object)
+	if !ok {
 		c.issue("invalid_request_meta")
 		return false
+	}
+	if discovery {
+		sum, valid := canonicalObjectDigest(client)
+		if !valid {
+			c.issue("invalid_request_meta")
+			return false
+		}
+		c.discoveryClient = &sum
 	}
 	c.ProtocolVersion = currentMCP
 	return true
@@ -154,15 +201,23 @@ func (c *capture) readDiscovery(result object) bool {
 	for _, key := range []string{"completions", "logging", "prompts", "resources", "tools"} {
 		if _, ok := caps[key].(object); ok {
 			c.Capabilities = append(c.Capabilities, key)
+		} else if _, present := caps[key]; present {
+			c.issue("invalid_discovery")
 		}
 	}
 	if c.kind() != "skills" && !slices.Contains(c.Capabilities, c.kind()) {
 		c.issue("capability_mismatch")
 	}
 	extensions, _ := caps["extensions"].(object)
+	if _, present := caps["extensions"]; present && extensions == nil {
+		c.issue("invalid_discovery")
+	}
 	for _, name := range []string{"skills", "tasks"} {
-		if _, ok := extensions["io.modelcontextprotocol/"+name].(object); ok {
+		key := "io.modelcontextprotocol/" + name
+		if _, ok := extensions[key].(object); ok {
 			c.Extensions = append(c.Extensions, name)
+		} else if _, present := extensions[key]; present {
+			c.issue("invalid_discovery")
 		}
 	}
 	skills := slices.Contains(c.Extensions, "skills")

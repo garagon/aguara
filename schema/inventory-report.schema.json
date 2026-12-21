@@ -93,6 +93,8 @@
         "transport":{"type":"string"},
         "protocol_version":{"type":"string"},
         "kind":{"enum":["prompts","skills"]},
+        "capabilities":{"$ref":"#/definitions/serverCapabilities"},
+        "extensions":{"$ref":"#/definitions/serverExtensions"},
         "pages":{"type":"integer","minimum":0},
         "page_cache":{"$ref":"#/definitions/pageCache"},
         "prompts":{
@@ -155,7 +157,7 @@
             "requested_diff":{
               "description":"Only names requested in this window, compared between the earlier and current tool lists. These are changes in listings, not proof of execution or access.",
               "allOf":[{"$ref":"#/definitions/catalogDiff"}],
-              "not":{"required":["cache_scope_change"]}
+              "not":{"anyOf":[{"required":["cache_scope_change"]},{"required":["discovery_changes"]},{"required":["discovery_uncompared"]}]}
             }
           }
         }
@@ -383,15 +385,38 @@
       "required":["count","sensitive_names"],
       "properties":{"count":{"type":"integer","minimum":1},"sensitive_names":{"type":"integer","minimum":0}}
     },
+    "serverCapabilities": {
+      "type":"array","minItems":1,"uniqueItems":true,
+      "items":{"enum":["completions","logging","prompts","resources","tools"]}
+    },
+    "serverExtensions": {
+      "type":"array","minItems":1,"uniqueItems":true,
+      "items":{"enum":["skills","tasks"]}
+    },
     "catalogDiff": {
       "description": "Only for a complete comparison against an earlier capture with matching labels.",
       "type": "object",
       "required": ["compared_to", "added", "removed", "changed"],
+      "not":{"required":["discovery_changes","discovery_uncompared"]},
       "properties": {
         "compared_to": {"type":"string","format":"date-time"},
         "added": {"$ref":"#/definitions/names"},
         "removed": {"$ref":"#/definitions/names"},
         "changed": {"type":"object","additionalProperties":{"$ref":"#/definitions/names"}},
+        "discovery_changes": {
+          "description":"Recognized names added to or removed from server/discover responses. No permissions or calls inferred.",
+          "type":"object","minProperties":1,
+          "properties":{
+            "capabilities_added":{"$ref":"#/definitions/serverCapabilities"},
+            "capabilities_removed":{"$ref":"#/definitions/serverCapabilities"},
+            "extensions_added":{"$ref":"#/definitions/serverExtensions"},
+            "extensions_removed":{"$ref":"#/definitions/serverExtensions"}
+          }
+        },
+        "discovery_uncompared": {
+          "description":"Why discovery could not be compared even though the lists could.",
+          "enum":["missing_discovery","different_client_capabilities"]
+        },
         "cache_scope_change": {
           "description":"The declared sharing scope changed for the whole list. No cache use is inferred.",
           "type":"object","required":["before","after"],

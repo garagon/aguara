@@ -21,12 +21,55 @@ func TestInventoryProtocolExamples(t *testing.T) {
 	require.Contains(t, string(data), "List cache scope: private -> public")
 	require.Contains(t, string(data), "Check that every caller should see the same list.")
 	require.Contains(t, string(jsonReport), `"cache_scope_change"`)
+	require.Contains(t, string(data), "Newly advertised capabilities: resources")
+	require.Contains(t, string(data), "Newly advertised extensions: skills, tasks")
+	require.Contains(t, string(jsonReport), `"discovery_changes"`)
 	for _, want := range []string{"Added: publish", "Changed: search (inputSchema, _meta.ui.resourceUri)", "2026-07-28", "HTTP header parameters: 2 (1 sensitive name", "MCP App", "skills", "private"} {
 		require.Contains(t, string(data), want)
 	}
 	for _, secret := range []string{"accessToken", "Region", "x-mcp-header", "ui://", "Mcp-Param-", "sample.invalid"} {
 		require.NotContains(t, string(data), secret)
 		require.NotContains(t, string(jsonReport), secret)
+	}
+}
+
+func TestInventoryDiscoveryCLI(t *testing.T) {
+	dir := t.TempDir()
+	const request = `{"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{"_meta":{
+		"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
+	const list = request + `,{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","prompts":[]}}`
+	const start = `{"client":"demo","server":"docs","scope":"team","access_profile":"reader","captured_at":"2026-12-01T00:00:00Z","messages":[`
+	disco := strings.Replace(request, "prompts/list", "server/discover", 1) + `,
+		{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private",
+		"supportedVersions":["2026-07-28"],"capabilities":{"prompts":{},"logging":{},"extensions":{"io.modelcontextprotocol/tasks":{}}}}},`
+	before := start + disco + list + "]}"
+	now := strings.NewReplacer("12-01", "12-02", "logging", "resources", "tasks", "private-marker").Replace(before)
+	different := strings.Replace(now, `clientCapabilities":{}`, `clientCapabilities":{"never-print":{}}`, 1)
+	missing := strings.Replace(start, "12-01", "12-02", 1) + list + "]}"
+	writeFiles(t, dir, map[string]string{"old": before, "new": now, "missing": missing, "different": different})
+	for _, tc := range []struct {
+		path, field string
+		lines       []string
+	}{
+		{"new", "discovery_changes", []string{"Capabilities: prompts, resources", "Newly advertised capabilities: resources",
+			"Capabilities no longer advertised: logging", "Extensions no longer advertised: tasks"}},
+		{"missing", "missing_discovery", []string{"Only one capture includes server/discover"}},
+		{"different", "different_client_capabilities", []string{"The client advertised different capabilities"}},
+	} {
+		args := []string{"inventory", "--capture", filepath.Join(dir, tc.path), "--compare-to", filepath.Join(dir, "old")}
+		out, err := runReport(t, args...)
+		require.NoError(t, err)
+		for _, line := range tc.lines {
+			require.Contains(t, string(out), line)
+		}
+		require.NotContains(t, string(out), "No changes")
+		data, err := runReport(t, append(args, "--format", "json")...)
+		require.NoError(t, err)
+		require.Contains(t, string(data), tc.field)
+		requireNoUndocumented(t, filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json"), data)
+		for _, secret := range []string{"private-marker", "never-print"} {
+			require.NotContains(t, string(data)+string(out), secret)
+		}
 	}
 }
 
@@ -129,7 +172,7 @@ func TestInventoryAppPolicyCLI(t *testing.T) {
 		require.Contains(t, out, want)
 	}
 	data := compare("after", "json")
-	require.Contains(t, data, `"schema_version": "1.5"`)
+	require.Contains(t, data, `"schema_version": "1.6"`)
 	require.Contains(t, data, `"app_policy_changes"`)
 	require.Contains(t, data, `"app_policies"`)
 	out = compare("missing", "terminal")
