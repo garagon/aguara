@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.10"
+const inventorySchemaVersion = "1.11"
 
 func init() {
 	cmd := &cobra.Command{
@@ -887,12 +887,15 @@ func writeCatalogChanges(b *strings.Builder, d *discover.CatalogDiff, kind, adde
 		writeNames("Capabilities no longer advertised", change.CapabilitiesRemoved)
 		writeNames("Newly advertised extensions", change.ExtensionsAdded)
 		writeNames("Extensions no longer advertised", change.ExtensionsRemoved)
+		if change.Instructions != "" {
+			fmt.Fprintf(b, "  Server instructions: %s\n", change.Instructions)
+		}
 	}
 	switch d.DiscoveryUncompared {
 	case "missing_discovery":
-		b.WriteString("  Server capabilities not compared. Only one capture includes server/discover.\n")
+		b.WriteString("  Server capabilities and instructions not compared. Only one capture includes server/discover.\n")
 	case "different_client_capabilities":
-		b.WriteString("  Server capabilities not compared. The client advertised different capabilities in the two requests.\n")
+		b.WriteString("  Server capabilities and instructions not compared. The client advertised different capabilities in the two requests.\n")
 	}
 	if change := d.CacheScopeChange; change != nil {
 		fmt.Fprintf(b, "  List cache scope: %s -> %s\n", change.Before, change.After)

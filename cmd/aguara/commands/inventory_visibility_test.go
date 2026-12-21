@@ -54,7 +54,7 @@ func TestInventoryToolVisibilityCLI(t *testing.T) {
 					}
 				}
 				require.NoError(t, json.Unmarshal(out, &r))
-				require.Equal(t, "1.10", r.Version)
+				require.Equal(t, "1.11", r.Version)
 				require.JSONEq(t, `{"preview":["model"],"empty":[]}`, string(r.Advertised.Visibility))
 				require.JSONEq(t, `{"publish":{"before":["app"],"after":["model","app"],"after_default":true}}`, string(r.Advertised.Diff.Changes))
 				continue

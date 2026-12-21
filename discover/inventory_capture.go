@@ -84,11 +84,12 @@ type capture struct {
 	at time.Time
 	// Check the original precision before joining a listing to a call window.
 	rawTimestamp string
-	// Only for comparing the two server/discover requests. Never exported.
-	discoveryClient *[sha256.Size]byte
-	tools           map[string]toolFingerprint
-	apps            map[string]*appResource
-	instructions    *instructionReader
+	// Compare server/discover exchanges without retaining the instructions.
+	discoveryClient       *[sha256.Size]byte
+	discoveryInstructions *[sha256.Size]byte
+	tools                 map[string]toolFingerprint
+	apps                  map[string]*appResource
+	instructions          *instructionReader
 }
 
 func (c *capture) issue(code string) {
@@ -362,7 +363,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 			return
 		}
 		if discovery {
-			if !c.readDiscovery(result) {
+			if !c.readDiscovery(result, reads.compare) {
 				return
 			}
 			continue

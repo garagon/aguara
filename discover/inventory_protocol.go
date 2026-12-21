@@ -26,13 +26,14 @@ type CacheScopeChange struct {
 	After  string `json:"after"`
 }
 
-// DiscoveryChanges compares names in server/discover, not client permissions
-// or whether the server actually provided the advertised features.
+// DiscoveryChanges compares the server's declarations, not permissions or use.
 type DiscoveryChanges struct {
 	CapabilitiesAdded   []string `json:"capabilities_added,omitempty"`
 	CapabilitiesRemoved []string `json:"capabilities_removed,omitempty"`
 	ExtensionsAdded     []string `json:"extensions_added,omitempty"`
 	ExtensionsRemoved   []string `json:"extensions_removed,omitempty"`
+	// Instructions is added, removed or changed. Never includes the text.
+	Instructions string `json:"instructions,omitempty"`
 }
 
 func (d *CatalogDiff) compareDiscovery(before, after *capture) {
@@ -41,10 +42,25 @@ func (d *CatalogDiff) compareDiscovery(before, after *capture) {
 		return
 	case before.discoveryClient == nil || after.discoveryClient == nil:
 		d.DiscoveryUncompared = "missing_discovery"
+		return
 	case *before.discoveryClient != *after.discoveryClient:
 		d.DiscoveryUncompared = "different_client_capabilities"
-	case !slices.Equal(before.Capabilities, after.Capabilities) || !slices.Equal(before.Extensions, after.Extensions):
+		return
+	}
+
+	var change string
+	old, now := before.discoveryInstructions, after.discoveryInstructions
+	switch {
+	case old == nil && now != nil:
+		change = "added"
+	case old != nil && now == nil:
+		change = "removed"
+	case old != nil && now != nil && *old != *now:
+		change = "changed"
+	}
+	if change != "" || !slices.Equal(before.Capabilities, after.Capabilities) || !slices.Equal(before.Extensions, after.Extensions) {
 		d.DiscoveryChanges = &DiscoveryChanges{
+			Instructions:        change,
 			CapabilitiesAdded:   advertisedOnlyIn(after.Capabilities, before.Capabilities),
 			CapabilitiesRemoved: advertisedOnlyIn(before.Capabilities, after.Capabilities),
 			ExtensionsAdded:     advertisedOnlyIn(after.Extensions, before.Extensions),
@@ -184,7 +200,7 @@ func cachePolicy(result object) (PageCache, bool) {
 	return PageCache{CacheScope: scope, TTLMillis: ttl}, err == nil && ttl >= 0 && ttl <= 1<<53-1
 }
 
-func (c *capture) readDiscovery(result object) bool {
+func (c *capture) readDiscovery(result object, compare bool) bool {
 	if result["resultType"] == "input_required" {
 		c.issue("input_required")
 		return false
@@ -196,8 +212,14 @@ func (c *capture) readDiscovery(result object) bool {
 		c.issue("invalid_discovery")
 		return false
 	}
-	// A fixed vocabulary prevents leaking server-provided extension names,
-	// instructions, implementation details or opaque identifiers.
+	// Blank guidance carries no instructions. Preserve indentation in nonblank text.
+	if text, ok := optionalText(result, "instructions"); !ok {
+		c.issue("invalid_discovery")
+	} else if compare && strings.TrimSpace(text) != "" {
+		sum := sha256.Sum256([]byte(strings.ReplaceAll(text, "\r\n", "\n")))
+		c.discoveryInstructions = &sum
+	}
+	// A fixed vocabulary keeps custom names and implementation details private.
 	for _, key := range []string{"completions", "logging", "prompts", "resources", "tools"} {
 		if _, ok := caps[key].(object); ok {
 			c.Capabilities = append(c.Capabilities, key)

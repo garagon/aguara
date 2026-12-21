@@ -484,6 +484,35 @@ both fields are absent. A malformed declaration for a recognized name
 makes the capture partial (`invalid_discovery`, exit 2) and withholds the
 comparison. Neither field appears in `--calls` reports.
 
+### Compare server instructions
+
+**Coming in the next release.** A server can change its instructions from
+drafting reports to publishing them without changing any tool definition.
+Compare two saved catalogs that include a [`server/discover` exchange](https://modelcontextprotocol.io/specification/2026-07-28/server/discover):
+
+```sh
+aguara inventory --capture after.json --compare-to before.json
+```
+
+```text
+Server instructions: changed
+```
+
+Review `result.instructions` in the original captures to see what changed.
+The report includes neither the text nor its fingerprint. A change alone
+does not show that the client used the instructions or granted permission.
+
+Inventory JSON 1.11 adds `discovery_changes.instructions` under
+`advertised.diff` or `instructions.diff`. Its value is `added`, `removed`
+or `changed`; unchanged instructions produce no entry. Blank and absent
+instructions are equivalent. CRLF and LF compare equally, but indentation
+in nonblank text matters. A non-string value makes the capture partial
+(`invalid_discovery`, exit 2).
+
+Both discovery requests must advertise the same client capabilities.
+The [discovery comparison limits](#compare-server-capabilities) apply here
+too. Requested-tool reports (`--calls`) do not compare server instructions.
+
 ### Review HTTP header mappings
 
 **Coming in the next release.** A tool can keep the same arguments but
