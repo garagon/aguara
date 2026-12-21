@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -82,4 +84,31 @@ func captureObject(ctx context.Context, data []byte) (object, error) {
 		return nil, errCaptureJSON
 	}
 	return root, nil
+}
+
+// decimalParts splits a decoded JSON number into a signed coefficient with
+// no trailing zeros and a power of ten, without rounding or expanding it.
+func decimalParts(x json.Number) (string, int64, bool) {
+	n := x.String()
+	var exp int64
+	if i := strings.IndexAny(n, "eE"); i >= 0 {
+		var err error
+		exp, err = strconv.ParseInt(n[i+1:], 10, 32)
+		if err != nil {
+			return "", 0, false
+		}
+		n = n[:i]
+	}
+	n, negative := strings.CutPrefix(n, "-")
+	whole, fraction, _ := strings.Cut(n, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "0", 0, true
+	}
+	coeff := strings.TrimRight(digits, "0")
+	exp += int64(len(digits) - len(coeff) - len(fraction))
+	if negative {
+		coeff = "-" + coeff
+	}
+	return coeff, exp, true
 }

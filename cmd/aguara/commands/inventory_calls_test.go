@@ -139,7 +139,7 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 	require.JSONEq(t, `{"compared_to":"2026-12-01T09:00:00Z","added":[],"removed":[],
 		"header_mapping_changes":{"search":{"added":{"count":2,"sensitive_names":1}}},
 		"changed":{"search":["inputSchema","_meta.ui.resourceUri"]}}`, string(report.Observed.Catalog["requested_diff"]))
-	require.Equal(t, "1.4", report.SchemaVersion)
+	require.Equal(t, "1.5", report.SchemaVersion)
 	require.JSONEq(t, `["publish"]`, string(report.Observed.Catalog["listed_without_request"]))
 	require.JSONEq(t, `["archive"]`, string(report.Observed.Catalog["requested_not_listed"]))
 
@@ -154,7 +154,7 @@ func TestInventoryCallsRequestedDiffCLI(t *testing.T) {
 	} {
 		require.Contains(t, string(out), line)
 	}
-	for _, bad := range []string{"Added: publish", "Removed: archive", "accessToken", "Region", "x-mcp-header", "ui://", "sample.invalid", previous} {
+	for _, bad := range []string{"List cache scope", "cache_scope_change", "Added: publish", "Removed: archive", "accessToken", "Region", "x-mcp-header", "ui://", "sample.invalid", previous} {
 		require.NotContains(t, string(out), bad)
 		require.NotContains(t, string(raw), bad)
 	}

@@ -283,26 +283,12 @@ func normalizeHeader(v any) any {
 			x[i] = normalizeHeader(child)
 		}
 	case json.Number:
-		n := x.String()
-		var exp int64
-		if i := strings.IndexAny(n, "eE"); i >= 0 {
-			var err error
-			exp, err = strconv.ParseInt(n[i+1:], 10, 32)
-			if err != nil {
-				return json.Number("invalid")
-			}
-			n = n[:i]
+		coeff, exp, ok := decimalParts(x)
+		if !ok {
+			return json.Number("invalid")
 		}
-		n, negative := strings.CutPrefix(n, "-")
-		whole, fraction, _ := strings.Cut(n, ".")
-		digits := strings.TrimLeft(whole+fraction, "0")
-		if digits == "" {
+		if coeff == "0" {
 			return json.Number("0")
-		}
-		coeff := strings.TrimRight(digits, "0")
-		exp += int64(len(digits) - len(coeff) - len(fraction))
-		if negative {
-			coeff = "-" + coeff
 		}
 		return json.Number(coeff + "e" + strconv.FormatInt(exp, 10))
 	}

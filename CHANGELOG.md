@@ -26,9 +26,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   Inventory JSON 1.4 adds `header_mapping_changes` to full and requested-tool
   comparisons. Counts describe the server's declarations, not data sent by
   the client. Other report versions are unchanged.
+- `aguara inventory --capture ... --compare-to ...` shows when a server
+  starts or stops allowing a cached list of tools, prompts or skills to be
+  shared across callers. Inventory JSON 1.5 adds `cache_scope_change` to
+  full listing comparisons and per-page cache hints to instruction reports.
 
 ### Changed
 
+- MCP listings with conflicting cache scopes across pages now return a
+  partial report (exit 2) without a comparison. Different page lifetimes
+  are valid. Aguara reports a partial capture for fractional milliseconds
+  or values outside the safe JSON integer range. It withholds comparisons
+  of versioned listings with ambiguous timestamps.
 - `MCP_009` skips searches for broad permissions when the input lacks
   character pairs required by the rule. Configuration checks still use the
   original file, and a request in prose still needs an exact match.
