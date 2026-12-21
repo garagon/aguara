@@ -128,7 +128,11 @@ aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-
 
 The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
 
-**Coming in the next release:** a tool can keep its name and interface while its app starts requesting microphone access. [Compare two captured MCP App policies](doc/inventory.md#review-mcp-app-permissions) without opening the app.
+**Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare the full catalogs to see what else changed: the server now [advertises resources, Skills and Tasks](doc/inventory.md#compare-server-capabilities) and allows [shared caching of the tool list](doc/inventory.md#review-list-cache-scope).
+
+An app-only tool like `publish` can [become visible to the model](doc/inventory.md#compare-mcp-tool-visibility) without changing its name or schema. An MCP App can also [serve different HTML at the same URI](doc/inventory.md#compare-mcp-app-content) without requesting new [browser permissions](doc/inventory.md#review-mcp-app-permissions).
+
+A remote skill can switch from reading a checklist to sending it to a reviewer without changing its name or description. [Compare two captures](doc/inventory.md#compare-captured-skill-instructions) to see which skill changed, then [scan the new instructions](doc/inventory.md#scan-captured-skill-instructions) offline.
 
 The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
 

@@ -17,11 +17,54 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   App requests and which Content Security Policy lists changed, even when
   the tool definition and app URI stay the same. Supply the captured
   resource reads after the tool list. No HTML or destination is printed.
-  Inventory JSON 1.2 adds optional app policy summaries and comparison
-  details. Other report versions are unchanged.
+  Inventory JSON adds optional app policy summaries and comparison details.
+- With `aguara inventory --calls` and `--capture`, pass an earlier tool list
+  to `--compare-to` to review changes only to tools the client requested.
+  Inventory JSON includes `observed.catalog.requested_diff`.
+- MCP inventory comparisons now show when an existing tool starts or stops
+  mapping an input to an HTTP header, or switches headers for the same input.
+  Inventory JSON 1.4 adds `header_mapping_changes` to full and requested-tool
+  comparisons. Counts describe the server's declarations, not data sent by
+  the client. Other report versions are unchanged.
+- `aguara inventory --capture ... --compare-to ...` shows when a server
+  starts or stops allowing a cached list of tools, prompts or skills to be
+  shared across callers. Inventory JSON 1.5 adds `cache_scope_change` to
+  full listing comparisons and per-page cache hints to instruction reports.
+- Compare two MCP captures to see which capabilities and extensions a
+  server started or stopped advertising, even when the tools stayed the
+  same. Inventory JSON 1.6 reports these changes separately from tool,
+  prompt and skill changes. If discovery is available on only one side or
+  the client advertised different capabilities, Aguara explains why it
+  skipped that part of the comparison.
+- `aguara inventory --capture skills.json --scan-skills` checks the
+  instructions in each captured `SKILL.md` even when its digest matches
+  the server's manifest. Inventory JSON 1.7 distinguishes a missing read
+  from a scan with no findings. Findings include the rule ID, severity
+  and line, without reproducing instructions or credentials.
+- Compare two MCP captures to see which remote skills returned different
+  instructions even when the server's listing stayed the same. Inventory
+  JSON 1.8 reports `instructions` under the skill's changed fields.
+  If only one capture contains the document or the client advertised
+  different capabilities on the reads, `skill_bodies_uncompared` explains
+  why the bodies were not compared.
+- `aguara inventory` shows when an MCP tool previously listed only for
+  an app becomes visible to the model, including when the server drops
+  the restriction. Inventory JSON 1.9 adds `tool_visibility` to captured
+  listings and `tool_visibility_changes` to full and requested-tool
+  comparisons. Visibility describes the listing, not a permission grant.
+- Compare two MCP tool captures to see when the same app URI returned
+  different HTML, even if the tool definition and browser permissions
+  stayed the same. Inventory JSON 1.10 reports `app.content` separately
+  from policy changes and explains gaps in `app_content_uncompared`.
+  The comparison works offline without rendering or printing the HTML.
 
 ### Changed
 
+- MCP listings with conflicting cache scopes across pages now return a
+  partial report (exit 2) without a comparison. Different page lifetimes
+  are valid. Aguara reports a partial capture for fractional milliseconds
+  or values outside the safe JSON integer range. It withholds comparisons
+  of versioned listings with ambiguous timestamps.
 - `MCP_009` skips searches for broad permissions when the input lacks
   character pairs required by the rule. Configuration checks still use the
   original file, and a request in prose still needs an exact match.

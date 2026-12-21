@@ -56,7 +56,7 @@
       "result": {
         "resultType": "complete",
         "ttlMs": 60000,
-        "cacheScope": "private",
+        "cacheScope": "public",
         "tools": [
           {
             "name": "search",
