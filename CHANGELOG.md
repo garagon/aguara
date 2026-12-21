@@ -67,6 +67,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and the message counts, without printing or comparing the payloads.
   Inventory JSON 1.12 adds `prompt_message_changes` and
   `prompt_messages_uncompared` to explain changes and gaps in the captures.
+- `aguara inventory --calls` shows the last recorded state of background
+  tasks when the export includes MCP task observations. A task that
+  completes with a tool error is distinct from a protocol failure.
+  Inventory JSON 1.13 adds optional `task_states` per tool without counting
+  status checks as new tool requests.
 
 ### Changed
 

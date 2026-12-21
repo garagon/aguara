@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "client": "demo-client",
+  "server": "docs-prod",
+  "scope": "docs-team",
+  "access_profile": "reviewer",
+  "transport": "streamable-http",
+  "protocol_version": "2026-07-28",
+  "started_at": "2026-12-02T09:00:00Z",
+  "ended_at": "2026-12-02T09:05:00Z",
+  "complete": true,
+  "events": [
+    {"type":"tools/call", "at":"2026-12-02T09:00:10Z", "connection":1, "id":1, "tool":"publish"},
+    {"type":"response", "at":"2026-12-02T09:00:11Z", "connection":1, "id":1, "outcome":"task_created"},
+    {"type":"task_status", "at":"2026-12-02T09:00:11Z", "connection":1, "id":1, "status":"working"},
+    {"type":"task_status", "at":"2026-12-02T09:00:12Z", "connection":1, "id":1, "status":"input_required"},
+    {"type":"task_status", "at":"2026-12-02T09:00:20Z", "connection":1, "id":1, "status":"completed", "is_error":true}
+  ]
+}

@@ -6,6 +6,10 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["version","client","scope","server","access_profile","transport","started_at","ended_at","complete","events"],
+  "anyOf": [
+    {"required":["protocol_version"]},
+    {"properties":{"events":{"items":{"not":{"required":["status"]}}}}}
+  ],
   "properties": {
     "version": {"enum":[1]},
     "client": {"$ref":"#/definitions/label"},
@@ -19,7 +23,7 @@
     "complete": {"type":"boolean","description":"Exporter reports no gaps in this window, including tool-list changes."},
     "events": {
       "type":"array","maxItems":4096,
-      "items":{"oneOf":[{"$ref":"#/definitions/request"},{"$ref":"#/definitions/response"},{"$ref":"#/definitions/changed"}]}
+      "items":{"oneOf":[{"$ref":"#/definitions/request"},{"$ref":"#/definitions/response"},{"$ref":"#/definitions/taskStatus"},{"$ref":"#/definitions/changed"}]}
     }
   },
   "definitions": {
@@ -48,6 +52,23 @@
         "id":{"$ref":"#/definitions/id"},
         "outcome":{"enum":["returned","tool_error","rpc_error","input_required","task_created"]}
       }
+    },
+    "taskStatus":{
+      "type":"object","additionalProperties":false,
+      "description":"One observation after task_created. Use the original tools/call connection and ID, never a task handle or poll ID. Requires protocol_version.",
+      "required":["type","at","connection","id","status"],
+      "properties":{
+        "type":{"enum":["task_status"]},
+        "at":{"$ref":"#/definitions/instant"},
+        "connection":{"$ref":"#/definitions/connection"},
+        "id":{"$ref":"#/definitions/id"},
+        "status":{"enum":["working","input_required","completed","failed","cancelled"]},
+        "is_error":{"type":"boolean","description":"For completed tasks only: did the final tool result report isError: true?"}
+      },
+      "oneOf":[
+        {"properties":{"status":{"enum":["completed"]}},"required":["is_error"]},
+        {"properties":{"status":{"not":{"enum":["completed"]}}},"not":{"required":["is_error"]}}
+      ]
     },
     "changed":{
       "type":"object","additionalProperties":false,

@@ -35,14 +35,15 @@ type ObservedCalls struct {
 // ToolCalls counts one outcome per request. Returned means no reported tool
 // error, not proof of a side effect. Task creation is not task completion.
 type ToolCalls struct {
-	Name          string `json:"name"`
-	Requests      int    `json:"requests"`
-	Returned      int    `json:"returned"`
-	ToolErrors    int    `json:"tool_errors"`
-	RPCErrors     int    `json:"rpc_errors"`
-	InputRequired int    `json:"input_required"`
-	TasksCreated  int    `json:"tasks_created"`
-	Unanswered    int    `json:"unanswered"`
+	Name          string      `json:"name"`
+	Requests      int         `json:"requests"`
+	Returned      int         `json:"returned"`
+	ToolErrors    int         `json:"tool_errors"`
+	RPCErrors     int         `json:"rpc_errors"`
+	InputRequired int         `json:"input_required"`
+	TasksCreated  int         `json:"tasks_created"`
+	Unanswered    int         `json:"unanswered"`
+	TaskStates    *TaskStates `json:"task_states,omitempty"`
 }
 
 // CallCatalog partitions tool names relative to one supplied listing.
@@ -202,6 +203,7 @@ func eventKey(e object) (callKey, bool) {
 type callPair struct {
 	tool, outcome string
 	events        int
+	task          taskHistory
 }
 
 func (w *callWindowReader) correlate(ctx context.Context, events []any, end time.Time) error {
@@ -222,10 +224,29 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 			continue
 		}
 		key, valid := eventKey(e)
-		if !valid || len(e) != 5 {
+		isTask := e["type"] == "task_status"
+		if !valid || (!isTask && len(e) != 5) {
 			return fmt.Errorf("invalid call event %d: expected minimized metadata only", i+1)
 		}
 		p := pairs[key]
+		if isTask {
+			state, ok := readTaskState(e)
+			if w.ProtocolVersion != currentMCP || !ok {
+				return fmt.Errorf("invalid task status at call event %d", i+1)
+			}
+			// The exporter identifies the original request, not a polling RPC.
+			// Never attach an earlier status to a future creation.
+			if p.tool == "" || p.outcome != "task_created" {
+				w.issue("unmatched_task_status")
+				w.ExcludedEvents++
+				continue
+			}
+			if !p.task.observe(state) {
+				w.issue("conflicting_task_status")
+			}
+			pairs[key] = p
+			continue
+		}
 		p.events++
 		switch e["type"] {
 		case "tools/call":
@@ -267,7 +288,7 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 	totals := make(map[string]ToolCalls)
 	for _, p := range pairs {
 		if p.tool == "" {
-			w.ExcludedEvents += p.events
+			w.ExcludedEvents += p.events + p.task.events
 			continue
 		}
 		t := totals[p.tool]
@@ -284,7 +305,10 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 		case "input_required":
 			t.InputRequired++
 		case "task_created":
-			t.TasksCreated++
+			t.recordTask(p.task)
+			if p.task.conflict {
+				w.ExcludedEvents += p.task.events
+			}
 		case "":
 			t.Unanswered++
 			w.issue("missing_response")
