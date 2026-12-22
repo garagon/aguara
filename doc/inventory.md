@@ -26,7 +26,8 @@ With a local export, compare [tool catalogs](#compare-captured-catalogs),
 [MCP App permissions](#review-mcp-app-permissions) or
 [prompts and remote skills](#review-prompts-and-remote-skills). These modes
 read only the files you supply.
-For a recorded session, [review which tools the client requested](#review-recorded-requests).
+For a recorded session, review [which tools the client requested](#review-recorded-requests)
+and [what happened to background tasks](#review-background-tasks).
 
 ## Reading the report
 
@@ -1007,6 +1008,34 @@ server, scope, access profile, transport and protocol. A mismatch or gap
 withholds the entire catalog comparison, keeps the request counts and
 returns exit 2. An unreadable or malformed file fails before reporting.
 
+### Review background tasks
+
+**Coming in the next release.** The client asked `publish` to run in the
+background. Did the server finish the task, or is it still waiting for
+input? Try the [sample export](examples/mcp-task-status.json):
+
+```bash
+aguara inventory --calls doc/examples/mcp-task-status.json
+```
+
+```text
+Requests: 1  Distinct tools: 1
+  publish (1)  tasks created: 1
+    Last observed task states: completed with tool error: 1
+```
+
+The server created one task. It waited for input and then returned a tool
+error. A completed task is not proof of publication. Status updates never
+add requests or change the original `task_created` reply.
+
+Inventory JSON 1.13 adds `observed.tools[].task_states` only for tools with
+linked observations. Each creation contributes to one count: `working`,
+`input_required`, `completed` (no reported tool error), `completed_with_error`,
+`failed` (protocol error), `cancelled` or `unobserved` (missing or
+contradictory status). These counts sum to `tasks_created`, not `requests`.
+If a tool has only creation records, the breakdown is absent. Don't infer
+that those tasks are still running.
+
 ### Exporting from a client
 
 Use a trusted client or a test harness to produce the
@@ -1034,10 +1063,10 @@ request IDs and individual event times are not.
    when the server replies. Use the same `connection` and `id` on both.
 4. Assign each connection a positive local integer. Use a non-secret
    request ID unique within that connection for this export. Remap reused
-   wire IDs at the source when pairing is known. Integer `1` and string
-   `"1"` are distinct. Use plain decimal integers within the JavaScript
-   safe range or a string ID following the label rules. For a retry use
-   a new ID. Each attempt counts separately.
+   wire IDs at the source when pairing is known. Prefer a local counter
+   within the JavaScript safe integer range. String IDs must follow the
+   label rules; Aguara rejects strings that resemble credentials. Integer
+   `1` and string `"1"` are distinct. Give each retry a new ID.
 5. Include `{"type":"notifications/tools/list_changed","at":"..."}` for
    a list change. This does not count as a call.
 
@@ -1077,6 +1106,33 @@ Do not guess an outcome for an unknown response. Leave the request
 unanswered and mark the window incomplete. A tool that returns a security
 finding can still have returned normally. A normal response does not prove
 that an external change took place.
+
+#### Including task states
+
+For the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
+with `protocol_version: "2026-07-28"`, the exporter can append a
+`task_status` event after the corresponding `task_created` response.
+Use the original tool request's local `connection` and `id`, even when the
+status came from a poll. Only include tasks created in this window. If
+the exporter cannot link a status to its request, omit the observation
+and mark the window incomplete.
+Never export a task handle, poll ID, status message, input request or result.
+
+- Use `at` for the observation time. Record the initial state after the
+  creation event (the same timestamp is fine), then later states in order.
+- Copy only the observed `status`: `working`, `input_required`, `completed`,
+  `failed` or `cancelled`. A cancellation request or acknowledgment is
+  not a `cancelled` observation.
+- For `completed` only, set the boolean `is_error` to whether the final
+  tool result reported `isError: true`. If the result is missing, omit
+  the observation and mark the export incomplete. Older readers reject
+  `task_status` events.
+
+Repeated observations of the same state count once. A task can wait for
+input and resume. If its state changes after completion, failure or
+cancellation, Aguara excludes that task's status history but keeps the
+creation. It also excludes observations with no matching earlier creation.
+Both cases produce a partial report and withhold catalog comparisons.
 
 ### When a comparison is withheld
 

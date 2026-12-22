@@ -166,7 +166,7 @@
         "ended_at":{"type":"string","format":"date-time"},
         "requests":{"type":"integer","minimum":0},
         "tools":{"type":"array","items":{"$ref":"#/definitions/toolCalls"}},
-        "excluded_events":{"type":"integer","minimum":0,"description":"Events that could not be uniquely paired. A request with no reply is retained as unanswered, not excluded."},
+        "excluded_events":{"type":"integer","minimum":0,"description":"Unmatched, ambiguous or conflicting events. A request with no reply is retained as unanswered, not excluded."},
         "list_changed":{"type":"boolean","description":"A list change notification appeared in this window."},
         "catalog_withheld":{"type":"boolean","description":"A catalog was supplied but the evidence did not support a comparison."},
         "issues":{"$ref":"#/definitions/names"},
@@ -191,6 +191,7 @@
       "type":"object",
       "description":"Totals for one tool. The six mutually exclusive response categories sum to requests.",
       "required":["name","requests","returned","tool_errors","rpc_errors","input_required","tasks_created","unanswered"],
+      "anyOf":[{"not":{"required":["task_states"]}},{"properties":{"tasks_created":{"minimum":1}}}],
       "properties":{
         "name":{"type":"string"},
         "requests":{"type":"integer","minimum":1},
@@ -199,7 +200,22 @@
         "rpc_errors":{"type":"integer","minimum":0},
         "input_required":{"type":"integer","minimum":0},
         "tasks_created":{"type":"integer","minimum":0},
+        "task_states":{"$ref":"#/definitions/taskStates"},
         "unanswered":{"type":"integer","minimum":0}
+      }
+    },
+    "taskStates":{
+      "type":"object","additionalProperties":false,
+      "description":"Last observed state per creation, not additional requests. Counts sum to tasks_created. Omitted when no statuses were linked to this tool.",
+      "required":["working","input_required","completed","completed_with_error","failed","cancelled","unobserved"],
+      "properties":{
+        "working":{"type":"integer","minimum":0},
+        "input_required":{"type":"integer","minimum":0},
+        "completed":{"type":"integer","minimum":0,"description":"Final result without a reported tool error, not proof of an external change."},
+        "completed_with_error":{"type":"integer","minimum":0,"description":"Final result reported a tool error."},
+        "failed":{"type":"integer","minimum":0},
+        "cancelled":{"type":"integer","minimum":0},
+        "unobserved":{"type":"integer","minimum":0,"description":"No linked status or conflicting observations."}
       }
     },
     "nullableNames": {

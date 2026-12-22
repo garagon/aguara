@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.12"
+const inventorySchemaVersion = "1.13"
 
 func init() {
 	cmd := &cobra.Command{
@@ -40,8 +40,9 @@ cache scope and HTTP header mappings for the same client and access context.
 Include prompts/get replies to compare message roles and content types in
 order, not the text. Supply both copies of an app's HTML or a skill's
 SKILL.md to compare content without rendering the app or scanning the skill.
-With --calls, summarize a minimized tool request export. Add --capture to
-check which requested tools appeared in a listing from the same window.
+With --calls, summarize tool requests and any recorded task states in a
+minimized export. Add --capture to check which requested tools appeared
+in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
 only for the tool names the client requested.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
@@ -650,6 +651,24 @@ func observedText(o *discover.ObservedCalls) string {
 			}
 		}
 		b.WriteByte('\n')
+		if s := t.TaskStates; s != nil {
+			b.WriteString("    Last observed task states:")
+			sep := " "
+			for _, item := range []struct {
+				label string
+				count int
+			}{
+				{"working", s.Working}, {"input required", s.InputRequired},
+				{"completed without reported tool error", s.Completed}, {"completed with tool error", s.CompletedWithError},
+				{"failed", s.Failed}, {"cancelled", s.Cancelled}, {"no reliable status", s.Unobserved},
+			} {
+				if item.count > 0 {
+					fmt.Fprintf(&b, "%s%s: %d", sep, item.label, item.count)
+					sep = ", "
+				}
+			}
+			b.WriteByte('\n')
+		}
 	}
 	if c := o.Catalog; c != nil {
 		fmt.Fprintf(&b, "\nTool list at %s\n", c.CapturedAt)
@@ -689,6 +708,10 @@ func callIssueText(code string) string {
 		return "An ID was reused on one connection. Export a distinct ID for each exchange."
 	case "orphan_response":
 		return "A response has no matching earlier request."
+	case "unmatched_task_status":
+		return "A task status has no matching task creation in this window."
+	case "conflicting_task_status":
+		return "The export contains conflicting task states after a terminal state. Affected tasks have no reliable status."
 	case "incomplete_window":
 		return "The exporter reported gaps in this window."
 	case "context_mismatch":
