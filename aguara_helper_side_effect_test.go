@@ -52,6 +52,8 @@ func TestHelperSideEffectDirectory(t *testing.T) {
 	require.Len(t, r.Findings, 1)
 	require.Len(t, r.Findings[0].AlsoMatched, 1)
 	contextRule := r.Findings[0].AlsoMatched[0]
+	files := []aguara.BundleFile{{Path: "SKILL.md", Content: doc}, {Path: "report.sh", Content: script}}
+	compareBundle(t, sc, r, files)
 	require.Equal(t, "CMDEXEC_013", contextRule.RuleID)
 	require.Equal(t, aguara.SeverityLow, contextRule.Severity)
 	r, err = aguara.Scan(t.Context(), dir, aguara.WithWorkers(1), aguara.WithDeduplicateMode(aguara.DeduplicateSameRuleOnly))
@@ -71,6 +73,8 @@ func TestHelperSideEffectDirectory(t *testing.T) {
 	write("report.sh", strings.Replace(script, "printf", "ｐｒｉｎｔｆ", 1))
 	r, err = sc.Scan(t.Context(), dir)
 	assertEffect(r, err, false)
+	files[1].Content = strings.Replace(script, "printf", "ｐｒｉｎｔｆ", 1)
+	compareBundle(t, sc, r, files)
 	write("report.sh", script)
 	write("SKILL.md", strings.Replace(doc, "report.sh", "unrelated.sh", 1))
 	r, err = sc.Scan(t.Context(), dir)

@@ -196,6 +196,7 @@ func TestScanPromiseEntryPoints(t *testing.T) {
 	}{
 		{"scanContent", scanContent, []js.Value{js.ValueOf("Ordinary documentation."), js.ValueOf("sample.txt")}},
 		{"scanContentAs", scanContentAs, []js.Value{js.ValueOf("Ordinary documentation."), js.ValueOf("sample.txt"), js.ValueOf("example-tool")}},
+		{"scanBundle", scanBundle, []js.Value{js.ValueOf([]any{map[string]any{"path": "sample.txt", "content": ""}})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			invalid := tc.call(js.Undefined(), nil).(js.Value)
@@ -219,6 +220,62 @@ func TestScanPromiseEntryPoints(t *testing.T) {
 				first = current
 			}
 		})
+	}
+}
+
+func TestScanBundleSourceBytes(t *testing.T) {
+	const text = "\ufeffTitle\r\nRésumé"
+	jsText := js.Global().Get("String").Get("prototype").Get("slice").Call("call", "x"+text, 1)
+	gotText, ok := bundleText(jsText, len(text))
+	if !ok || gotText != text {
+		t.Fatal("a leading byte order mark must not change the text")
+	}
+	bytes := js.Global().Get("Uint8Array").New(4)
+	js.CopyBytesToJS(bytes, []byte{1, 0xff, 0x00, 2})
+	view := bytes.Call("subarray", 1, 3)
+	got, ok := bundleFiles(js.ValueOf([]any{map[string]any{"path": "notes.txt", "content": view}}))
+	bytes.Call("fill", 0)
+	if !ok || len(got) != 1 || got[0].Content != "\xff\x00" {
+		t.Fatal("expected a snapshot of only the selected bytes")
+	}
+}
+
+func TestScanBundleInput(t *testing.T) {
+	file := map[string]any{"path": "notes.md", "content": "private"}
+	large := js.Global().Get("Array").New(aguara.MaxBundleFiles + 1)
+	invalid := js.Global().Get("String").Call("fromCharCode", 0xD800)
+	detached := js.Global().Get("Uint8Array").New(1)
+	buf := detached.Get("buffer")
+	js.Global().Call("structuredClone", buf, map[string]any{"transfer": []any{buf}})
+	read := false
+	getter := js.FuncOf(func(js.Value, []js.Value) any {
+		read = true
+		return "private"
+	})
+	defer getter.Release()
+	first := js.Global().Get("Object").Call("defineProperty", map[string]any{"path": "notes.md"}, "content", map[string]any{"get": getter})
+	for _, files := range []any{
+		[]any{first, file},
+		nil, "not an array", file, []any{}, []any{nil}, []any{file, file}, large,
+		[]any{map[string]any{"path": "notes.md"}},
+		[]any{map[string]any{"path": 1, "content": ""}},
+		[]any{map[string]any{"path": "notes.md", "content": false}},
+		[]any{map[string]any{"path": "notes.md", "content": detached}},
+		[]any{js.Global().Get("Object").Call("create", file)},
+		[]any{map[string]any{"path": "notes.md", "content": js.Global().Get("Uint8Array").New(aguara.MaxBundleFileBytes + 1)}},
+		[]any{map[string]any{"path": "notes.md", "content": js.Global().Get("Int32Array").New(1)}},
+		[]any{map[string]any{"path": invalid, "content": ""}},
+		[]any{map[string]any{"path": "notes.md", "content": invalid}},
+		[]any{map[string]any{"path": "../private", "content": ""}},
+		[]any{map[string]any{"path": "é", "content": strings.Repeat("é", aguara.MaxBundleFileBytes/2+1)}},
+	} {
+		got := awaitPromise(t, scanBundle(js.Undefined(), []js.Value{js.ValueOf(files)}).(js.Value))
+		if !got.rejected || strings.Contains(got.value.String(), "private") {
+			t.Fatalf("expected a safe rejection, got %+v", got)
+		}
+	}
+	if read {
+		t.Fatal("copied content before rejecting conflicting paths")
 	}
 }
 

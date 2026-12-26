@@ -170,6 +170,42 @@ requests broad access; the same line in a README may just be an example.
 The scanner reports the request, not the permissions the client granted.
 Use a relative name, not a private filesystem path: reports include it.
 
+### Scan related files in memory
+
+`ScanBundle` is available in development builds after v0.32.0. Use it when
+you already have the files from one Skill or project.
+Keep the original relative paths. Two unrelated Skills can both refer to
+`scripts/report.py`; flattening their paths loses which helper each one uses.
+
+```go
+result, err := scanner.ScanBundle(ctx, []aguara.BundleFile{
+    {Path: "SKILL.md", Content: string(manifestBytes)},
+    {Path: "scripts/report.py", Content: string(helperBytes)},
+})
+```
+
+The package-level `aguara.ScanBundle(ctx, files, opts...)` works the same way.
+Each call runs the directory pipeline on the supplied files only. The scanner
+does not look up missing files, execute helpers or keep them for later scans.
+Directory exclusions and caller ignore patterns apply. Target-owned ignore
+directives are never trusted. Use a scanner without `WithStateDir` or
+`WithTrustedTargetPolicy`; bundles support neither option.
+
+- Supply 1 to 40 files. Each content value can hold up to 256 KiB of original
+  bytes, with a 4 MiB total. These limits count excluded files too.
+- Use relative UTF-8 paths of up to 1,024 bytes, with forward slashes and no
+  empty, `.` or `..` segments. Segments cannot end in a space or period.
+  Backslashes, colons, control characters, duplicate names, case or Unicode
+  aliases, and file/directory collisions are rejected.
+- Invalid selections return `ErrInvalidBundle` (use `errors.Is`) without scanning
+  a subset. After admission, a smaller `WithMaxFileSize` or a scan failure
+  can yield an `*IncompleteError`. Keep its findings and surface the failure.
+
+Complete means the scanner finished the eligible files it received. Check
+`FilesScanned` before reporting a clean scan: all files might be excluded.
+The scanner cannot certify that the caller supplied every referenced helper.
+Report missing inputs separately. See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+
 ### Engine manifest
 
 A browser can scan a skill and its helper

@@ -29,18 +29,43 @@ publisher identity. These local builds are not signed release assets.
 
 ## Scanning multiple files
 
+The development build adds `aguaraScanBundle` after v0.32.0. For one
+Skill, submit the manifest and its related files together. Use a
+`Uint8Array` for original file bytes or a string for known Unicode text.
+The paths are relative to the same root. The example page still accepts a
+single file; this API is for integrations.
+
+```js
+const report = JSON.parse(await aguaraScanBundle([
+    {path: 'SKILL.md', content: manifestText},
+    {path: 'scripts/report.py', content: new Uint8Array(await helper.arrayBuffer())},
+], {profile: 'content-aware'}));
+```
+
+Check for `typeof aguaraScanBundle === 'function'` before using a module
+from an older release. Pass plain objects with their own `path` and
+`content` values. The module copies the selection before returning the
+Promise. Do not send an archive or a list of URLs.
+
+Handle rejection separately from a report with `complete: false`: the latter
+has partial findings and errors. Neither is a clean scan. Also check
+`files_scanned`: a selection containing only excluded files can finish with
+zero files scanned. [The Go limits](../../doc/output.md#scan-related-files-in-memory)
+also apply here: 40 files, 256 KiB each and 4 MiB total, before exclusions.
+Submit separate roots in separate calls. Do not fetch missing helpers.
+
 Keep the same WASM instance alive for a batch. The first scan compiles the
-rules. Later calls to `aguaraScanContent` and `aguaraScanContentAs` reuse that
+rules. Later calls to any of the three scan functions reuse that
 scanner until the effective `profile` or `minSeverity` changes. Only the most
 recent configuration is cached. Switching back recompiles the rules.
 
 The cache holds compiled rules, not files or results. Each call evaluates its
 own content, filename and tool. For example, an exemption for `WebFetch`
-does not carry over to an unscoped scan. Reuse does not link files or
-enable multi-file detections.
+does not carry over to an unscoped scan. Only files within one
+`aguaraScanBundle` call can contribute to a multi-file finding.
 
-Pass the logical filename, not a local absolute path. Use `SKILL.md` for
-a known Skill manifest and `input.md` for unclassified Markdown. An empty
+In single-file calls, pass the logical filename, not a local absolute path.
+Use `SKILL.md` for a known Skill manifest and `input.md` for unclassified Markdown. An empty
 filename defaults to `skill.md` for compatibility, not generic text. The same
 `allowed-tools` wildcard in a README is documentation, not a Skill's
 request for tool access. Conversely, a capability grant in a fenced block
@@ -135,3 +160,9 @@ finalizer checks that completed work is no longer held by the executor. Collecti
 checks are bounded; they do not measure heap growth or scan throughput. The
 WASM UI workflow also runs these tests. `GOMAXPROCS=1` is required for Go's
 single-threaded JS/WASM runtime; the race detector does not support this target.
+
+The root package also has directory parity tests. Run `TestScanBundle`
+and the helper tests in `aguara_hidden_helper_test.go`,
+`aguara_helper_side_effect_test.go` and `aguara_test.go` natively and with
+the Node runner above. They compare reports after removing elapsed time,
+including secondary matches, source locations, redaction and verdicts.

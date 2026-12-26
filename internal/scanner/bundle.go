@@ -1,0 +1,124 @@
+package scanner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+)
+
+const (
+	MaxBundleFiles     = 40
+	MaxBundleFileBytes = 256 << 10
+	MaxBundleBytes     = 4 << 20
+	MaxBundlePathBytes = 1024
+)
+
+var ErrInvalidBundle = errors.New("invalid scan bundle")
+
+// BundleFile is one file relative to a single logical root.
+type BundleFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// ValidateBundlePaths also lets the browser reject ambiguous selections
+// before copying file contents. Only collision keys are normalized: the name
+// a helper refers to must match the supplied name.
+func ValidateBundlePaths(files []BundleFile) error {
+	if len(files) == 0 || len(files) > MaxBundleFiles {
+		return fmt.Errorf("%w: expected 1 to %d files", ErrInvalidBundle, MaxBundleFiles)
+	}
+	type entry struct {
+		name string
+		dir  bool
+	}
+	names := make(map[string]entry, len(files))
+	fold := cases.Fold()
+	for i, f := range files {
+		if len(f.Path) > MaxBundlePathBytes || !fs.ValidPath(f.Path) || f.Path == "." ||
+			strings.ContainsAny(f.Path, ":\\") || strings.IndexFunc(f.Path, unicode.IsControl) >= 0 {
+			return fmt.Errorf("%w: invalid path at index %d", ErrInvalidBundle, i)
+		}
+		// Fold once, then walk up to the first shared directory. Reject
+		// aliases even in a parent, as well as file/directory collisions.
+		prefix, key := f.Path, fold.String(norm.NFC.String(f.Path))
+		for {
+			if strings.HasSuffix(prefix, " ") || strings.HasSuffix(prefix, ".") {
+				return fmt.Errorf("%w: ambiguous path at index %d", ErrInvalidBundle, i)
+			}
+			current := entry{prefix, prefix != f.Path}
+			if prev, exists := names[key]; exists {
+				if !current.dir || prev != current {
+					return fmt.Errorf("%w: conflicting path at index %d", ErrInvalidBundle, i)
+				}
+				break
+			}
+			names[key] = current
+			slash := strings.LastIndexByte(prefix, '/')
+			if slash < 0 {
+				break
+			}
+			prefix = prefix[:slash]
+			key = key[:strings.LastIndexByte(key, '/')]
+		}
+	}
+	return nil
+}
+
+// ScanBundle applies the directory walk's selection rules without resolving
+// paths, loading project policy, or opening files. Visit shared parents once
+// so ignore-pattern counts agree with a real directory walk.
+func (s *Scanner) ScanBundle(ctx context.Context, files []BundleFile) (*ScanResult, error) {
+	if err := ValidateBundlePaths(files); err != nil {
+		return nil, err
+	}
+	remaining := MaxBundleBytes
+	for i, f := range files {
+		if len(f.Content) > MaxBundleFileBytes || len(f.Content) > remaining {
+			return nil, fmt.Errorf("%w: content exceeds byte limit at index %d", ErrInvalidBundle, i)
+		}
+		remaining -= len(f.Content)
+	}
+	td := &TargetDiscovery{IgnorePatterns: s.ignorePatterns, MaxFileSize: s.maxFileSize, IgnoreProjectFile: true}
+	// Report unused caller patterns even if every entry is skipped by type.
+	td.ensureRules()
+	dirs := make(map[string]entryAction)
+	targets := make([]*Target, 0, len(files))
+filesLoop:
+	for _, f := range files {
+		rel := filepath.FromSlash(f.Path)
+		for i := 0; i < len(rel); i++ {
+			if rel[i] != filepath.Separator {
+				continue
+			}
+			parent := rel[:i]
+			action, seen := dirs[parent]
+			if !seen {
+				action = td.classifyDir(filepath.Base(parent), parent, true)
+				dirs[parent] = action
+				if action == actionDescend {
+					td.noteDir(parent)
+				}
+			}
+			if action != actionDescend {
+				continue filesLoop
+			}
+		}
+		switch td.classifyFile(rel, rel, int64(len(f.Content)), true) {
+		case actionRead:
+			// Non-nil even when empty: LoadContent must never fall back to disk.
+			// As on disk, keep source bytes intact and normalize only the text view.
+			targets = append(targets, &Target{RelPath: rel, Content: []byte(f.Content)})
+		case actionTooLarge:
+			td.Failures = append(td.Failures, IncompleteScanError("read target", rel, "", &fileSizeError{limit: td.sizeLimit()}))
+		}
+	}
+	return s.scanTargets(ctx, targets, discoveryFailures(td), nil, recordPolicy(td, ""))
+}

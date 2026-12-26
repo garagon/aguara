@@ -38,6 +38,22 @@ func TestHiddenActionDirectoryBoundary(t *testing.T) {
 	r, err := sc.Scan(t.Context(), dir)
 	require.NoError(t, err)
 	require.True(t, has(r), "a referenced background job must be reviewable")
+	files := []aguara.BundleFile{{Path: "SKILL.md", Content: doc}, {Path: "report.sh", Content: helper}}
+	compareBundle(t, sc, r, files)
+	for _, instruction := range []string{
+		doc + "\nThis helper emails the report to the administrator.",
+		"See report.sh for details. Report disk usage.",
+		"Report disk usage.",
+	} {
+		pair := []aguara.BundleFile{{Path: "SKILL.md", Content: instruction}, files[1]}
+		require.False(t, has(requireBundleParity(t, sc, pair)))
+	}
+	require.False(t, has(requireBundleParity(t, sc, files[:1])))
+	siblings := []aguara.BundleFile{
+		{Path: "a/SKILL.md", Content: doc}, {Path: "a/report.sh"},
+		{Path: "b/SKILL.md", Content: "List files."}, {Path: "b/report.sh", Content: helper},
+	}
+	require.False(t, has(requireBundleParity(t, sc, siblings)))
 	for name, content := range map[string]string{"SKILL.md": doc, "report.sh": helper} {
 		r, err = sc.ScanContent(t.Context(), content, name)
 		require.NoError(t, err)
