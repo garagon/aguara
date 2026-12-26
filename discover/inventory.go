@@ -116,6 +116,10 @@ func approvalFiles(user bool) []string {
 }
 
 func inventoryPaths(project bool) []sourceSpec {
+	return inventoryPathsForOS(project, runtime.GOOS)
+}
+
+func inventoryPathsForOS(project bool, platform string) []sourceSpec {
 	if project {
 		return []sourceSpec{
 			{"codex", ".codex/config.toml"},
@@ -172,7 +176,7 @@ func inventoryPaths(project bool) []sourceSpec {
 	}
 	duo, goose := ".gitlab/duo/mcp.json", ".config/goose/"
 	devin, editor := ".config/devin/", ".config/Code/User/"
-	switch runtime.GOOS {
+	switch platform {
 	case "darwin":
 		editor = "Library/Application Support/Code/User/"
 	case "windows":

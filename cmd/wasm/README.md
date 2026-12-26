@@ -89,6 +89,26 @@ request for tool access. Conversely, a capability grant in a fenced block
 of a Skill keeps its full severity. The [classification cases](testdata/skill-classification.json)
 exercise both distinctions through the Go API and the browser.
 
+## Review MCP approvals in memory
+
+Development builds after v0.32.0 expose `aguaraReviewMCPApprovals`. Pass the
+five original documents as strings or `Uint8Array` views. The browser copies
+the bytes before returning the Promise. It never looks up a path on disk.
+
+```js
+const review = JSON.parse(await aguaraReviewMCPApprovals({
+    settings_scope: 'project', settings_file: '.codex/config.toml', server: 'docs',
+    previous_settings: before, settings: after,
+    previous_catalog: oldList, catalog: newList, calls: callWindow,
+}, verifiedBinding));
+```
+
+Keep the [binding](../../doc/inventory.md#link-retained-approvals-to-recorded-requests)
+separate from the selection. If the user just picked five files, omit the
+second argument. Show the two observations and `reason` for `withheld`;
+only show `links` for `compared`. A rejected Promise means the input could
+not be reviewed. These results are not scan findings or policy decisions.
+
 ## Report the loaded engine
 
 After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the

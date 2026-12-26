@@ -113,15 +113,11 @@ func InventoryCallsWithBaseline(ctx context.Context, path, catalog, previous str
 	if previous != "" && catalog == "" {
 		return nil, errors.New("an earlier tool listing requires a current listing")
 	}
-	data, err := safefile.ReadRegular(path, false, 2<<20)
+	data, err := safefile.ReadRegular(path, false, MaxMCPCaptureBytes)
 	if err != nil {
 		return nil, errors.New("cannot read call export: expected a regular file up to 2 MiB")
 	}
-	root, err := captureObject(ctx, data)
-	if err != nil {
-		return nil, err
-	}
-	w, err := readCallWindow(ctx, root)
+	w, err := parseCallWindow(ctx, data)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +145,14 @@ func InventoryCallsWithBaseline(ctx context.Context, path, catalog, previous str
 type callWindowReader struct {
 	ObservedCalls
 	start, latestListing time.Time
+}
+
+func parseCallWindow(ctx context.Context, data []byte) (*callWindowReader, error) {
+	root, err := captureObject(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+	return readCallWindow(ctx, root)
 }
 
 func (w *callWindowReader) issue(code string) {

@@ -81,6 +81,7 @@ type toolFingerprint struct {
 type captureReadOptions struct {
 	roots   map[string][]byte // Only an explicit skill scan retains documents.
 	compare bool
+	listing *listingContext // Only an approval review requires a common client for every page.
 }
 
 type capture struct {
@@ -238,10 +239,14 @@ func readCapture(ctx context.Context, path string, reads captureReadOptions) (*c
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	data, err := safefile.ReadRegular(path, false, 2<<20)
+	data, err := safefile.ReadRegular(path, false, MaxMCPCaptureBytes)
 	if err != nil {
 		return nil, errors.New("cannot read capture: expected a regular file up to 2 MiB")
 	}
+	return parseCapture(ctx, data, reads)
+}
+
+func parseCapture(ctx context.Context, data []byte, reads captureReadOptions) (*capture, error) {
 	root, err := captureObject(ctx, data)
 	if err != nil {
 		return nil, err
@@ -390,6 +395,9 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 				c.issue(code)
 			}
 			continue
+		}
+		if reads.listing != nil && kind == "tools" && c.ProtocolVersion == currentMCP {
+			reads.listing.observe(params)
 		}
 		items, valid := result[kind].([]any)
 		if !valid {

@@ -1014,6 +1014,71 @@ server, scope, access profile, transport and protocol. A mismatch or gap
 withholds the entire catalog comparison, keeps the request counts and
 returns exit 2. An unreadable or malformed file fails before reporting.
 
+### Link retained approvals to recorded requests
+
+A server moved to a new host. The same settings file still approves
+`search`. Did the client request `search` in the window you are reviewing?
+In development builds, the [Go API](../discover/approval_review.go) and
+[browser API](../cmd/wasm/README.md#review-mcp-approvals-in-memory) can
+answer that question when the caller can establish the association.
+The CLI comparisons above remain independent.
+
+```go
+review, err := discover.ReviewMCPApprovals(ctx, discover.MCPApprovalInput{
+    SettingsScope: "project", SettingsFile: ".codex/config.toml", Server: "docs",
+    PreviousSettings: before, Settings: after,
+    PreviousCatalog: oldList, Catalog: newList, Calls: callWindow,
+}, verifiedBinding)
+```
+
+For example, if the input schema also changed, an entry in `links` could be:
+
+```json
+{"tool":"search","requests":2,"server_changes":["origin"],"tool_changes":["inputSchema"]}
+```
+
+This counts attempts, including errors and retries. Check `observed.tools`
+for outcomes. It does not establish that a client used the approval, ran
+the tool or sent any particular value. A changed field describes what the
+server advertised, not what its implementation did.
+
+**Who establishes the association?** The caller must independently verify
+which server each revision described, which listing came from each revision
+and that the request window belongs to the current revision and profile.
+For example, a trusted exporter can retain those associations when it records
+the inputs. Matching server names or hashing five files selected together
+cannot establish this. Never take a binding from the repository under review.
+
+If that evidence is missing, pass `nil` in Go or omit the second argument
+in the browser. Otherwise, pass a separate UTF-8 JSON object with exactly
+these fields (up to 4 KiB):
+
+| Fields | Required values |
+|---|---|
+| `version` | The number `1`, the binding format version. |
+| `client`, `server`, `scope`, `access_profile` | The same non-secret labels as both listings and the [call export](#exporting-from-a-client). `scope` identifies the exported context, not the settings location. |
+| `settings_scope`, `settings_file` | `project` or `user` and one exact [relative file identifier](#supported-file-formats) with forward slashes. Both revisions must refer to that same file. |
+| `transport`, `protocol_version` | `stdio` or `streamable-http` and the explicit version `2026-07-28`. |
+| `previous_settings_sha256`, `settings_sha256`, `previous_catalog_sha256`, `catalog_sha256`, `calls_sha256` | Lowercase hex SHA-256 of each original document, including any final newline. |
+
+The digests check byte equality. They do not authenticate the exporter
+or the server. Neither digests nor endpoint values are returned.
+
+- `compared`: a link requires the [same explicit approval](#same-name-different-target)
+  in Codex, Kiro, Cline or GitLab Duo, the exact name in both tool lists,
+  a recorded request and a change to the target or tool definition.
+  An empty array means no such intersection, not a safety verdict.
+- `withheld`: read `reason` before interpreting `declaration` and `observed`
+  separately. Examples include `missing_binding`, `revision_mismatch`,
+  `unconfirmed_endpoint`, `transport_mismatch` and `different_client_capabilities`.
+  The [window checks](#when-a-comparison-is-withheld) still apply. All
+  `tools/list` pages must use comparable client capabilities. A shared
+  Docker MCP gateway cannot establish a downstream server identity.
+- An error means there is no report. Supply two nonempty settings documents
+  (up to 1 MiB each), two listings and one minimized export (up to 2 MiB
+  each), at most 4 MiB combined. The API reads only the supplied bytes.
+
+
 ### Review retries after a request for input
 
 The server asked for more input on the
