@@ -130,7 +130,7 @@ The server lists `publish`, but the client never requests it during the recorded
 
 **Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare full catalogs to check [server capabilities](doc/inventory.md#compare-server-capabilities) and [who can reuse the cached list](doc/inventory.md#review-list-cache-scope).
 
-If `publish` starts a background task, [check its last recorded state](doc/inventory.md#review-background-tasks). A task can finish with a tool error. Polling it five times still counts as one request to publish.
+Did the client try `publish` again after the server asked for input? [Check the retry outcome](doc/inventory.md#review-retries-after-a-request-for-input) separately from other calls to the same tool. A retry counts as another request. [Checking a background task](doc/inventory.md#review-background-tasks) does not.
 
 A server can ask the agent to publish a report instead of drafting it, or start returning an assistant message in a familiar prompt. Compare [server instructions](doc/inventory.md#compare-server-instructions) and [prompt message structure](doc/inventory.md#compare-prompt-messages) without printing the text.
 

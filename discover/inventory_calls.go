@@ -35,15 +35,54 @@ type ObservedCalls struct {
 // ToolCalls counts one outcome per request. Returned means no reported tool
 // error, not proof of a side effect. Task creation is not task completion.
 type ToolCalls struct {
-	Name          string      `json:"name"`
-	Requests      int         `json:"requests"`
-	Returned      int         `json:"returned"`
-	ToolErrors    int         `json:"tool_errors"`
-	RPCErrors     int         `json:"rpc_errors"`
-	InputRequired int         `json:"input_required"`
-	TasksCreated  int         `json:"tasks_created"`
-	Unanswered    int         `json:"unanswered"`
-	TaskStates    *TaskStates `json:"task_states,omitempty"`
+	Name          string        `json:"name"`
+	Requests      int           `json:"requests"`
+	Returned      int           `json:"returned"`
+	ToolErrors    int           `json:"tool_errors"`
+	RPCErrors     int           `json:"rpc_errors"`
+	InputRequired int           `json:"input_required"`
+	TasksCreated  int           `json:"tasks_created"`
+	Unanswered    int           `json:"unanswered"`
+	TaskStates    *TaskStates   `json:"task_states,omitempty"`
+	InputRetries  *CallOutcomes `json:"input_retries,omitempty"`
+}
+
+// CallOutcomes counts attempts by reply. A tool's InputRetries are a subset
+// of its requests, not additional calls or a count of unique operations.
+type CallOutcomes struct {
+	Requests      int `json:"requests"`
+	Returned      int `json:"returned"`
+	ToolErrors    int `json:"tool_errors"`
+	RPCErrors     int `json:"rpc_errors"`
+	InputRequired int `json:"input_required"`
+	TasksCreated  int `json:"tasks_created"`
+	Unanswered    int `json:"unanswered"`
+}
+
+func (o *CallOutcomes) add(outcome string) {
+	o.Requests++
+	switch outcome {
+	case "returned":
+		o.Returned++
+	case "tool_error":
+		o.ToolErrors++
+	case "rpc_error":
+		o.RPCErrors++
+	case "input_required":
+		o.InputRequired++
+	case "task_created":
+		o.TasksCreated++
+	case "":
+		o.Unanswered++
+	}
+}
+
+// Use the same counters for all calls and the linked subset. Keep ToolCalls'
+// original fields directly addressable in Go struct literals.
+type toolTotals struct {
+	CallOutcomes
+	retries *CallOutcomes
+	states  *TaskStates
 }
 
 // CallCatalog partitions tool names relative to one supplied listing.
@@ -188,15 +227,15 @@ func callInteger(v any) (int64, bool) {
 	return i, err == nil && i >= -maxID && i <= maxID
 }
 
-func eventKey(e object) (callKey, bool) {
+func eventKey(e object, field string) (callKey, bool) {
 	conn, ok := callInteger(e["connection"])
 	if !ok || conn < 1 {
 		return callKey{}, false
 	}
-	if s, ok := e["id"].(string); ok {
+	if s, ok := e[field].(string); ok {
 		return callKey{conn, s}, safeLabel(s)
 	}
-	id, ok := callInteger(e["id"])
+	id, ok := callInteger(e[field])
 	return callKey{conn, id}, ok
 }
 
@@ -204,6 +243,7 @@ type callPair struct {
 	tool, outcome string
 	events        int
 	task          taskHistory
+	retryOf       callKey
 }
 
 func (w *callWindowReader) correlate(ctx context.Context, events []any, end time.Time) error {
@@ -223,9 +263,17 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 			w.ListChanged = true
 			continue
 		}
-		key, valid := eventKey(e)
+		key, valid := eventKey(e, "id")
 		isTask := e["type"] == "task_status"
-		if !valid || (!isTask && len(e) != 5) {
+		_, retry := e["retry_of"]
+		fields := 5
+		if retry {
+			if e["type"] != "tools/call" || w.ProtocolVersion != currentMCP {
+				return fmt.Errorf("invalid input retry at call event %d", i+1)
+			}
+			fields++
+		}
+		if !valid || (!isTask && len(e) != fields) {
 			return fmt.Errorf("invalid call event %d: expected minimized metadata only", i+1)
 		}
 		p := pairs[key]
@@ -253,6 +301,19 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 			tool, _ := e["tool"].(string)
 			if !safeLabel(tool) {
 				return fmt.Errorf("invalid tool name at call event %d", i+1)
+			}
+			if retry {
+				parent, ok := eventKey(e, "retry_of")
+				if !ok {
+					return fmt.Errorf("invalid input retry ID at call event %d", i+1)
+				}
+				// A later reply cannot explain an already-sent request.
+				previous := pairs[parent]
+				if parent == key || previous.tool != tool || previous.outcome != "input_required" {
+					w.issue("unmatched_input_retry")
+				} else {
+					p.retryOf = parent
+				}
 			}
 			if at.Before(w.latestListing) {
 				w.latestListing = at
@@ -282,44 +343,48 @@ func (w *callWindowReader) correlate(ctx context.Context, events []any, end time
 		}
 		pairs[key] = p
 	}
+	w.summarizeCalls(pairs)
+	return nil
+}
 
-	// A later duplicate can invalidate an otherwise plausible pair. Aggregate
-	// only after the entire window has been checked, never first/last wins.
-	totals := make(map[string]ToolCalls)
+// A late duplicate can invalidate a pair or its link to an earlier reply.
+// Aggregate only after all IDs in this window have been checked.
+func (w *callWindowReader) summarizeCalls(pairs map[callKey]callPair) {
+	totals := make(map[string]toolTotals)
 	for _, p := range pairs {
 		if p.tool == "" {
 			w.ExcludedEvents += p.events + p.task.events
 			continue
 		}
 		t := totals[p.tool]
-		t.Name = p.tool
-		t.Requests++
 		w.Requests++
-		switch p.outcome {
-		case "returned":
-			t.Returned++
-		case "tool_error":
-			t.ToolErrors++
-		case "rpc_error":
-			t.RPCErrors++
-		case "input_required":
-			t.InputRequired++
-		case "task_created":
+		if p.outcome == "task_created" {
 			t.recordTask(p.task)
 			if p.task.conflict {
 				w.ExcludedEvents += p.task.events
 			}
-		case "":
-			t.Unanswered++
+		} else if p.outcome == "" {
 			w.issue("missing_response")
+		}
+		t.add(p.outcome)
+		if p.retryOf.connection != 0 && pairs[p.retryOf].tool != "" {
+			if t.retries == nil {
+				t.retries = &CallOutcomes{}
+			}
+			t.retries.add(p.outcome)
 		}
 		totals[p.tool] = t
 	}
 	w.Tools = make([]ToolCalls, 0, len(totals))
 	for _, name := range sortedKeys(totals) {
-		w.Tools = append(w.Tools, totals[name])
+		t := totals[name]
+		w.Tools = append(w.Tools, ToolCalls{
+			Name: name, Requests: t.Requests, Returned: t.Returned,
+			ToolErrors: t.ToolErrors, RPCErrors: t.RPCErrors, InputRequired: t.InputRequired,
+			TasksCreated: t.TasksCreated, Unanswered: t.Unanswered,
+			TaskStates: t.states, InputRetries: t.retries,
+		})
 	}
-	return nil
 }
 
 func (w *callWindowReader) compare(c, old *capture) {

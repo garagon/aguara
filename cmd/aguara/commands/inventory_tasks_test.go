@@ -34,7 +34,7 @@ func TestInventoryTaskCLI(t *testing.T) {
 	raw, err := runReport(t, append(args, "--format", "json")...)
 	require.NoError(t, err)
 	requireNoUndocumented(t, output, raw)
-	require.Contains(t, string(raw), `"schema_version": "1.13"`)
+	require.Contains(t, string(raw), `"schema_version": "1.14"`)
 	require.Contains(t, string(raw), `"completed_with_error": 1`)
 	require.Contains(t, string(raw), `"tool_errors": 0`)
 

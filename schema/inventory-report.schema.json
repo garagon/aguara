@@ -191,7 +191,10 @@
       "type":"object",
       "description":"Totals for one tool. The six mutually exclusive response categories sum to requests.",
       "required":["name","requests","returned","tool_errors","rpc_errors","input_required","tasks_created","unanswered"],
-      "anyOf":[{"not":{"required":["task_states"]}},{"properties":{"tasks_created":{"minimum":1}}}],
+      "dependencies":{
+        "task_states":{"properties":{"tasks_created":{"minimum":1}}},
+        "input_retries":{"properties":{"requests":{"minimum":2},"input_required":{"minimum":1}}}
+      },
       "properties":{
         "name":{"type":"string"},
         "requests":{"type":"integer","minimum":1},
@@ -201,6 +204,21 @@
         "input_required":{"type":"integer","minimum":0},
         "tasks_created":{"type":"integer","minimum":0},
         "task_states":{"$ref":"#/definitions/taskStates"},
+        "input_retries":{"$ref":"#/definitions/inputRetries"},
+        "unanswered":{"type":"integer","minimum":0}
+      }
+    },
+    "inputRetries":{
+      "type":"object","additionalProperties":false,
+      "description":"Subset of the tool's requests explicitly linked to a prior input_required reply. Counts are already included in tool totals. Each retry contributes one outcome.",
+      "required":["requests","returned","tool_errors","rpc_errors","input_required","tasks_created","unanswered"],
+      "properties":{
+        "requests":{"type":"integer","minimum":1},
+        "returned":{"type":"integer","minimum":0},
+        "tool_errors":{"type":"integer","minimum":0},
+        "rpc_errors":{"type":"integer","minimum":0},
+        "input_required":{"type":"integer","minimum":0},
+        "tasks_created":{"type":"integer","minimum":0},
         "unanswered":{"type":"integer","minimum":0}
       }
     },

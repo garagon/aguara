@@ -1008,6 +1008,35 @@ server, scope, access profile, transport and protocol. A mismatch or gap
 withholds the entire catalog comparison, keeps the request counts and
 returns exit 2. An unreadable or malformed file fails before reporting.
 
+### Review retries after a request for input
+
+**Coming in the next release.** The server asked for more input on the
+first of three `publish` requests. One of the next two returned a tool
+error. Was it the retry?
+
+```bash
+aguara inventory --calls doc/examples/mcp-input-retry.json
+```
+
+```text
+Requests: 3  Distinct tools: 1
+  publish (3)  returned: 1  tool errors: 1  input required: 1
+    Included retries after a request for input (1)  tool errors: 1
+```
+
+In the [sample export](examples/mcp-input-retry.json), the second request
+retried the first. The tool reported an error on that attempt. The third
+request has no link to either one. Its reply tells us nothing about the
+retry or whether publication took place.
+
+Inventory JSON 1.14 adds `observed.tools[].input_retries` when Aguara can
+link a retry to an earlier response. It counts retries by outcome,
+including those with no response.
+These counts are **already included** in the tool totals. A retry can
+itself require more input or start a task. If the export has no linked
+retries, the field is absent. A repeated tool name alone proves nothing
+about the relationship between calls.
+
 ### Review background tasks
 
 **Coming in the next release.** The client asked `publish` to run in the
@@ -1078,11 +1107,14 @@ never the reply itself:
 ```js
 const events = [];
 let sequence = 0;
-function onCallSent(connection, tool) {
+function onCallSent(connection, tool, retryOf) {
   const id = ++sequence;
-  events.push({type: "tools/call", at: new Date().toISOString(), connection, id, tool});
+  const event = {type: "tools/call", at: new Date().toISOString(), connection, id, tool};
+  if (retryOf !== undefined) event.retry_of = retryOf;
+  events.push(event);
   return outcome => {
     events.push({type: "response", at: new Date().toISOString(), connection, id, outcome});
+    if (outcome === "input_required") return id;
   };
 }
 function onListChanged() {
@@ -1106,6 +1138,38 @@ Do not guess an outcome for an unknown response. Leave the request
 unanswered and mark the window incomplete. A tool that returns a security
 finding can still have returned normally. A normal response does not prove
 that an external change took place.
+
+#### Linking retries
+
+For MCP 2026-07-28 [multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr),
+include `retry_of` on a `tools/call` event **only** when the exporter
+knows which earlier `input_required` reply led to this attempt. Use the
+local ID of that earlier request and a fresh ID for the retry. If the
+server asks again, refer to the most recent request that prompted the
+retry. Never export `requestState`, `inputRequests` or `inputResponses`.
+Older readers reject events with `retry_of`.
+
+The callback above returns a local ID only when more input is required.
+Here is how to record the [three requests in the example](examples/mcp-input-retry.json):
+
+```js
+const first = onCallSent(1, "publish");
+const previous = first("input_required");
+const retry = onCallSent(1, "publish", previous);
+retry("tool_error");
+onCallSent(1, "publish")("returned");
+```
+
+Aguara checks event order, exact tool name, connection and typed ID in
+the same window. It cannot verify the arguments or infer links across
+connections. Omit uncertain links and mark the export incomplete if
+relevant evidence is missing. A task waiting for input is not a
+`tools/call` reply requesting a retry.
+
+An unmatched link produces `unmatched_input_retry`: Aguara retains the
+valid attempts, omits that link and withholds catalog comparisons (exit 2).
+An ambiguous ID still excludes the affected exchange. An unlinked
+`input_required` reply alone does not make an export partial.
 
 #### Including task states
 

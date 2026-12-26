@@ -72,6 +72,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   completes with a tool error is distinct from a protocol failure.
   Inventory JSON 1.13 adds optional `task_states` per tool without counting
   status checks as new tool requests.
+- `aguara inventory --calls` shows how a retry ended after an MCP server
+  asked for input. Inventory JSON 1.14 adds `input_retries` for attempts
+  the exporter explicitly links to an earlier `input_required` reply.
+  The breakdown is part of the existing request count, not an extra call.
 
 ### Changed
 
