@@ -2,7 +2,7 @@
 
 This guide covers `aguara scan` and the content half of `aguara audit`: what a scan looks at, how content is analyzed, how to scan several paths or piped content, which entries a scan does not read, and when a project's own policy files are applied. Read it when you scan skills, agent configuration or code, or when you need to know what a scan left out. Back to the [README](../README.md); related guides: [Configuration](configuration.md), [CI and automation](ci.md), [Reports and integrations](output.md) and [MCP discovery](mcp.md).
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## What a scan looks at
 

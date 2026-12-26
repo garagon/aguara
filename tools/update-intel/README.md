@@ -34,6 +34,32 @@ than labeling old data as newly collected. The regenerated output has new hashes
 the input signature does not authenticate it. Distribution uses the normal
 reviewed release process. This command neither publishes nor signs a bundle.
 
+## December 21, 2026 Refresh
+
+The [scheduled publish run](https://github.com/garagon/aguara/actions/runs/50821559802)
+generated the snapshot at 2026-12-21T14:24:44.091778112Z. The verified
+certificate identifies the publish workflow on main at commit
+a37797b051210ad0ba891de9ccb3a76e1c1900ae. Rekor log index: 4528306012.
+
+Input assets from intel-latest, with GitHub asset IDs and SHA-256 digests:
+
+- generated_intel.json.gz (916231911):
+  525d352fdbefeec1ee9304c0bbf52b5a18c21bf4a11de5809504072a1a869fed
+- generated_intel.meta.json (916231915):
+  e2226f91fa5063fdee69660bea9fe1fa1d48dddc33073f4c735130f48e74df3c
+- generated_intel.meta.json.bundle (916231913):
+  fa31856ff004fcd65de6e18ca7368f79d25b669ab09630e651aec58072a18e3f
+
+Go 1.27.5 and admission policy 1 reproduced the signed input blob byte
+for byte. The embedded sidecar omits the producer version. Across eight
+ecosystems, the snapshot contains 40,354 record rows (including 2,477
+withdrawn rows) and 205,761 all-version entries.
+
+Compared with December 15, the snapshot adds 281 record rows. Of these,
+28 npm advisories previously covered every version and now name specific
+versions. The snapshot also adds 24 all-version entries, a net decrease
+of four. Manually curated incident records are unchanged.
+
 ## December 15, 2026 Refresh
 
 Scheduled publish run 49431607773 produced the snapshot on main at

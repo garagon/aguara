@@ -2,11 +2,11 @@
   "manifest_schema": 1,
   "bundle_schema_version": 1,
   "blob": "generated_intel.json.gz",
-  "gzip_sha256": "55af13c28670d9e16ea3ec6673941b9dea80786e88ba7560682663743d587b80",
-  "json_sha256": "70b96470170025dc8aa5ae5e813c313572f9e430140f830b1dd95e922733f9d5",
-  "gzip_bytes": 3750678,
-  "json_bytes": 29083674,
-  "record_count": 40073,
+  "gzip_sha256": "525d352fdbefeec1ee9304c0bbf52b5a18c21bf4a11de5809504072a1a869fed",
+  "json_sha256": "954750f20915c12179aa6e7836932d7c1cf8ffbaab94f863fc4192da7a5dd029",
+  "gzip_bytes": 3762602,
+  "json_bytes": 29159971,
+  "record_count": 40354,
   "source_count": 8,
   "ecosystems": [
     "npm",
@@ -18,5 +18,5 @@
     "Maven",
     "NuGet"
   ],
-  "generated_at": "2026-12-15T00:43:37.625773636Z"
+  "generated_at": "2026-12-21T14:24:44.091778112Z"
 }

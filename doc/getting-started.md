@@ -2,7 +2,7 @@
 
 This guide walks through a first audit and explains how to read what it reports: the verdict, the triage decision, each finding and the commands to run next. Read it after the [README](../README.md) quick start. Related guides: [Checking packages](packages.md), [Scanning content](scanning.md), [CI and automation](ci.md) and [Limitations](limitations.md).
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Run a first audit
 
@@ -36,7 +36,7 @@ AGUARA AUDIT
     .claude/settings.json:4
 
   Verdict: FINDINGS   2 to review, 0 context
-  Intel: embedded · generated 2026-12-15 (2 days ago) · sources: manual, osv
+  Intel: embedded · generated 2026-12-21 (4 days ago) · sources: manual, osv
 ```
 
 ## Read the report
