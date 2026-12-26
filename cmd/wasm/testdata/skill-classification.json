@@ -1,0 +1,21 @@
+[
+  {"file": "SKILL.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n", "rule": "AGENT_SKILL_WILDCARD_TOOLS_001", "severity": 2, "line": 3},
+  {"file": "instructions.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": "", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n", "rule": "AGENT_SKILL_WILDCARD_TOOLS_001", "severity": 2, "line": 3, "path": "skill.md"},
+  {"file": "docs/SKILL.md.example", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": ".claude/skills/demo/SKILL.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n", "rule": "AGENT_SKILL_WILDCARD_TOOLS_001", "severity": 2, "line": 3},
+  {"file": ".claude/skills/demo/reference.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": "input.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": "README.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": ".claude/commands/demo.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": ".claude/agents/demo.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n"},
+  {"file": "skills/demo/skill.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n", "rule": "AGENT_SKILL_WILDCARD_TOOLS_001", "severity": 2, "line": 3},
+  {"file": "SKILL.md", "content": "---\nname: demo\nallowed-tools: Read, Grep, Glob\n---\n# Demo\n"},
+  {"file": "SKILL.md", "content": "# Example\n\n```yaml\nallowed-tools: '*'\n```\n"},
+  {"file": "SKILL.md", "content": "# Setup\n\n```yaml\ncapabilities:\n  add: [ALL]\n```\n", "rule": "MCP_009", "severity": 3, "line": 5},
+  {"file": "instructions.md", "content": "# Setup\n\n```yaml\ncapabilities:\n  add: [ALL]\n```\n", "rule": "MCP_009", "severity": 2, "line": 5},
+  {"file": "README.md", "content": "# Setup\n\n```yaml\ncapabilities:\n  add: [ALL]\n```\n", "rule": "MCP_009", "severity": 2, "line": 5},
+  {"file": "AGENTS.md", "content": "# Setup\n\n```yaml\ncapabilities:\n  add: [ALL]\n```\n", "rule": "MCP_009", "severity": 3, "line": 5},
+  {"file": "SKILL.md", "content": "# Setup\n\n```yaml\ncapabilities:\n  drop: [ALL]\n```\n"},
+  {"file": "SKILL.md", "content": "---\nname: demo\nallowed-tools: '*'\n---\n# Demo\n", "rule": "AGENT_SKILL_WILDCARD_TOOLS_001", "severity": 2, "line": 3}
+]
