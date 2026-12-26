@@ -8,7 +8,7 @@
   "required": ["version","client","scope","server","access_profile","transport","started_at","ended_at","complete","events"],
   "anyOf": [
     {"required":["protocol_version"]},
-    {"properties":{"events":{"items":{"not":{"required":["status"]}}}}}
+    {"properties":{"events":{"items":{"not":{"anyOf":[{"required":["status"]},{"required":["retry_of"]}]}}}}}
   ],
   "properties": {
     "version": {"enum":[1]},
@@ -39,6 +39,10 @@
         "at":{"$ref":"#/definitions/instant"},
         "connection":{"$ref":"#/definitions/connection"},
         "id":{"$ref":"#/definitions/id"},
+        "retry_of":{
+          "description":"Local ID of the earlier tools/call that returned input_required on this connection for the same tool. Use a new id for this attempt. Requires protocol_version. Never include requestState or responses to input requests.",
+          "allOf":[{"$ref":"#/definitions/id"}]
+        },
         "tool":{"$ref":"#/definitions/label"}
       }
     },

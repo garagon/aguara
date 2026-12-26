@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.13"
+const inventorySchemaVersion = "1.14"
 
 func init() {
 	cmd := &cobra.Command{
@@ -40,9 +40,9 @@ cache scope and HTTP header mappings for the same client and access context.
 Include prompts/get replies to compare message roles and content types in
 order, not the text. Supply both copies of an app's HTML or a skill's
 SKILL.md to compare content without rendering the app or scanning the skill.
-With --calls, summarize tool requests and any recorded task states in a
-minimized export. Add --capture to check which requested tools appeared
-in a listing from the same window.
+With --calls, summarize tool requests, explicitly linked retries after
+input was requested, and any recorded task states. Add --capture to
+check which requested tools appeared in a listing from the same window.
 With both files, --compare-to takes an earlier listing to show changes
 only for the tool names the client requested.
 With --docker-profile, inspect an exported Docker MCP profile or compare two
@@ -616,6 +616,22 @@ func inventoryText(r *discover.InventoryReport) string {
 	return b.String()
 }
 
+func writeCallOutcomes(b *strings.Builder, o discover.CallOutcomes) {
+	fmt.Fprintf(b, " (%d)", o.Requests)
+	for _, item := range []struct {
+		label string
+		count int
+	}{
+		{"returned", o.Returned}, {"tool errors", o.ToolErrors}, {"RPC errors", o.RPCErrors},
+		{"input required", o.InputRequired}, {"tasks created", o.TasksCreated}, {"no response", o.Unanswered},
+	} {
+		if item.count > 0 {
+			fmt.Fprintf(b, "  %s: %d", item.label, item.count)
+		}
+	}
+	b.WriteByte('\n')
+}
+
 func observedText(o *discover.ObservedCalls) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "MCP requests: %s / %s  scope: %s  access profile: %s\n", o.Client, o.Server, o.Scope, o.AccessProfile)
@@ -638,19 +654,15 @@ func observedText(o *discover.ObservedCalls) string {
 		b.WriteString("A tool list change was reported during this window.\n")
 	}
 	for _, t := range o.Tools {
-		fmt.Fprintf(&b, "  %s (%d)", t.Name, t.Requests)
-		for _, item := range []struct {
-			label string
-			count int
-		}{
-			{"returned", t.Returned}, {"tool errors", t.ToolErrors}, {"RPC errors", t.RPCErrors},
-			{"input required", t.InputRequired}, {"tasks created", t.TasksCreated}, {"no response", t.Unanswered},
-		} {
-			if item.count > 0 {
-				fmt.Fprintf(&b, "  %s: %d", item.label, item.count)
-			}
+		fmt.Fprintf(&b, "  %s", t.Name)
+		writeCallOutcomes(&b, discover.CallOutcomes{
+			Requests: t.Requests, Returned: t.Returned, ToolErrors: t.ToolErrors, RPCErrors: t.RPCErrors,
+			InputRequired: t.InputRequired, TasksCreated: t.TasksCreated, Unanswered: t.Unanswered,
+		})
+		if t.InputRetries != nil {
+			b.WriteString("    Included retries after a request for input")
+			writeCallOutcomes(&b, *t.InputRetries)
 		}
-		b.WriteByte('\n')
 		if s := t.TaskStates; s != nil {
 			b.WriteString("    Last observed task states:")
 			sep := " "
@@ -708,6 +720,8 @@ func callIssueText(code string) string {
 		return "An ID was reused on one connection. Export a distinct ID for each exchange."
 	case "orphan_response":
 		return "A response has no matching earlier request."
+	case "unmatched_input_retry":
+		return "A retry has no matching earlier request for input. Check the tool, connection and original request ID."
 	case "unmatched_task_status":
 		return "A task status has no matching task creation in this window."
 	case "conflicting_task_status":

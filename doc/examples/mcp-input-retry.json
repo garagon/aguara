@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "client": "demo-client",
+  "server": "docs-prod",
+  "scope": "docs-team",
+  "access_profile": "reviewer",
+  "transport": "streamable-http",
+  "protocol_version": "2026-07-28",
+  "started_at": "2026-12-02T09:00:00Z",
+  "ended_at": "2026-12-02T09:05:00Z",
+  "complete": true,
+  "events": [
+    {"type":"tools/call", "at":"2026-12-02T09:00:10Z", "connection":1, "id":1, "tool":"publish"},
+    {"type":"response", "at":"2026-12-02T09:00:11Z", "connection":1, "id":1, "outcome":"input_required"},
+    {"type":"tools/call", "at":"2026-12-02T09:00:14Z", "connection":1, "id":2, "tool":"publish", "retry_of":1},
+    {"type":"response", "at":"2026-12-02T09:00:15Z", "connection":1, "id":2, "outcome":"tool_error"},
+    {"type":"tools/call", "at":"2026-12-02T09:01:03Z", "connection":1, "id":3, "tool":"publish"},
+    {"type":"response", "at":"2026-12-02T09:01:04Z", "connection":1, "id":3, "outcome":"returned"}
+  ]
+}

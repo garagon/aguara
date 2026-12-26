@@ -56,14 +56,13 @@ func (h *taskHistory) observe(state string) bool {
 	return !h.conflict
 }
 
-func (t *ToolCalls) recordTask(h taskHistory) {
+func (t *toolTotals) recordTask(h taskHistory) {
 	// Omit the breakdown on creation-only exports. On the first linked
 	// status, account for any creations already counted without one.
-	if t.TaskStates == nil && h.events > 0 {
-		t.TaskStates = &TaskStates{Unobserved: t.TasksCreated}
+	if t.states == nil && h.events > 0 {
+		t.states = &TaskStates{Unobserved: t.TasksCreated}
 	}
-	t.TasksCreated++
-	s := t.TaskStates
+	s := t.states
 	if s == nil {
 		return
 	}
