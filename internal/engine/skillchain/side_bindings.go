@@ -35,6 +35,7 @@ func (f *effectFlow) assign(word string) bool {
 		f.values[name] = "."
 		return true
 	}
+	overridable := false
 	if strings.HasPrefix(expr, "${") && strings.HasSuffix(expr, "}") {
 		key, value, ok := strings.Cut(expr[2:len(expr)-1], ":-")
 		if !ok || (!ident(key) && key != "1" && key != "2") || key == "HOME" {
@@ -49,6 +50,7 @@ func (f *effectFlow) assign(word string) bool {
 		if ident(key) && (strings.Contains(value, "$") || origin(value) == "") {
 			return false
 		}
+		overridable = ident(key)
 		if f.mayHaveArgs && !ident(key) {
 			// Prose can supply an argument. A URL parameter may be used
 			// for a status check, never as a resolved file or destination.
@@ -65,13 +67,21 @@ func (f *effectFlow) assign(word string) bool {
 		return false
 	}
 	value := f.reference(expr)
+	fixed := f.fixedTarget(expr)
 	if value == "" && !strings.Contains(expr, "$") && origin(expr) != "" {
 		value = expr
+		fixed = !overridable
 	}
 	if value == "" {
 		return false
 	}
 	f.values[name] = value
+	if fixed {
+		if f.fixedTargets == nil {
+			f.fixedTargets = make(map[string]bool)
+		}
+		f.fixedTargets[name] = true
+	}
 	return true
 }
 

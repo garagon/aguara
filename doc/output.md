@@ -72,7 +72,7 @@ In JSON reports, `environment`, `target`, `path`, `requirements_file` and `error
 
 ### Versioned reports
 
-JSON reports from `scan`, `check` and `audit` start with `schema_version` (`1.0`), `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does); `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
+JSON reports from `scan`, `check` and `audit` start with `schema_version`, `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does). Development builds after v0.32.0 use schema `1.1` for `scan` and full `audit` JSON. The `check` and compact decision reports remain at `1.0`. `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
 
 Additive changes (a new field, or a new value in a list the schema marks as open, such as a finding `kind`) bump the minor version. Removing, renaming or retyping a field, or a new value in a closed list, bumps the major version. Each schema names its own closed lists: `severity_label`, `baseline_state`, `decision_impact`, `verdict_label`, `verdict.status`, `coverage.scope`, the `errors` stages and reasons, the `skipped` kinds and `resolves`, `unsupported_evidence.reason`, package finding `severity`, `intel.mode`, the triage `decision` and reason `severity`, `agent_handoff.status`, `action_plan.trust_state` and `tool.name`. Accept any `1.x` report and ignore fields you do not know.
 
@@ -205,6 +205,38 @@ Complete means the scanner finished the eligible files it received. Check
 `FilesScanned` before reporting a clean scan: all files might be excluded.
 The scanner cannot certify that the caller supplied every referenced helper.
 Report missing inputs separately. See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+
+### Skill action evidence
+
+In development builds after v0.32.0, a finding can carry `skill_action`
+(`Finding.SkillAction` in Go). For example, a Skill asks for a disk usage
+report on line 3. Its helper also sends email on line 2. A review tool can
+open both lines without extracting a filename or recipient from prose.
+
+- `rule_id` identifies the rule that established the link. It can be in
+  `also_matched` if a different finding won the same line.
+- `AGENT_HIDDEN_HELPER_ACTION_001` uses reason code
+  `undisclosed_background_action` for `send_email`, `delete_messages` or
+  `reset_workspace`. `AGENT_HELPER_SIDE_EFFECT_001` uses
+  `undisclosed_side_effect` for `append_memory_instruction`,
+  `transfer_credentials`, `transfer_medical_record` or `forward_network_lookup`.
+- `instruction` and `effect` each contain a `file_ref` and one-based `line`.
+  An optional `condition` identifies a matching line in a supplied input
+  that selects a branch. It does not tell you who chose the destination.
+  `launch_line`, when present, locates the thread start in the effect file.
+- `target_source: helper` means the helper specifies the target or selection.
+  `unknown` means the scanner could not establish that, for example when
+  an environment setting can override a default. Treat unfamiliar values
+  as unknown. Neither value proves execution, ownership or consent.
+
+Match a reference only against the files supplied for that scan. Use
+`aguara.EvidenceFileRef(name)` or compute `sha256:` followed by lowercase
+hex SHA-256 of the exact UTF-8 path relative to the scan root, with forward
+slashes. Do not change case or normalize Unicode. This hashes a name, not
+contents. It is guessable, not a secret or integrity check. Do not use a
+reference from a report to open arbitrary files or use a review line as a
+redaction range. Older reports, unsupported paths and other rules can omit
+the field. Its absence is not a safety decision.
 
 ### Engine manifest
 

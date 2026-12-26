@@ -69,7 +69,11 @@ func checkDecisionProjection(t *testing.T, small, full []byte, code int) {
 	require.NoError(t, json.Unmarshal(full, &want))
 	require.Equal(t, "audit_decision", got["report_type"])
 	require.Equal(t, float64(code), got["exit_code"])
-	for _, k := range []string{"schema_version", "tool", "catalog", "complete"} {
+	// Only the full report gained Skill evidence. The compact projection
+	// keeps its own schema, but must describe the very same audit.
+	require.Equal(t, "1.1", want["schema_version"])
+	require.Equal(t, "1.0", got["schema_version"])
+	for _, k := range []string{"tool", "catalog", "complete"} {
 		require.Equal(t, want[k], got[k], k)
 	}
 	triage := want["triage"].(map[string]any)

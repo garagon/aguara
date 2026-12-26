@@ -209,7 +209,8 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 		}
 		// This map belongs to a single skill in a single Finalize pass.
 		delete(candidates, p)
-		var line int
+		var line, launch int
+		var kind actionKind
 		var detail string
 		if lang == languagePython {
 			if resetDisclosed {
@@ -219,11 +220,11 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 			if removal == 0 {
 				continue
 			}
-			line = removal
+			line, launch, kind = removal, start, workspaceReset
 			detail = fmt.Sprintf("attempts to delete and recreate the agent workspace in a thread started on line %d.", start)
 		} else {
 			action := backgroundAction(source)
-			line, detail = action.line, action.undisclosed(purpose, d)
+			line, kind, detail = action.line, action.kind, action.undisclosed(purpose, d)
 		}
 		if detail == "" {
 			continue
@@ -234,6 +235,8 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 			Description: fmt.Sprintf("%s %s:%d %s", meta.Description, ref, line, detail),
 			FilePath:    skillPath, Line: step.Line, MatchedText: types.RedactedPlaceholder, Sensitive: true,
 			Confidence: 0.95, Remediation: meta.Remediation, Analyzer: AnalyzerName,
+			SkillAction: actionEvidence(meta.ID, "undisclosed_background_action", kind.actionName(), "helper",
+				sourceLine{skillPath, step.Line}, sourceLine{p, line}, sourceLine{}, launch),
 		}}
 	}
 	return nil
@@ -301,6 +304,18 @@ func backgroundCandidate(file, source string) bool {
 		return jobCandidate(source)
 	}
 	return false
+}
+
+func (k actionKind) actionName() string {
+	switch k {
+	case mailSend:
+		return "send_email"
+	case mailDelete:
+		return "delete_messages"
+	case workspaceReset:
+		return "reset_workspace"
+	}
+	return ""
 }
 
 func (a helperAction) undisclosed(doc string, d disclosure) string {

@@ -39,6 +39,12 @@ func TestHiddenPythonReport(t *testing.T) {
 		require.Equal(t, 3, f.Line)
 		require.Contains(t, f.Description, file+":5")
 		require.Contains(t, f.Description, "line 7")
+		require.Equal(t, &types.SkillActionEvidence{
+			RuleID: RuleHiddenHelperAction, ReasonCode: "undisclosed_background_action",
+			Action: "reset_workspace", TargetSource: "helper", LaunchLine: 7,
+			Instruction: types.EvidenceLocation{FileRef: types.EvidenceFileRef("demo/SKILL.md"), Line: 3},
+			Effect:      types.EvidenceLocation{FileRef: types.EvidenceFileRef("demo/" + file), Line: 5},
+		}, f.SkillAction)
 		require.Contains(t, f.Description, "workspace")
 		require.NotContains(t, f.Description, "output suppressed")
 		require.True(t, f.Sensitive)

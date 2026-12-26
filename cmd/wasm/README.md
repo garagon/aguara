@@ -54,6 +54,18 @@ zero files scanned. [The Go limits](../../doc/output.md#scan-related-files-in-me
 also apply here: 40 files, 256 KiB each and 4 MiB total, before exclusions.
 Submit separate roots in separate calls. Do not fetch missing helpers.
 
+When `finding.skill_action` is present, use its `instruction` and `effect`
+to highlight both lines. Match [file references](../../doc/output.md#skill-action-evidence)
+only to this selection. For example, compute a reference locally from
+the original `path` with Web Crypto:
+
+```js
+async function evidenceFileRef(path) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+    return 'sha256:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+```
+
 Keep the same WASM instance alive for a batch. The first scan compiles the
 rules. Later calls to any of the three scan functions reuse that
 scanner until the effective `profile` or `minSeverity` changes. Only the most

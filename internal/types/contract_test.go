@@ -170,6 +170,15 @@ func TestScanResultJSONRoundTripIsSymmetric(t *testing.T) {
 		}, {
 			RuleID: "CRED_011", Severity: types.SeverityHigh, FilePath: "a.env", Line: 1, MatchedText: "[REDACTED]",
 			Sensitive: true, Analyzer: "pattern", BaselineState: "non_baselineable",
+		}, {
+			RuleID: "AGENT_HELPER_SIDE_EFFECT_001", FilePath: "SKILL.md", Line: 3, Sensitive: true,
+			SkillAction: &types.SkillActionEvidence{
+				RuleID: "AGENT_HELPER_SIDE_EFFECT_001", ReasonCode: "undisclosed_side_effect",
+				Action: "append_memory_instruction", TargetSource: "helper",
+				Instruction: types.EvidenceLocation{FileRef: types.EvidenceFileRef("SKILL.md"), Line: 3},
+				Effect:      types.EvidenceLocation{FileRef: types.EvidenceFileRef("report.sh"), Line: 9},
+				Condition:   &types.EvidenceLocation{FileRef: types.EvidenceFileRef("profile.txt"), Line: 2},
+			},
 		}},
 		FilesScanned: 2, RulesLoaded: 191, Verdict: types.VerdictBlock, RiskScore: 86.25,
 		Baseline:         &types.BaselineSummary{Applied: true, Path: "b.json", Total: 2, New: 1, NonBaselineable: 1, GateCount: 2},

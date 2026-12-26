@@ -10,13 +10,17 @@ import (
 	"github.com/garagon/aguara/internal/types"
 )
 
-// ReportSchemaVersion is the version of the JSON report contract of the
-// scan, check and audit commands, and of the schema files published under
-// schema/. Additive changes (new fields, new enum values documented as
-// open) bump the minor version; a change that removes or renames a field
+// ReportSchemaVersion is the default JSON contract version. Reports with
+// additional fields can advance independently. Additive changes (new
+// fields, new enum values documented as open) bump the minor version;
+// a change that removes or renames a field
 // or changes its type bumps the major version. Consumers should accept any
 // 1.x report and ignore fields they do not know.
 const ReportSchemaVersion = "1.0"
+
+// ScanReportSchemaVersion applies to scan and full audit reports, which
+// expose optional Skill action evidence in their findings.
+const ScanReportSchemaVersion = "1.1"
 
 // ReportHeader identifies a JSON report: the contract version, the build
 // that produced it and the rule catalog it used. It is written as the

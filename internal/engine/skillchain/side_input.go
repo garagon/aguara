@@ -11,15 +11,17 @@ import (
 // as a regular expression or applied to a file outside the scan.
 type selectorIndex map[[sha256.Size]byte]int
 
-func (c *correlation) inputLine(skill, helper, relative, expr string) int {
+func (c *correlation) inputLine(skill, helper, relative, expr string) sourceLine {
 	if !validScriptPath(relative) {
-		return 0
+		return sourceLine{}
 	}
 	file := path.Join(path.Dir(helper), relative)
-	if c.owner(file) != skill {
-		return 0
+	if c.owner(file) == skill {
+		if line := c.inputs[file].witness(expr); line > 0 {
+			return sourceLine{file, line}
+		}
 	}
-	return c.inputs[file].witness(expr)
+	return sourceLine{}
 }
 
 var (

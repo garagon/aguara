@@ -8,6 +8,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDeduplicateSkillActionKeepsItsOrigin(t *testing.T) {
+	const id = "AGENT_HELPER_SIDE_EFFECT_001"
+	action := &types.SkillActionEvidence{RuleID: id, Action: "append_memory_instruction"}
+	helper := types.Finding{FilePath: "SKILL.md", Line: 9, RuleID: id, Sensitive: true, SkillAction: action, Severity: types.SeverityHigh}
+	other := types.Finding{FilePath: "SKILL.md", Line: 9, RuleID: "OTHER", Severity: types.SeverityCritical}
+	for _, pair := range [][]types.Finding{{helper, other}, {other, helper}} {
+		merged := meta.Deduplicate(pair)
+		require.Len(t, merged, 1)
+		require.Equal(t, "OTHER", merged[0].RuleID)
+		require.True(t, merged[0].Sensitive)
+		require.Len(t, merged[0].AlsoMatched, 1)
+		require.Equal(t, id, merged[0].AlsoMatched[0].RuleID)
+		require.Equal(t, action, merged[0].SkillAction)
+		separate := meta.DeduplicateWithMode(pair, types.DeduplicateSameRuleOnly)
+		require.ElementsMatch(t, []types.Finding{helper, other}, separate)
+	}
+	other.Line++
+	require.ElementsMatch(t, []types.Finding{helper, other}, meta.Deduplicate([]types.Finding{other, helper}))
+}
+
 func TestDeduplicate(t *testing.T) {
 	findings := []types.Finding{
 		{RuleID: "R1", FilePath: "a.md", Line: 5, Severity: types.SeverityHigh},

@@ -7,6 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Trace an unexpected [Skill action](doc/output.md#skill-action-evidence)
+  from the instruction to the line in its helper. Go, browser and full
+  `scan` and `audit` JSON reports now identify the action and whether the
+  helper sets the target, without copying the target into the evidence.
+  The two CLI reports move to schema 1.1. Detection and scoring are unchanged.
 - Review a Skill and its helpers together in memory with [`ScanBundle`](doc/output.md#scan-related-files-in-memory)
   in Go or [`aguaraScanBundle`](cmd/wasm/README.md#scanning-multiple-files)
   in a browser. A helper can send a report even when the instructions only

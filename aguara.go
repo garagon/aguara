@@ -78,10 +78,21 @@ type (
 	// MergedFinding is an entry of Finding.AlsoMatched: a finding that
 	// deduplication merged into the reported one on the same line.
 	MergedFinding = types.MergedFinding
+	// SkillActionEvidence links a Skill instruction and its helper action.
+	SkillActionEvidence = types.SkillActionEvidence
+	// EvidenceLocation is a file reference and one-based review line.
+	EvidenceLocation = types.EvidenceLocation
 	// SuppressionSummary is ScanResult.Suppressed: what the scan matched
 	// but did not report on its own, by the step that removed it.
 	SuppressionSummary = types.SuppressionSummary
 )
+
+// EvidenceFileRef returns the reference for a slash-separated relative name
+// in a scan. It hashes the exact UTF-8 path, not file contents, and returns
+// an empty string for invalid names. It is not proof of identity or integrity.
+func EvidenceFileRef(name string) string {
+	return types.EvidenceFileRef(name)
+}
 
 const (
 	SeverityInfo     = types.SeverityInfo

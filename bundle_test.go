@@ -2,6 +2,7 @@ package aguara_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +14,16 @@ import (
 	"github.com/garagon/aguara"
 	"github.com/stretchr/testify/require"
 )
+
+func TestEvidenceFileRef(t *testing.T) {
+	const name = "one/scripts/Report.py"
+	require.Equal(t, fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(name))), aguara.EvidenceFileRef(name))
+	require.NotEqual(t, aguara.EvidenceFileRef("two/scripts/Report.py"), aguara.EvidenceFileRef(name))
+	require.NotEqual(t, aguara.EvidenceFileRef("one/scripts/report.py"), aguara.EvidenceFileRef(name))
+	for _, invalid := range []string{"", ".", "./name", "one//two", "../one", "a/../b", "/abs", "C:/abs", `a\b`, "x\x00y", "a\nb", "\xff"} {
+		require.Empty(t, aguara.EvidenceFileRef(invalid), "%q", invalid)
+	}
+}
 
 // Compare the public report, including suppressed rules, evidence and locations.
 // Only elapsed time is specific to the invocation.

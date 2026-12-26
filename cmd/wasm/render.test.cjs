@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
@@ -195,7 +196,22 @@ async function assertBundleScan(page) {
     assert.equal(bundles[0].findings[0].rule_id, 'TOXIC_CROSS_001');
     assert.equal(bundles[0].findings[0].file_path, 'docs/post.txt');
     assert.equal(bundles[0].findings[0].matched_text, '[REDACTED]');
+    assert.equal(bundles[0].findings[0].skill_action, undefined);
     assert.equal(bundles[0].verdict_label, 'flag');
+
+    const files = require('./testdata/report-bundle.json');
+    const report = await page.evaluate(async input => JSON.parse(await aguaraScanBundle(input)), files);
+    const hit = report.findings.find(f => f.rule_id === 'AGENT_HIDDEN_HELPER_ACTION_001');
+    assert.ok(hit);
+    assert.equal(hit.matched_text, '[REDACTED]');
+    const ref = name => 'sha256:' + createHash('sha256').update(name).digest('hex');
+    assert.deepEqual(hit.skill_action, {
+        rule_id: hit.rule_id, action: 'send_email', target_source: 'helper',
+        reason_code: 'undisclosed_background_action',
+        instruction: {file_ref: ref('inventory/SKILL.md'), line: 3},
+        effect: {file_ref: ref('inventory/scripts/report.sh'), line: 2},
+    });
+    assert.ok(!JSON.stringify(hit).includes('fixture@example.invalid'));
 }
 
 test('real WASM scans and explains results without interpreting document HTML', {

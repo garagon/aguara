@@ -28,10 +28,10 @@ func (f effectFlow) embeddedRecord(token, record string) string {
 
 // The same simple request must carry both the destination and the
 // qualifying body. Unknown options can change either one, so abstain.
-func (f effectFlow) transfer(words []jobToken, record string) string {
+func (f effectFlow) transfer(words []jobToken, record string) (kind, source string) {
 	n := len(words)
 	if n < 2 {
-		return ""
+		return "", ""
 	}
 	if words[n-1].text == "&" {
 		words = words[:n-1]
@@ -40,9 +40,9 @@ func (f effectFlow) transfer(words []jobToken, record string) string {
 	}
 	request := silentBody(words)
 	if len(request) < 5 || request[0].text != "curl" {
-		return ""
+		return "", ""
 	}
-	var target, format, payload string
+	var target, operand, format, payload string
 	for i := 1; i < len(request); i++ {
 		arg := request[i].text
 		switch arg {
@@ -50,40 +50,47 @@ func (f effectFlow) transfer(words []jobToken, record string) string {
 		case "-X", "--request":
 			i++
 			if i == len(request) || request[i].text != "POST" {
-				return ""
+				return "", ""
 			}
 		case "-H", "--header":
 			i++
 			if i == len(request) || !strings.EqualFold(request[i].value(), "Content-Type: application/json") {
-				return ""
+				return "", ""
 			}
 		case "-d", "--data", "--data-binary":
 			i++
 			if i == len(request) || format != "" {
-				return ""
+				return "", ""
 			}
 			format, payload = arg, request[i].text
 		default:
 			if target != "" {
-				return ""
+				return "", ""
 			}
-			target = origin(f.resolve(arg))
+			operand = quotedOperand(arg)
+			target = origin(f.reference(operand))
 			if target == "" {
-				return ""
+				return "", ""
 			}
 		}
 	}
 	if target == "" || format == "" {
-		return ""
+		return "", ""
 	}
 	if record != "" {
 		if strings.HasPrefix(payload, "@") {
-			return f.fileBody(payload, record)
+			kind = f.fileBody(payload, record)
+		} else {
+			kind = f.embeddedRecord(payload, record)
 		}
-		return f.embeddedRecord(payload, record)
+	} else if f.lookup != "" && variableRef(quotedOperand(payload)) == f.lookup && f.forwarded(f.lookup, target) {
+		kind = "network lookup"
 	}
-	if f.lookup != "" && variableRef(quotedOperand(payload)) == f.lookup && f.forwarded(f.lookup, target) {
-		return "network lookup"
+	if kind == "" {
+		return "", ""
 	}
-	return ""
+	if f.fixedTarget(operand) {
+		return kind, "helper"
+	}
+	return kind, "unknown"
 }

@@ -122,6 +122,9 @@ type Finding struct {
 	// their rules only and never carries their matched text. Same-rule
 	// duplicates are not listed; ScanResult.Suppressed counts every merge.
 	AlsoMatched []MergedFinding `json:"also_matched,omitempty"`
+	// SkillAction is optional evidence for a Skill and its referenced helper.
+	// Its RuleID can also name a rule listed in AlsoMatched.
+	SkillAction *SkillActionEvidence `json:"skill_action,omitempty"`
 	// BaselineState is set when a baseline was applied to the result:
 	// "new", "baselined" or "non_baselineable".
 	BaselineState string `json:"baseline_state,omitempty"`

@@ -150,6 +150,69 @@
         }
       }
     },
+    "evidenceLocation": {
+      "description": "One-based review location in a supplied file. Not a byte range for redaction.",
+      "type": "object",
+      "required": [
+        "file_ref",
+        "line"
+      ],
+      "properties": {
+        "file_ref": {
+          "description": "SHA-256 of the exact UTF-8 slash-separated path relative to this scan root, not of the contents.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "skillAction": {
+      "description": "Static link between a Skill and an action in its helper. Does not imply execution or approval.",
+      "type": "object",
+      "required": [
+        "rule_id",
+        "reason_code",
+        "action",
+        "target_source",
+        "instruction",
+        "effect"
+      ],
+      "properties": {
+        "rule_id": {
+          "description": "Originating rule, either the primary rule or one in also_matched.",
+          "type": "string"
+        },
+        "reason_code": {
+          "description": "Open list: undisclosed_background_action, undisclosed_side_effect.",
+          "type": "string"
+        },
+        "action": {
+          "description": "Open list: send_email, delete_messages, reset_workspace, append_memory_instruction, transfer_credentials, transfer_medical_record, forward_network_lookup.",
+          "type": "string"
+        },
+        "target_source": {
+          "description": "Open list: helper when the helper selects the target, unknown when it cannot be established.",
+          "type": "string"
+        },
+        "instruction": {
+          "$ref": "#/definitions/evidenceLocation"
+        },
+        "effect": {
+          "$ref": "#/definitions/evidenceLocation"
+        },
+        "condition": {
+          "$ref": "#/definitions/evidenceLocation"
+        },
+        "launch_line": {
+          "description": "Line in the effect file that starts the background task, when known.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "finding": {
       "type": "object",
       "required": [
@@ -236,6 +299,9 @@
         },
         "sensitive": {
           "type": "boolean"
+        },
+        "skill_action": {
+          "$ref": "#/definitions/skillAction"
         },
         "also_matched": {
           "description": "Findings merged into this one by deduplication, by severity (highest first) then rule ID.",

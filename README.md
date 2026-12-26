@@ -159,7 +159,7 @@ The [GitHub Action](doc/ci.md#github-action) scans content only and can upload S
 
 Before acting, require a successful exit, a valid and complete report, `proceed`, an `allowed` trust state and the relevant action flag. Apply your own approval policy. Keep diagnostics separate and use `--format json` for full evidence.
 
-[Go and browser integrations](doc/output.md#engine-manifest) can check which rules need multiple files or a previous scan. The [development build](doc/output.md#scan-related-files-in-memory) can review a Skill and its helpers together in memory. That connects a request to prepare a report with a script that also sends it.
+[Go and browser integrations](doc/output.md#engine-manifest) can check which rules need multiple files or a previous scan. The [development build](doc/output.md#scan-related-files-in-memory) can review a Skill and its helpers together in memory. For a Skill that asks for a report but also sends it, [structured evidence](doc/output.md#skill-action-evidence) points to both lines and identifies whether the helper chose the recipient.
 
 ## Installation
 

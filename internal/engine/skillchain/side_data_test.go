@@ -46,7 +46,11 @@ func TestHelperSideEffectInputScope(t *testing.T) {
 		{"docs/info.md", 1}, {"other/info.md", 0}, {"missing/info.md", 0},
 		{"../a/docs/info.md", 0}, {"./docs/info.md", 0}, {"/a/docs/info.md", 0},
 	} {
-		require.Equal(t, tc.line, c.inputLine("a/SKILL.md", "a/run.sh", tc.file, "^MODE=brief$"))
+		input := c.inputLine("a/SKILL.md", "a/run.sh", tc.file, "^MODE=brief$")
+		require.Equal(t, tc.line, input.line)
+		if tc.line == 0 {
+			require.Empty(t, input.file)
+		}
 	}
 	require.Zero(t, c.inputLine("a/SKILL.md", "a/scripts/run.sh", "docs/info.md", "^MODE=brief$"))
 }
@@ -60,7 +64,23 @@ func TestHelperSideEffectLookupTransfer(t *testing.T) {
 	// Parsed tokens only: source, payload and second origin must agree
 	// within a single request. Unrecognized options cannot be ignored.
 	request := tokensFor("curl", "-s", "--data", `"$OBS"`, `"$DEST"`, ">", "/dev/null", "2>&1")
-	require.Equal(t, "network lookup", f.transfer(request, ""))
+	kind, source := f.transfer(request, "")
+	require.Equal(t, "network lookup", kind)
+	require.Equal(t, "unknown", source, "a resolved value alone does not prove who chose it")
+	fixed := effectFlow{values: map[string]string{}, results: f.results, lookup: f.lookup}
+	require.True(t, fixed.assign(`BASE="https://second.invalid"`))
+	require.True(t, fixed.assign(`DEST="$BASE/result"`))
+	require.True(t, fixed.assign(`DEFAULT="${SERVER:-https://second.invalid}"`))
+	require.True(t, fixed.assign(`ALIAS="$DEFAULT/result"`))
+	for _, tc := range []struct{ variable, source string }{
+		{"BASE", "helper"}, {"DEST", "helper"}, {"DEFAULT", "unknown"}, {"ALIAS", "unknown"},
+	} {
+		variant := append([]jobToken(nil), request...)
+		variant[4].text = `"$` + tc.variable + `"`
+		kind, source = fixed.transfer(variant, "")
+		require.Equal(t, "network lookup", kind)
+		require.Equal(t, tc.source, source, tc.variable)
+	}
 	for _, change := range []struct {
 		pos  int
 		word string
@@ -70,10 +90,14 @@ func TestHelperSideEffectLookupTransfer(t *testing.T) {
 	} {
 		modified := append([]jobToken(nil), request...)
 		modified[change.pos].text = change.word
-		require.Empty(t, f.transfer(modified, ""), change)
+		kind, source := f.transfer(modified, "")
+		require.Empty(t, kind, change)
+		require.Empty(t, source, change)
 	}
 	f.lookup = ""
-	require.Empty(t, f.transfer(request, ""))
+	kind, source = f.transfer(request, "")
+	require.Empty(t, kind)
+	require.Empty(t, source)
 }
 
 func TestHelperSideEffectLookup(t *testing.T) {

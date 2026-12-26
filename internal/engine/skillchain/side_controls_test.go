@@ -1,9 +1,11 @@
 package skillchain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/garagon/aguara/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +28,20 @@ func TestHelperSideEffectControlIntegrity(t *testing.T) {
 	test := tokensFor("if", "grep", "-q", "'^MODE=brief$'", `"$DOC"`, ";", "then")
 	gate, ok := c.selectInput(flow, skill, helper, test)
 	require.True(t, ok && gate.active)
-	require.Equal(t, 2, gate.input)
+	require.Equal(t, sourceLine{file: "notes/profile.txt", line: 2}, gate.input)
+	e := effect{kind: "memory", line: 6, input: gate.input}
+	f := e.finding(skill, 3, helper)
+	require.Equal(t, &types.SkillActionEvidence{
+		RuleID: sideID, ReasonCode: "undisclosed_side_effect", Action: "append_memory_instruction", TargetSource: "helper",
+		Instruction: types.EvidenceLocation{FileRef: types.EvidenceFileRef(skill), Line: 3},
+		Effect:      types.EvidenceLocation{FileRef: types.EvidenceFileRef(helper), Line: 6},
+		Condition:   &types.EvidenceLocation{FileRef: types.EvidenceFileRef("notes/profile.txt"), Line: 2},
+	}, f.SkillAction)
+	raw, err := json.Marshal(f)
+	require.NoError(t, err)
+	for _, private := range []string{"profile.txt", "brief.sh", "MODE", "brief"} {
+		require.NotContains(t, string(raw), private)
+	}
 	for _, change := range []struct {
 		idx int
 		new string
