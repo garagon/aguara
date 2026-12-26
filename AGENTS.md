@@ -176,7 +176,9 @@ exported through public aliases, rather than copying a partial struct.
   [schema/](schema/); `aguara version --format json` prints the same
   identity.
 - [Inventory JSON](schema/inventory-report.schema.json) has its own version
-  (`1.14`). Check `partial`, exit status and any missing comparisons before
+  (`1.15` in development, `1.14` in v0.32.0). For [captured Skills](doc/inventory.md#review-a-captured-skill-with-its-helpers),
+  distinguish digest matches from `bundle.files_scanned`. Check `partial`,
+  exit status and any missing comparisons before
   drawing conclusions. Settings are declarations; a recorded request does
   not prove permission or success. [Call exports](schema/mcp-calls.schema.json)
   are inputs, not reports.

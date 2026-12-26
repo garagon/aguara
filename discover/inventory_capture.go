@@ -80,8 +80,9 @@ type toolFingerprint struct {
 
 type captureReadOptions struct {
 	roots   map[string][]byte // Only an explicit skill scan retains documents.
+	bundle  *skillBundleReads // Only a bundle review retains verified auxiliary bytes.
 	compare bool
-	listing *listingContext // Only an approval review requires a common client for every page.
+	listing *listingContext // Only an approval review requires a common client for every tool page.
 }
 
 type capture struct {
@@ -380,6 +381,9 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 		}
 		if !c.complete(result) {
 			return
+		}
+		if reads.bundle != nil && kind == "skills" {
+			reads.bundle.client.observe(params)
 		}
 		if reading {
 			if method != "prompts/get" && !c.checkCache(result, false) {

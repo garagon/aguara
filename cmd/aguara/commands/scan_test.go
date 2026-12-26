@@ -84,7 +84,7 @@ func resetFlags() {
 	// whether .aguara.yml may supply a default, so an earlier test's
 	// --format does not hide a later test's config value.
 	for _, c := range rootCmd.Commands() {
-		for _, name := range []string{"user-snapshots", "scan-skills"} {
+		for _, name := range []string{"user-snapshots", "scan-skills", "scan-skill-bundles"} {
 			if f := c.Flags().Lookup(name); f != nil {
 				_ = f.Value.Set(f.DefValue)
 				f.Changed = false

@@ -83,7 +83,9 @@ JSON Schema files for the scan, check, audit and discover reports are in [schema
 ### Inventory reports
 
 `aguara inventory --format json` writes an [inventory report](../schema/inventory-report.schema.json)
-with its own `schema_version` (`1.14`). Read `scope` to identify the inputs.
+with its own `schema_version` (`1.14` in v0.32.0, `1.15` in development builds).
+The opt-in [Skill bundle review](inventory.md#review-a-captured-skill-with-its-helpers)
+adds `instructions.skills[].bundle`. Read `scope` to identify the inputs.
 Check `partial` and the process exit status before using the result. A change
 alone exits 0. A partial report exits 2 and can still include usable entries.
 Even a complete report can explain why two observations were not comparable.

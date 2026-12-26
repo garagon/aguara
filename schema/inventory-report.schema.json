@@ -117,6 +117,7 @@
           "type":"array",
           "items":{
             "type":"object","required":["name","listed","dynamic","verified_files","entry_status"],
+            "not":{"required":["scan","bundle"]},
             "properties":{
               "name":{"type":"string"},
               "listed":{"type":"boolean"},
@@ -124,7 +125,8 @@
               "declared_files":{"type":"integer","minimum":1},
               "verified_files":{"type":"integer","minimum":0},
               "entry_status":{"enum":["not_read","unverified","verified","frontmatter_only"],"description":"Only for SKILL.md. Verified means consistent with the supplied metadata and file digest, not trusted."},
-              "scan":{"$ref":"#/definitions/skillScan"}
+              "scan":{"$ref":"#/definitions/skillScan"},
+              "bundle":{"$ref":"#/definitions/skillBundle"}
             }
           }
         },
@@ -150,6 +152,50 @@
           }
         }
       }
+    },
+    "skillBundle": {
+      "type":"object",
+      "description":"Analysis of one supplied static manifest. Only scanned covers every supplied file with no unresolved local helpers. No findings does not establish safety.",
+      "required":["status","files_scanned","skill_helpers","unresolved_skill_helpers"],
+      "properties":{
+        "status":{"enum":["scanned","dynamic","missing_reads","ambiguous","incomplete_capture","limit","incomplete"]},
+        "files_scanned":{"type":"integer","minimum":0,"maximum":40},
+        "skill_helpers":{"type":"integer","minimum":0},
+        "unresolved_skill_helpers":{"type":"integer","minimum":0},
+        "findings":{
+          "type":"array","maxItems":128,
+          "items":{
+            "type":"object","required":["file","line","rule_id","severity","decision_impact"],
+            "properties":{
+              "file":{"$ref":"#/definitions/bundleFile"},
+              "line":{"type":"integer","minimum":1},
+              "rule_id":{"type":"string","minLength":1,"maxLength":128},
+              "severity":{"type":"integer","minimum":0,"maximum":4},
+              "decision_impact":{"enum":["review","context"]},
+              "skill_action":{
+                "type":"object","required":["action","reason_code","target_source","instruction","effect"],
+                "properties":{
+                  "action":{"type":"string","minLength":1,"maxLength":128},
+                  "reason_code":{"type":"string","minLength":1,"maxLength":128},
+                  "target_source":{"type":"string","minLength":1,"maxLength":128},
+                  "instruction":{"$ref":"#/definitions/bundleLocation"},
+                  "effect":{"$ref":"#/definitions/bundleLocation"},
+                  "condition":{"$ref":"#/definitions/bundleLocation"},
+                  "launch_line":{"type":"integer","minimum":1}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bundleFile":{
+      "description":"1 is the manifest's root SKILL.md; 2 onwards are its other resources in ascending byte order of the exact URI.",
+      "type":"integer","minimum":1,"maximum":40
+    },
+    "bundleLocation":{
+      "type":"object","required":["file","line"],
+      "properties":{"file":{"$ref":"#/definitions/bundleFile"},"line":{"type":"integer","minimum":1}}
     },
     "observed": {
       "type":"object",

@@ -7,6 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Review captured MCP Skills with their helpers](doc/inventory.md#review-a-captured-skill-with-its-helpers)
+  in the CLI, Go and WASM. `inventory --capture <file> --scan-skill-bundles`
+  links instructions to actions in verified files from the same Skill.
+  Missing or ambiguous reads make the report partial. Inventory JSON 1.15
+  adds `bundle`. The existing `--scan-skills` still checks only `SKILL.md`.
 - Flag instructions that tell an agent to [restore a revoked tool approval](RULES.md#agent_approval_reinstatement_001)
   in a later session. The HIGH finding identifies the instruction without
   quoting it. Asking the user to approve the tool again is not a match.

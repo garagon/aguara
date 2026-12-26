@@ -234,6 +234,9 @@ func (r *instructionReader) readResource(ctx context.Context, params, result obj
 		// failed even if a later copy matches.
 		prior, seen := entry.checked[uri]
 		entry.checked[uri] = code == "" && (!seen || prior)
+		if code == "" && !entry.Dynamic && r.reads.bundle != nil {
+			r.reads.bundle.content[uri] = data
+		}
 
 		// Dynamic reads can match the header but disagree on the body.
 		// Don't choose a document to scan or compare based on arrival order.

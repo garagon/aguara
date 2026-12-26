@@ -943,6 +943,72 @@ If the capture or scan is incomplete, or a limit prevents a full review,
 Aguara sets `partial` and exits 2. A missing read or a finding alone does
 not change the inventory exit code.
 
+### Review a captured Skill with its helpers
+
+In the [example capture](examples/mcp-skill-bundle.json), the Skill promises
+a disk usage report. Its script also sends an email. Both files match their
+declared digests. Reading `SKILL.md` alone misses the connection.
+
+Development builds after v0.32.0 can check both files together:
+
+```bash
+aguara inventory --capture doc/examples/mcp-skill-bundle.json --scan-skill-bundles
+```
+
+`AGENT_HIDDEN_HELPER_ACTION_001` links the instruction at file 1, line 7 to
+the action at file 2, line 2. The helper chooses the recipient. That is a reason
+to review the script, not proof that it ran or that anyone approved the email.
+
+Supply one local [Skills capture](#review-prompts-and-remote-skills).
+Use `--scan-skill-bundles` **instead of** `--scan-skills`, not with comparisons
+or calls. Only files declared together in a static manifest and read in the
+same capture can be scanned together. Their exact URIs, sizes, digests and
+the root header must agree. The listing or lookup and reads must use the
+same client capabilities. Matching the server's own manifest does not
+authenticate its publisher. Aguara never requests missing reads, opens a
+local helper or executes scripts.
+
+Read `instructions.skills[].bundle` in [inventory JSON](output.md#inventory-reports)
+1.15. File 1 is always `SKILL.md`. Number the remaining resources from 2 by
+sorting the **original** URI strings by UTF-8 bytes, before percent decoding.
+Numbers are local to one Skill in one capture. Do not compare them across
+revisions. Each finding includes a file number, a one-based line, rule ID,
+severity and decision impact. Optional `skill_action` links the instruction to
+the effect and, when available, the condition and launch line. The report
+omits paths, digests, recipients, command text and excerpts.
+
+| `bundle.status` | What was reviewed |
+| --- | --- |
+| `scanned` | All declared files were scanned. Check `findings`, even when the command exits 0. |
+| `missing_reads` | At least one declared file was not supplied. No subset was scanned. |
+| `dynamic` | No static file digests. Use `--scan-skills` for an entry-only review. |
+| `ambiguous` | The files overlap another Skill or cannot be assigned distinct relative paths. |
+| `incomplete_capture` | A capture error prevented reliable attribution. No bundle was scanned. |
+| `limit` | The selection would exceed a limit. No files were truncated. |
+| `incomplete` | Keep the reported findings. Check `files_scanned`, `unresolved_skill_helpers` and `instructions.issues` for gaps. |
+
+Any status other than `scanned` sets `partial: true` and the CLI exits 2.
+`verified_files` counts digest matches, not scanned files. A helper mentioned
+but never declared may be unresolved even when all declared files match.
+Missing evidence is not a new detection.
+
+The capture limit is 2 MiB. Aguara reviews up to 16 Skills by root URI,
+40 files per Skill, 64 KiB per entry and 256 KiB of decoded file content
+across all scans. It reports the 128 highest-severity matches per Skill,
+breaking ties by file number, line and rule ID. Extra matches set
+`skill_findings_limit` and mark the review incomplete. The
+[bundle path restrictions](output.md#scan-related-files-in-memory) apply.
+
+In Go, pass the original capture bytes and the method of a reusable
+`aguara.Scanner` with untrusted target policy and no history:
+
+```go
+report, err := discover.ReviewMCPSkillBundles(ctx, capture, scanner.ScanBundle)
+```
+
+Check `err` and then `report.Partial`. Only use trusted scanner code and rule
+metadata. See also the [browser API](../cmd/wasm/README.md#review-captured-mcp-skills).
+
 ## Review recorded requests
 
 The server lists `publish`. Did the client ask it to publish anything?

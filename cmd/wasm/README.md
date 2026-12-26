@@ -109,6 +109,23 @@ second argument. Show the two observations and `reason` for `withheld`;
 only show `links` for `compared`. A rejected Promise means the input could
 not be reviewed. These results are not scan findings or policy decisions.
 
+## Review captured MCP Skills
+
+Development builds after v0.32.0 expose `aguaraReviewMCPSkillBundles`.
+Pass one original MCP Skills capture as a string or `Uint8Array`, not an
+array of files. The module copies the selection before returning the Promise.
+It does not connect to a server. The example page does not import captures.
+
+```js
+const report = JSON.parse(await aguaraReviewMCPSkillBundles(captureBytes));
+```
+
+The Promise rejects malformed input. A resolved report can still be
+`partial`. Check [each bundle's status](../../doc/inventory.md#review-a-captured-skill-with-its-helpers)
+before interpreting its findings. Locations are file numbers and lines
+within a single manifest, not file paths or offsets for redaction. As in
+the Go API, the result is the inventory payload without a CLI header.
+
 ## Report the loaded engine
 
 After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the
