@@ -19,11 +19,49 @@ import (
 
 type object = map[string]any
 
+// Keep the readers for explicit tool approvals usable without linking the
+// other clients' profile, policy and manifest readers into the browser.
+func (s *InventorySource) readApprovalSettings(ctx context.Context, data []byte) bool {
+	switch s.Client {
+	case "codex":
+		root := s.readTOMLServers(data)
+		s.pluginSettings(s.section(root, "plugins"))
+	case "kiro", "cline", "gitlab-duo":
+		s.readMap(s.readJSONSettings(ctx, data), "mcpServers")
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *InventorySource) readTOMLServers(data []byte) object {
+	var root object
+	if err := toml.Unmarshal(data, &root); err != nil {
+		s.issue("invalid_toml")
+		return nil
+	}
+	s.readMap(root, "mcp_servers")
+	return root
+}
+
+func (s *InventorySource) readJSONSettings(ctx context.Context, data []byte) object {
+	// A duplicate key could otherwise replace a deny rule.
+	root, err := captureObject(ctx, data)
+	if err != nil {
+		s.issue("invalid_json")
+		return nil
+	}
+	return root
+}
+
 // parse returns local scopes for Claude Code, T3 Code or Copilot, never the
 // project keys themselves. They can contain absolute paths or secrets.
 func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool) []InventorySource {
 	if comparing {
 		s.identities = make(map[string]serverIdentity)
+	}
+	if s.readApprovalSettings(ctx, data) {
+		return nil
 	}
 	var root object
 	switch s.Client {
@@ -46,18 +84,9 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 	case "coderabbit":
 		s.parsePolicy(data)
 		return nil
-	case "codex", "grok":
-		if err := toml.Unmarshal(data, &root); err != nil {
-			s.issue("invalid_toml")
-			return nil
-		}
-		s.readMap(root, "mcp_servers")
-		if s.Client == "codex" {
-			s.pluginSettings(s.section(root, "plugins"))
-		}
-		if s.Client == "grok" {
-			s.grokPermissions(s.section(root, "permission"))
-		}
+	case "grok":
+		root = s.readTOMLServers(data)
+		s.grokPermissions(s.section(root, "permission"))
 		return nil
 	default:
 		if s.Client == "t3-code" || s.Client == "qwen-code" {
@@ -67,12 +96,8 @@ func (s *InventorySource) parse(ctx context.Context, data []byte, comparing bool
 			// Qwen strips comments but parses the rest as strict JSON.
 			data = inventoryJSONC(data, s.Client != "qwen-code")
 		}
-		// Reject duplicates in both modes: the last duplicate key could
-		// otherwise replace a deny rule in the ordinary inventory.
-		var err error
-		root, err = captureObject(ctx, data)
-		if err != nil {
-			s.issue("invalid_json")
+		root = s.readJSONSettings(ctx, data)
+		if root == nil {
 			return nil
 		}
 	}
@@ -322,7 +347,11 @@ func (s *InventorySource) readMap(root object, key string) {
 			s.issue("label_withheld")
 			name = "[withheld]"
 		} else if s.identities != nil {
-			s.identities[name] = endpoint.identity()
+			id := endpoint.identity()
+			if args, set := fields["args"]; set && endpoint.kind == "stdio" && !validArguments(args) {
+				id.unresolved = true
+			}
+			s.identities[name] = id
 		}
 		entry := Declaration{Name: name, Transport: endpoint.kind, State: "unspecified"}
 		if name != "[withheld]" && endpoint.kind == "stdio" {

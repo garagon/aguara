@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Review retained MCP approvals](doc/inventory.md#link-retained-approvals-to-recorded-requests)
+  in Go and WASM. See which explicitly approved tools the client requested
+  after a change to the server target or tool definition. Without an independent
+  link between settings and captures, the report keeps the observations separate.
 - Check [what a scan could compare](doc/output.md#evaluation-coverage).
   A Skill can refer to a script you did not supply. Reports now count
   unresolved helpers, eligible directories and files with a previous

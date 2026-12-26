@@ -263,12 +263,27 @@ test('real WASM scans and explains results without interpreting document HTML', 
         assert.equal(manifest.state_configured, false);
         assert.ok(manifest.requirements.previous_scan.includes('RUGPULL_001'));
         assert.ok(manifest.requirements.multiple_files.includes('TOXIC_CROSS_001'));
-        // Only the documented v0.32.0 reproduction predates this export.
+        // Only the documented v0.32.0 reproduction predates these exports.
         if (process.env.AGUARA_WASM_VERSION === 'v0.32.0' &&
             process.env.AGUARA_WASM_COMMIT === '59f9b2036ff77766bf5ec383ab86b055076f0ab9') {
             assert.equal(await page.evaluate(() => typeof aguaraScanBundle), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraReviewMCPApprovals), 'undefined');
         } else {
             await assertBundleScan(page);
+            // A binding must never come from the object under review.
+            const example = name => fs.readFileSync(path.join(__dirname, '../../doc/examples', name), 'utf8');
+            const settings = "[mcp_servers.docs-prod]\nurl='https://example.invalid/mcp'\ntools.search.approval_mode='approve'";
+            const review = await page.evaluate(async input => JSON.parse(await aguaraReviewMCPApprovals(input)), {
+                server: 'docs-prod', settings_scope: 'project', settings_file: '.codex/config.toml',
+                previous_settings: settings, settings, binding: '{}',
+                previous_catalog: example('mcp-before.json'), catalog: example('mcp-after.json'),
+                calls: example('mcp-calls.json'),
+            });
+            assert.equal(review.status, 'withheld');
+            assert.equal(review.reason, 'missing_binding');
+            assert.deepEqual(review.declaration.retained_approvals, ['search']);
+            assert.deepEqual(review.links, []);
+            assert.equal(review.observed.requests, 3);
         }
         // Keep one instance: the logical filename must not leak between scans.
         const cases = require('./testdata/skill-classification.json');

@@ -92,6 +92,8 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 | [MCP server targets and tool approvals](doc/inventory.md#same-name-different-target) across two checkouts | `aguara inventory ./after --compare-to ./before` |
 | Risky launch commands and credentials in those settings | `aguara scan --auto` |
 
+**For integrations (development builds):** [Review MCP approvals against recorded requests](doc/inventory.md#link-retained-approvals-to-recorded-requests). If a tool still has approval after its server moves, see whether the client requested it. Go and browser integrations must establish which settings and captures belong together.
+
 [Package checks](doc/packages.md) cover npm, PyPI, Go, Rust, PHP, Ruby, Java and .NET. They match known malicious releases, including advisories affecting every version of a package and bounded npm version ranges. They do not replace a general CVE scanner. The [content scan](doc/scanning.md) also checks npm and pnpm settings that weaken install protections.
 
 `audit` ignores the project's own exclusions and suppressions by default. A local `scan` can honor them. Use [`--project-policy ignore`](doc/scanning.md#project-policy-and-the-trust-boundary) when inspecting an unfamiliar project.

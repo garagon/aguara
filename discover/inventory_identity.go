@@ -16,6 +16,7 @@ import (
 type serverIdentity struct {
 	command, entrypoint, origin, path [32]byte
 	profile, image, source            [32]byte
+	unresolved                        bool // A launcher alone cannot identify the target of a recorded call.
 }
 
 func identityChanges(from, to string, a, b serverIdentity) []string {
@@ -65,16 +66,21 @@ func (e inventoryEndpoint) identity() serverIdentity {
 	}
 	id.command = sha256.Sum256([]byte(e.command))
 	if !validArguments(e.args) {
+		id.unresolved = true
 		return id
 	}
-	target, proxy := launchTarget(e.command, e.args)
+	target, proxy, resolved := launchTarget(e.command, e.args)
+	id.unresolved = !resolved
 	if literalTarget(target) {
 		id.entrypoint = sha256.Sum256([]byte(target))
+	} else if target != "" {
+		id.unresolved = true
 	}
 	if proxy != "" {
 		if u := parseServerURL(proxy); u != nil {
 			id.endpoint(u)
 		}
+		id.unresolved = id.unresolved || id.path == [32]byte{}
 	}
 	return id
 }
@@ -91,7 +97,7 @@ var (
 
 // Only consume positions with known launcher semantics. Do not search
 // arbitrary arguments for package names, URLs or shell fragments.
-func launchTarget(command string, args []any) (target, proxy string) {
+func launchTarget(command string, args []any) (target, proxy string, resolved bool) {
 	next := func() string {
 		if len(args) == 0 {
 			return ""
@@ -105,7 +111,7 @@ func launchTarget(command string, args []any) (target, proxy string) {
 	first := next()
 	switch launcher {
 	case "mcp-remote":
-		return "", first
+		return "", first, first != ""
 	case "npx", "npx.cmd":
 		if first == "-y" || first == "--yes" {
 			first = next()
@@ -115,19 +121,20 @@ func launchTarget(command string, args []any) (target, proxy string) {
 		}
 		if npxPackage.MatchString(first) {
 			if first == "mcp-remote" || strings.HasPrefix(first, "mcp-remote@") {
-				return first, next()
+				url := next()
+				return first, url, url != ""
 			}
-			return first, ""
+			return first, "", true
 		}
 	case "uvx":
 		if uvTool.MatchString(first) {
-			return first, ""
+			return first, "", true
 		}
 	case "node":
 		if !strings.HasPrefix(first, "-") {
 			switch path.Ext(first) {
 			case ".js", ".mjs", ".cjs":
-				return scriptTarget(first), ""
+				return scriptTarget(first), "", true
 			}
 		}
 	case "python", "python3":
@@ -136,13 +143,15 @@ func launchTarget(command string, args []any) (target, proxy string) {
 		}
 		if first == "-m" {
 			if mod := next(); pythonModule.MatchString(mod) {
-				return "-m " + mod, ""
+				return "-m " + mod, "", true
 			}
 		} else if !strings.HasPrefix(first, "-") && strings.HasSuffix(first, ".py") {
-			return scriptTarget(first), ""
+			return scriptTarget(first), "", true
 		}
+	default:
+		return "", "", true // A direct executable is itself the declaration.
 	}
-	return "", ""
+	return "", "", false
 }
 
 // Script arguments, unlike executable names, are not looked up on PATH.
