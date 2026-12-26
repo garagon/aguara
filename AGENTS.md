@@ -22,6 +22,8 @@ The installed binary's catalog is authoritative for that binary.
 | Combine content and dependency checks | `aguara audit .` |
 | Compare [MCP settings](doc/inventory.md) between checkouts | `aguara inventory . --compare-to ../before` |
 | Review a local MCP tool, prompt or skill capture | `aguara inventory --capture capture.json` |
+| Scan captured skill instructions without fetching files | `aguara inventory --capture skills.json --scan-skills` |
+| Compare only tools requested in a recorded session | `aguara inventory --calls calls.json --capture after.json --compare-to before.json` |
 | Produce machine-readable audit results | `aguara audit . --format json` |
 | Get the decision without project text | `aguara audit . --format agent` |
 | Gate a change in CI | `aguara audit . --ci` |
@@ -164,6 +166,11 @@ exported through public aliases, rather than copying a partial struct.
   `unsupported_evidence.reason`), bumps the major. Ignore fields you do not know. The schemas are in
   [schema/](schema/); `aguara version --format json` prints the same
   identity.
+- [Inventory JSON](schema/inventory-report.schema.json) has its own version
+  (`1.14`). Check `partial`, exit status and any missing comparisons before
+  drawing conclusions. Settings are declarations; a recorded request does
+  not prove permission or success. [Call exports](schema/mcp-calls.schema.json)
+  are inputs, not reports.
 - `fingerprint` on a finding is the value baselines and SARIF
   `partialFingerprints` use; it is absent when the matched text is
   redacted. `baseline_state` (`new`, `baselined`, `non_baselineable`)

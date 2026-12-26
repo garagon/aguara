@@ -4,7 +4,7 @@ To compare settings or review exported tools, prompts, remote skills and tool re
 
 This guide covers `aguara discover` and `aguara scan --auto`: finding the MCP servers configured on your machine, scanning their configurations, and what discovery redacts. Read it when you want to review the tools your agents already load, not a project you are about to clone. Back to the [README](../README.md); related guides: [Scanning content](scanning.md) and [Reports and integrations](output.md).
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## List and scan configured servers
 

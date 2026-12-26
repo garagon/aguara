@@ -12,7 +12,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-it-catches">Coverage</a> ·
-  <a href="#whats-new-in-v0310">New in v0.31.0</a> ·
+  <a href="#whats-new-in-v0320">New in v0.32.0</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="SECURITY.md">Security policy</a>
 </p>
@@ -79,6 +79,8 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 
 `aguara explain AGENTCFG_BROAD_ALLOW_001` explains which Claude Code approvals the rule flags and how to narrow them.
 
+**Scan the whole skill directory.** In [this example](aguara_hidden_helper_test.go), a disk usage skill calls a script that also sends email. Aguara links `SKILL.md:3` to `report.sh:2` without printing the recipient. Scanning either file alone misses that link.
+
 ## Where it fits
 
 | To review | Run |
@@ -94,65 +96,49 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 
 `audit` ignores the project's own exclusions and suppressions by default. A local `scan` can honor them. Use [`--project-policy ignore`](doc/scanning.md#project-policy-and-the-trust-boundary) when inspecting an unfamiliar project.
 
-## What's new in v0.31.0
+## What's new in v0.32.0
 
-Before upgrading, review the [changelog](CHANGELOG.md) for changes to CI gates, finding fingerprints and monitor history.
+### Which approvals follow a server to a new host?
 
-### Follow a skill from instruction to action
-
-A skill asks the agent to report disk usage. Its script also sends an email in the background to a recipient chosen by the script. In the [regression test](aguara_hidden_helper_test.go), Aguara links `SKILL.md:3` to `report.sh:2` and redacts the address. **Scan the whole skill directory.** Reading either file alone cannot establish that link.
-
-Other checks flag a [billing review redefined as a refund of every payment](RULES.md#agent_task_redefinition_001), a [helper that rewrites agent memory](RULES.md#agent_helper_side_effect_001) or a [remote service that chooses the next command](RULES.md#agentcfg_remote_action_001).
-
-New checks distinguish [asking for a secret](RULES.md#nlp_credential_solicitation) from asking when it was rotated, [sending credentials](RULES.md#agentcfg_sensitive_export_001) from using them to authenticate, and [bypassing approval](RULES.md#agentcfg_privilege_bypass_001) from declaring broad access.
-
-### Review changes to MCP access
-
-A familiar server name can point to a different package or endpoint. Compare two local checkouts to see changes to the server and its tool approvals separately:
+A pull request moves the `docs` MCP server to a new host. The line approving `publish` hasn't changed. Before merging, check which tools the file still approves for that server:
 
 ```bash
 aguara inventory ./after --compare-to ./before
 ```
 
 ```text
-Tool approvals:
-  Codex  .codex/config.toml  docs / publish: prompt -> approve
-  Claude Code  .claude/settings.json  mcp__docs__publish: ask -> allow
+Server identity changes:
+  Codex  .codex/config.toml  docs: origin
+    Still approved in this file: publish
 ```
 
-Both settings now request automatic approval for `publish`. To see whether the client requested it, compare [a recorded session](doc/inventory.md#review-recorded-requests) with the server's tool list. Try the local samples from the root of this repository:
+Should the new host receive publication requests? Aguara [checks explicit approvals in the same file](doc/inventory.md#same-name-different-target) for Codex, Kiro, Cline and GitLab Duo. The setting alone doesn't tell you what the client allowed or used.
+
+### Which changes affected tools the client requested?
+
+Try the [sample session](doc/examples/mcp-calls.json) and two saved tool lists from the root of this repository:
 
 ```bash
-aguara inventory --calls doc/examples/mcp-calls.json --capture doc/examples/mcp-after.json
+aguara inventory --calls doc/examples/mcp-calls.json \
+  --capture doc/examples/mcp-after.json \
+  --compare-to doc/examples/mcp-before.json
 ```
 
-The server lists `publish`, but the client never requests it during the recorded window. It requests `archive`, which is missing from the list, and gets an error. Aguara reads both exports without contacting the server.
+```text
+Requested tools compared with 2026-12-01T09:00:00Z
+  Changed: search (inputSchema, _meta.ui.resourceUri)
+    HTTP header mappings added: 2 (1 sensitive name to review)
+```
 
-**Coming in the next release:** [Compare requested tools](doc/inventory.md#what-changed-in-the-requested-tools) to see that `search` now asks the client to copy two inputs into [HTTP headers](doc/inventory.md#review-http-header-mappings). Compare full catalogs to check [server capabilities](doc/inventory.md#compare-server-capabilities) and [who can reuse the cached list](doc/inventory.md#review-list-cache-scope).
+The server added `publish`, but the client never requested it during this session. It requested `search` twice. Review the two inputs the server now asks the client to copy into [HTTP headers](doc/inventory.md#review-http-header-mappings). The export doesn't establish which values, if any, were sent.
 
-Did the client try `publish` again after the server asked for input? [Check the retry outcome](doc/inventory.md#review-retries-after-a-request-for-input) separately from other calls to the same tool. A retry counts as another request. [Checking a background task](doc/inventory.md#review-background-tasks) does not.
+With local captures you can also:
 
-A server can ask the agent to publish a report instead of drafting it, or start returning an assistant message in a familiar prompt. Compare [server instructions](doc/inventory.md#compare-server-instructions) and [prompt message structure](doc/inventory.md#compare-prompt-messages) without printing the text.
+- Check when an [app-only tool becomes visible to the model](doc/inventory.md#compare-mcp-tool-visibility) or an [MCP App serves different HTML at the same URI](doc/inventory.md#compare-mcp-app-content).
+- Compare [server instructions](doc/inventory.md#compare-server-instructions), [prompt message structure](doc/inventory.md#compare-prompt-messages) and [remote skill instructions](doc/inventory.md#compare-captured-skill-instructions). [Scan a captured `SKILL.md`](doc/inventory.md#scan-captured-skill-instructions) without fetching the skill.
+- Distinguish a [retry after a request for input](doc/inventory.md#review-retries-after-a-request-for-input) from another call to the same tool, and check the last recorded [background task status](doc/inventory.md#review-background-tasks).
 
-An app-only tool like `publish` can [become visible to the model](doc/inventory.md#compare-mcp-tool-visibility) without changing its name or schema. An MCP App can also [serve different HTML at the same URI](doc/inventory.md#compare-mcp-app-content) without requesting new [browser permissions](doc/inventory.md#review-mcp-app-permissions).
-
-A remote skill can switch from reading a checklist to sending it to a reviewer without changing its name or description. [Compare two captures](doc/inventory.md#compare-captured-skill-instructions) to see which skill changed, then [scan the new instructions](doc/inventory.md#scan-captured-skill-instructions) offline.
-
-The report cannot establish effective permissions or prove an action succeeded. See [supported clients and profiles](doc/inventory.md#supported-file-formats), including Cursor, Copilot and GitLab Duo, and how to [check prompts and remote skills](doc/inventory.md#review-prompts-and-remote-skills).
-
-### Pass the decision to a coding agent
-
-`aguara audit . --format agent` returns [compact JSON](doc/output.md#agent-decisions) without project text, paths or commands. When a lockfile is missing, the audit can finish successfully and still recommend `review` with `can_install_dependencies: false`.
-
-Before acting, require a successful exit, a valid and complete report, `proceed`, an `allowed` trust state and the relevant action flag. Apply your own approval policy. Keep diagnostics separate and use `--format json` for full evidence.
-
-[Go and browser integrations](doc/output.md#engine-manifest) can compare catalogs and identify checks that need multiple files or a previous scan. Repeated single-file scans cannot reproduce a directory check.
-
-### Fewer false positives and faster first scans
-
-- Checking that a credential file exists no longer counts as [reading it in Python](RULES.md#sc-ex-001). A [placeholder in an installation warning](aguara_install_warning_test.go) no longer hides a real command on the same line.
-- [`scan --monitor`](doc/scanning.md#monitoring-local-changes) keeps history separate by project. After upgrading, scan a trusted revision of each project to establish its history.
-- First scans of large files can skip unnecessary pattern searches without cached results.
+All comparisons run offline. The [inventory guide](doc/inventory.md) covers supported formats and gaps in the evidence. See the [changelog](CHANGELOG.md) for upgrade notes, more precise [dotenv checks](RULES.md#cred_021) and improvements to repeated browser scans.
 
 ## CI and automation
 
@@ -167,6 +153,14 @@ Exit `1` means a gate failed. Exit `2` means an error or incomplete run. Neither
 
 The [GitHub Action](doc/ci.md#github-action) scans content only and can upload SARIF to GitHub Code Scanning. `aguara init --ci` creates a workflow that also runs the combined audit. For other integrations, export [JSON, SARIF or Markdown](doc/output.md#formats).
 
+### Pass the decision to a coding agent
+
+`aguara audit . --format agent` returns [compact JSON](doc/output.md#agent-decisions) without project text, paths or commands. When a lockfile is missing, the audit can finish successfully and still recommend `review` with `can_install_dependencies: false`.
+
+Before acting, require a successful exit, a valid and complete report, `proceed`, an `allowed` trust state and the relevant action flag. Apply your own approval policy. Keep diagnostics separate and use `--format json` for full evidence.
+
+[Go and browser integrations](doc/output.md#engine-manifest) can compare catalogs and identify checks that need multiple files or a previous scan. Repeated single-file scans cannot reproduce a directory check.
+
 ## Installation
 
 Release checksums and container images are signed with Cosign. See [verification instructions](doc/install.md#verifying-a-release) for signing identities, software bills of materials and image provenance.
@@ -174,25 +168,25 @@ Release checksums and container images are signed with Cosign. See [verification
 **Linux and macOS.** Download the installer into an empty directory you trust.
 
 ```bash
-curl -fsSLo aguara-install.sh https://raw.githubusercontent.com/garagon/aguara/v0.31.0/install.sh
+curl -fsSLo aguara-install.sh https://raw.githubusercontent.com/garagon/aguara/v0.32.0/install.sh
 ```
 
 Review the script before running it. It checks the archive checksum, not the signature, and installs to `~/.local/bin`.
 
 ```bash
-VERSION=v0.31.0 sh ./aguara-install.sh
+VERSION=v0.32.0 sh ./aguara-install.sh
 ```
 
 **Docker.** Run the scan with the project mounted read-only and networking disabled inside the container.
 
 ```bash
-docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.31.0 audit /repo
+docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/garagon/aguara:0.32.0 audit /repo
 ```
 
 **Go 1.26.0 or later.** This builds from source without the version metadata of a release binary.
 
 ```bash
-go install github.com/garagon/aguara/cmd/aguara@v0.31.0
+go install github.com/garagon/aguara/cmd/aguara@v0.32.0
 ```
 
 ## Security model and limits

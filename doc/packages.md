@@ -2,7 +2,7 @@
 
 This guide covers `aguara check` and the package half of `aguara audit`: which dependency files are read, how versions are matched against malicious-package advisories, what is reported when a file cannot be checked, and how the threat intelligence is kept current. Read it when you need to know exactly what a package check covered. Back to the [README](../README.md); related guides: [Getting started](getting-started.md), [Reports and integrations](output.md) and [Limitations](limitations.md).
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ```bash
 aguara check .                    # dependencies only

@@ -2,7 +2,7 @@
 
 This guide covers the report formats (terminal, JSON, SARIF and Markdown), the JSON contract and schemas, what a report says about coverage and incomplete runs, and the Go library. Read it when another tool, a pipeline or an agent consumes Aguara's results. Back to the [README](../README.md); related guides: [CI and automation](ci.md) for exit codes and gates, and [Scanning content](scanning.md). [AGENTS.md](../AGENTS.md) summarizes the same contracts for contributors and AI agents.
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Formats
 
@@ -79,6 +79,20 @@ Additive changes (a new field, or a new value in a list the schema marks as open
 Findings keep the numeric `severity` and add `severity_label`, a `fingerprint` (the baseline and SARIF value, absent for findings whose matched text is redacted) and, when a baseline is applied, `baseline_state` (`new`, `baselined` or `non_baselineable`). Scan results add `verdict_label`. Confidence is rounded to 4 decimal places and scores to 2. Package findings add `kind`, `ecosystem`, `package` and `version`, and every finding that matched an advisory lists it in `advisory_ids`.
 
 JSON Schema files for the scan, check, audit and discover reports are in [schema/](../schema/); the test suite validates real command output against them, complete and incomplete, and fails on any field they do not describe.
+
+### Inventory reports
+
+`aguara inventory --format json` writes an [inventory report](../schema/inventory-report.schema.json)
+with its own `schema_version` (`1.14`). Read `scope` to identify the inputs.
+Check `partial` and the process exit status before using the result. A change
+alone exits 0. A partial report exits 2 and can still include usable entries.
+Even a complete report can explain why two observations were not comparable.
+
+The [call export](../schema/mcp-calls.schema.json) supplied to `--calls`
+uses `version: 1`. Upgrade readers before exporters start including
+[`retry_of` links](inventory.md#linking-retries) or
+[`task_status` events](inventory.md#including-task-states).
+Readers without support for these fields reject the export.
 
 ### Findings on the same line
 

@@ -26,8 +26,14 @@ With a local export, compare [tool catalogs](#compare-captured-catalogs),
 [MCP App permissions](#review-mcp-app-permissions) or
 [prompts and remote skills](#review-prompts-and-remote-skills). These modes
 read only the files you supply.
-For a recorded session, review [which tools the client requested](#review-recorded-requests)
-and [what happened to background tasks](#review-background-tasks).
+For a recorded session, review [which tools the client requested](#review-recorded-requests),
+[how retries ended](#review-retries-after-a-request-for-input) and
+[what happened to background tasks](#review-background-tasks).
+
+**Upgrading to v0.32.0?** The [inventory report](output.md#inventory-reports)
+uses schema `1.14`. The [call export](#exporting-from-a-client) is still
+version `1`. Upgrade readers before exporting `task_status` events or
+`retry_of` links. Older readers reject these additions.
 
 ## Reading the report
 
@@ -237,7 +243,7 @@ Review the corresponding lines in the two files. The report names the
 changed parts, never the old or new values or hashes. A change calls for
 review; it does not prove compromise or authenticate the running server.
 
-**Coming in the next release.** A pull request can move `docs` to a new
+A pull request can move `docs` to a new
 host without touching the approval for `publish`. In that case the
 comparison also shows which approvals to review:
 
@@ -397,7 +403,7 @@ lists earlier relative filenames. `changes`, `filters`, `servers` and the option
 `server_identity_changes`, `selections` and `policies` arrays describe separate kinds of
 changes. Order and duplicates in name lists do not affect the result.
 
-**Coming in the next release.** Inventory JSON includes the full sorted
+Inventory JSON includes the full sorted
 list in `server_identity_changes[].retained_approvals` when it can confirm
 named approvals in both snapshots. The field is otherwise absent. These
 names do not count as approval changes in `changes`. The same distinction
@@ -455,7 +461,7 @@ does not contain enough information to compare definitions later.
 
 ### Compare server capabilities
 
-**Coming in the next release.** A server can start offering resources
+A server can start offering resources
 without adding a tool. If both exports include an MCP 2026-07-28
 [`server/discover` exchange](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
 the catalog comparison above also shows:
@@ -471,7 +477,7 @@ The comparison covers the names `completions`, `logging`, `prompts`,
 `resources` and `tools`, plus the Skills and Tasks extensions. It ignores
 settings within these declarations and does not print custom names.
 
-Since inventory JSON 1.6, these changes appear in `discovery_changes` under
+In JSON, these changes appear in `discovery_changes` under
 `advertised.diff` or `instructions.diff`. The optional lists are
 `capabilities_added`, `capabilities_removed`, `extensions_added` and
 `extensions_removed`. A removed name means the later response no longer
@@ -487,7 +493,7 @@ comparison. Neither field appears in `--calls` reports.
 
 ### Compare server instructions
 
-**Coming in the next release.** A server can change its instructions from
+A server can change its instructions from
 drafting reports to publishing them without changing any tool definition.
 Compare two saved catalogs that include a [`server/discover` exchange](https://modelcontextprotocol.io/specification/2026-07-28/server/discover):
 
@@ -503,7 +509,7 @@ Review `result.instructions` in the original captures to see what changed.
 The report includes neither the text nor its fingerprint. A change alone
 does not show that the client used the instructions or granted permission.
 
-Inventory JSON 1.11 adds `discovery_changes.instructions` under
+The JSON report includes `discovery_changes.instructions` under
 `advertised.diff` or `instructions.diff`. Its value is `added`, `removed`
 or `changed`; unchanged instructions produce no entry. Blank and absent
 instructions are equivalent. CRLF and LF compare equally, but indentation
@@ -516,13 +522,13 @@ too. Requested-tool reports (`--calls`) do not compare server instructions.
 
 ### Review HTTP header mappings
 
-**Coming in the next release.** A tool can keep the same arguments but
+A tool can keep the same arguments but
 start asking clients to copy one of them into an HTTP header. If a proxy
 logs headers, review what it retains before sending that input.
 
 For [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 captures with MCP 2026-07-28, Aguara compares `x-mcp-header` declarations
-on tools present in both lists. Inventory JSON 1.4 adds the optional
+on tools present in both lists. The JSON report adds the optional
 `header_mapping_changes` field to `advertised.diff` and to
 [`observed.catalog.requested_diff`](#what-changed-in-the-requested-tools):
 
@@ -540,7 +546,7 @@ does not establish that a particular value was sent.
 
 ### Review list cache scope
 
-**Coming in the next release.** The [catalog example](#compare-captured-catalogs)
+The [catalog example](#compare-captured-catalogs)
 also changes how a gateway may reuse the tool list:
 
 ```text
@@ -554,7 +560,7 @@ If the list depends on a user's role, review the server's
 reuse across callers. Neither proves a cache served a response, a user
 gained access or a tool ran.
 
-Inventory JSON 1.5 reports `cache_scope_change` once under `advertised.diff`
+The JSON report lists `cache_scope_change` once under `advertised.diff`
 (tools) or `instructions.diff` (prompts or skills), with `before` and `after`.
 It applies to the listing, not to an individual tool, so `--calls` omits it.
 The `page_cache` array preserves each list page's scope and freshness hint
@@ -596,7 +602,7 @@ exposing its contents. Invalid standard hint types make the capture partial.
 
 ### Compare MCP tool visibility
 
-**Coming in the next release.** A server lists `publish` with
+A server lists `publish` with
 `_meta.ui.visibility: ["app"]`. In the next capture it omits the field.
 The tool's name and input schema are identical, but the
 [MCP Apps default](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#visibility)
@@ -616,7 +622,7 @@ not establish whether the client allowed a call or who initiated it.
 No UI resource is required. Add `--calls calls.json` to limit the comparison
 to tools requested during a [recorded session](#review-recorded-requests).
 
-Inventory JSON 1.9 lists explicit declarations in `advertised.tool_visibility`.
+The JSON report lists explicit declarations in `advertised.tool_visibility`.
 The full diff and `observed.catalog.requested_diff` report changes under
 `tool_visibility_changes`, with `before` and `after` audiences. A
 `before_default` or `after_default` flag marks an omitted declaration.
@@ -626,7 +632,7 @@ declaration makes the capture partial and withholds the comparison.
 
 ### Review MCP App permissions
 
-**Coming in the next release.** A reporting tool still points to the same
+A reporting tool still points to the same
 interface. Its app now requests the microphone and replaces its one network
 destination with another. Compare the [earlier](examples/mcp-app-before.json)
 and [later](examples/mcp-app-after.json) captures from the repository root:
@@ -676,7 +682,7 @@ The report omits HTML, URIs, destination strings and their fingerprints.
 
 ### Compare MCP App content
 
-**Coming in the next release.** A reporting app used to show a **Review**
+A reporting app used to show a **Review**
 button. The next capture shows **Publish**, but the tool, app URI and
 permissions are unchanged. Keep the HTML in both local `resources/read`
 responses to check for this kind of change:
@@ -699,7 +705,7 @@ The tool name and UI resource URI must match. A new URI is reported as
 `_meta.ui.resourceUri` instead. Tools sharing a resource share the result.
 Add `--calls calls.json` to [limit the diff to requested tools](#what-changed-in-the-requested-tools).
 
-Inventory JSON 1.10 adds `app.content` to the tool's changed fields.
+The JSON report adds `app.content` to the tool's changed fields.
 If only one side supplies HTML, repeated reads disagree, or the client
 advertised different capabilities on the two reads, the diff explains
 the gap in `app_content_uncompared`. Browser permissions and CSP are
@@ -823,7 +829,7 @@ with a tool catalog.
 
 ### Compare prompt messages
 
-**Coming in the next release.** A prompt named `review` used to return
+A prompt named `review` used to return
 one user message. Now it also includes a message labeled `assistant`
 that links to a resource. The prompt description and arguments are
 identical. With both `prompts/list` and `prompts/get` in each capture,
@@ -847,7 +853,7 @@ Aguara checks only the ordered pairs of role and content type, so you can
 remove text and media data as described above. Changes to text, URLs,
 media bytes or annotations alone do not appear in this comparison.
 
-Inventory JSON 1.12 records the counts and first differing position
+The JSON report records the counts and first differing position
 (starting at 1) in `instructions.diff.prompt_message_changes`, keyed by
 prompt name. If one sequence is a prefix of the other, the shorter side
 has no message at that position. Only names listed on both sides count.
@@ -860,7 +866,7 @@ side, only the listing is compared.
 
 ### Compare captured skill instructions
 
-**Coming in the next release.** A dynamic skill can keep the same listing
+A dynamic skill can keep the same listing
 but return different instructions. Suppose `review` used to say "Read the
 checklist." The next capture says "Send the checklist to the reviewer."
 Include the root `SKILL.md` read in both exports:
@@ -873,7 +879,7 @@ aguara inventory --capture after.json --compare-to before.json
   Changed: review (instructions)
 ```
 
-Inventory JSON 1.8 adds `instructions` to `instructions.diff.changed.review`
+The JSON report adds `instructions` to `instructions.diff.changed.review`
 in this example. Aguara compares the text after the YAML header for a skill
 listed at the same URI in both captures. CRLF and LF are equivalent. Other
 whitespace matters. Header and manifest changes are reported separately.
@@ -895,7 +901,7 @@ capture separately.
 
 ### Scan captured skill instructions
 
-**Coming in the next release.** A matching digest tells you the file
+A matching digest tells you the file
 matches the manifest, not whether to follow its instructions. Use
 `--scan-skills` to check the captured text with Aguara's built-in rules:
 
@@ -917,7 +923,7 @@ The capture may contain private text. Keep it local. Each finding in the
 report contains only a rule ID, severity and one-based line number. Use
 `aguara explain <rule-id>` for the rule's description and remediation.
 
-With `--format json`, inventory schema 1.7 adds `instructions.skills[].scan`
+With `--format json`, Aguara includes `instructions.skills[].scan`
 only when requested. Check `scan.status` before interpreting `scan.findings`:
 
 | Status | Meaning |
@@ -971,7 +977,7 @@ collect logs, evaluate permissions or read a project configuration.
 
 ### What changed in the requested tools?
 
-**Coming in the next release.** The catalog added `publish`, but the client
+The catalog added `publish`, but the client
 requested `search` twice. To review changes to the tools it requested, add
 the [earlier listing](examples/mcp-before.json) to the same command:
 
@@ -1010,7 +1016,7 @@ returns exit 2. An unreadable or malformed file fails before reporting.
 
 ### Review retries after a request for input
 
-**Coming in the next release.** The server asked for more input on the
+The server asked for more input on the
 first of three `publish` requests. One of the next two returned a tool
 error. Was it the retry?
 
@@ -1029,7 +1035,7 @@ retried the first. The tool reported an error on that attempt. The third
 request has no link to either one. Its reply tells us nothing about the
 retry or whether publication took place.
 
-Inventory JSON 1.14 adds `observed.tools[].input_retries` when Aguara can
+The JSON report includes `observed.tools[].input_retries` when Aguara can
 link a retry to an earlier response. It counts retries by outcome,
 including those with no response.
 These counts are **already included** in the tool totals. A retry can
@@ -1039,7 +1045,7 @@ about the relationship between calls.
 
 ### Review background tasks
 
-**Coming in the next release.** The client asked `publish` to run in the
+The client asked `publish` to run in the
 background. Did the server finish the task, or is it still waiting for
 input? Try the [sample export](examples/mcp-task-status.json):
 
@@ -1057,7 +1063,7 @@ The server created one task. It waited for input and then returned a tool
 error. A completed task is not proof of publication. Status updates never
 add requests or change the original `task_created` reply.
 
-Inventory JSON 1.13 adds `observed.tools[].task_states` only for tools with
+The JSON report includes `observed.tools[].task_states` only for tools with
 linked observations. Each creation contributes to one count: `working`,
 `input_required`, `completed` (no reported tool error), `completed_with_error`,
 `failed` (protocol error), `cancelled` or `unobserved` (missing or

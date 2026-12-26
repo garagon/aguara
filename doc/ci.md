@@ -2,7 +2,7 @@
 
 This guide covers running Aguara as a gate: failure thresholds, exit codes, baselines for existing projects, the GitHub Action, the workflow and commit hook that `aguara init` writes, and the pre-commit framework hooks. Read it when you add Aguara to a pipeline or a commit workflow. Back to the [README](../README.md); related guides: [Scanning content](scanning.md#project-policy-and-the-trust-boundary) for the trust boundary, [Reports and integrations](output.md) for SARIF and JSON, and [Configuration](configuration.md).
 
-This guide covers Aguara v0.31.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
+This guide covers Aguara v0.32.0. For other versions, check the [changelog](../CHANGELOG.md) and `aguara <command> --help`.
 
 ## Run the audit before anything else
 
@@ -38,6 +38,9 @@ Error: findings exceed severity threshold: 1 package finding (1 CRITICAL) at or 
 
 An incomplete run still writes its report (see [Incomplete results](output.md#incomplete-results)). Each command's `--help` lists its exit codes.
 
+For [MCP inventory comparisons](output.md#inventory-reports), changes alone
+exit 0. Inspect the diff before approving a change. A partial inventory exits 2.
+
 A scan that matches no files reports that nothing was scanned and exits 0. Add `--fail-on-empty` to a `scan` gate so a mistyped path or an empty change set fails the step with exit code 2 instead.
 
 ## Baselines for existing projects
@@ -56,11 +59,11 @@ Baseline-matched content findings remain visible but do not fail the gate. New f
 The Action runs a content scan, not the combined package audit. Pin both the Action, to a release tag or its commit SHA, and its binary:
 
 ```yaml
-- uses: garagon/aguara@v0.31.0
+- uses: garagon/aguara@v0.32.0
   with:
     path: .
     fail-on: high
-    version: v0.31.0
+    version: v0.32.0
 ```
 
 `garagon/aguara@v1` is a moving alias that follows the newest release; it remains for workflows written when the README recommended it. It is not a stability promise: while Aguara is 0.x, a release can change findings, severities and gates, and `@v1` picks those changes up. With `@v1`, the `version` input must be v0.28.0 or later, because the Action passes `--project-policy ignore`, which earlier releases reject.
@@ -94,7 +97,7 @@ For the [pre-commit](https://pre-commit.com) framework, the repository provides 
 ```yaml
 repos:
   - repo: https://github.com/garagon/aguara
-    rev: v0.31.0
+    rev: v0.32.0
     hooks:
       - id: aguara
 ```

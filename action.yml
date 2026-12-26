@@ -94,7 +94,7 @@ runs:
         # Anything that isn't a semver tag (vX.Y.Z) or a 40-char SHA is
         # rejected so we never fetch install.sh from a mutable ref
         # like `main`, `v1`, or `@branch-name`.
-        DEFAULT_REF="v0.31.0"
+        DEFAULT_REF="v0.32.0"
         INSTALL_REF="${INSTALL_SCRIPT_REF:-${ACTION_REF:-$DEFAULT_REF}}"
         # `@v1` is the alias the release workflow moves to each new release,
         # so this file is that release's and DEFAULT_REF names it: use it

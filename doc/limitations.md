@@ -11,6 +11,7 @@ This page lists what an Aguara result does and does not tell you. Read it before
 
 ## Where each guide states its limits
 
+- [MCP inventory](inventory.md) compares declarations and local exports. A listed tool may never be requested, and a request does not prove approval or success. Check [which comparisons were possible](inventory.md#when-a-comparison-is-withheld) before treating an empty diff as evidence of no change.
 - Package checks find known malicious releases, not CVEs, and match exact versions, every-version advisories and npm ranges only; the snapshot is not a complete inventory of malicious packages. See [How versions are matched](packages.md#how-versions-are-matched) and [Threat intelligence](packages.md#threat-intelligence).
 - Dependency files Aguara does not parse are not checked. See [Files that are not evaluated](packages.md#files-that-are-not-evaluated).
 - Behavior checks are bounded code analysis and heuristics, not whole-program dataflow, and a missing npm or pnpm setting does not prove the effective configuration is secure. See [How content is analyzed](scanning.md#how-content-is-analyzed).

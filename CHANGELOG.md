@@ -5,106 +5,86 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-26
+
+A pull request changes the host behind an MCP server called `docs`.
+The project still approves `publish`. Run
+`aguara inventory ./after --compare-to ./before` to see which approvals
+stayed in place when the destination changed. Neither URL is printed.
+
+For a recorded session, [compare the tools the client requested](doc/inventory.md#what-changed-in-the-requested-tools)
+with two saved listings. In the example, the client never asks for the new
+`publish` tool. It asks for `search` twice. That tool now maps two inputs
+to HTTP headers. The report tells you where to look without claiming the
+client sent either value. Aguara reads local files and never contacts the
+server.
+
 ### Added
 
-- When an MCP server changes target, `aguara inventory --compare-to` now
-  shows which tools the same file still explicitly approves. For example,
-  a reviewer can see that `publish` remains approved after `docs` moves to
-  a different host. This covers Codex, Kiro, Cline and GitLab Duo.
-  Inventory JSON adds the optional `retained_approvals` list to server
-  identity changes. These are not new approvals or evidence of tool use.
-- `aguara inventory --capture` can show which browser permissions an MCP
-  App requests and which Content Security Policy lists changed, even when
-  the tool definition and app URI stay the same. Supply the captured
-  resource reads after the tool list. No HTML or destination is printed.
-  Inventory JSON adds optional app policy summaries and comparison details.
-- With `aguara inventory --calls` and `--capture`, pass an earlier tool list
-  to `--compare-to` to review changes only to tools the client requested.
-  Inventory JSON includes `observed.catalog.requested_diff`.
-- MCP inventory comparisons now show when an existing tool starts or stops
-  mapping an input to an HTTP header, or switches headers for the same input.
-  Inventory JSON 1.4 adds `header_mapping_changes` to full and requested-tool
-  comparisons. Counts describe the server's declarations, not data sent by
-  the client. Other report versions are unchanged.
-- `aguara inventory --capture ... --compare-to ...` shows when a server
-  starts or stops allowing a cached list of tools, prompts or skills to be
-  shared across callers. Inventory JSON 1.5 adds `cache_scope_change` to
-  full listing comparisons and per-page cache hints to instruction reports.
-- Compare two MCP captures to see which capabilities and extensions a
-  server started or stopped advertising, even when the tools stayed the
-  same. Inventory JSON 1.6 reports these changes separately from tool,
-  prompt and skill changes. If discovery is available on only one side or
-  the client advertised different capabilities, Aguara explains why it
-  skipped that part of the comparison.
-- `aguara inventory --capture skills.json --scan-skills` checks the
-  instructions in each captured `SKILL.md` even when its digest matches
-  the server's manifest. Inventory JSON 1.7 distinguishes a missing read
-  from a scan with no findings. Findings include the rule ID, severity
-  and line, without reproducing instructions or credentials.
-- Compare two MCP captures to see which remote skills returned different
-  instructions even when the server's listing stayed the same. Inventory
-  JSON 1.8 reports `instructions` under the skill's changed fields.
-  If only one capture contains the document or the client advertised
-  different capabilities on the reads, `skill_bodies_uncompared` explains
-  why the bodies were not compared.
-- `aguara inventory` shows when an MCP tool previously listed only for
-  an app becomes visible to the model, including when the server drops
-  the restriction. Inventory JSON 1.9 adds `tool_visibility` to captured
-  listings and `tool_visibility_changes` to full and requested-tool
-  comparisons. Visibility describes the listing, not a permission grant.
-- Compare two MCP tool captures to see when the same app URI returned
-  different HTML, even if the tool definition and browser permissions
-  stayed the same. Inventory JSON 1.10 reports `app.content` separately
-  from policy changes and explains gaps in `app_content_uncompared`.
-  The comparison works offline without rendering or printing the HTML.
-- `aguara inventory --compare-to` reports changes to the instructions an
-  MCP server gives the client, even when the tool list stays the same.
-  Inventory JSON 1.11 adds `discovery_changes.instructions` for comparable
-  `server/discover` responses. The report identifies additions, removals
-  and edits without exposing the instructions or their fingerprints.
-- Compare the replies to an MCP prompt even if its listing stayed the same.
-  `aguara inventory` shows the first change in message role or content type
-  and the message counts, without printing or comparing the payloads.
-  Inventory JSON 1.12 adds `prompt_message_changes` and
-  `prompt_messages_uncompared` to explain changes and gaps in the captures.
-- `aguara inventory --calls` shows the last recorded state of background
-  tasks when the export includes MCP task observations. A task that
-  completes with a tool error is distinct from a protocol failure.
-  Inventory JSON 1.13 adds optional `task_states` per tool without counting
-  status checks as new tool requests.
-- `aguara inventory --calls` shows how a retry ended after an MCP server
-  asked for input. Inventory JSON 1.14 adds `input_retries` for attempts
-  the exporter explicitly links to an earlier `input_required` reply.
-  The breakdown is part of the existing request count, not an extra call.
+- **Retained approvals.** For Codex, Kiro, Cline and GitLab Duo, server
+  identity changes include the named tools explicitly approved in both
+  copies of the same file. These are separate from new grants.
+- **Tool exposure.** Compare HTTP header mappings and changes in visibility
+  to the app or the model. With `--calls`, `--capture` and `--compare-to`,
+  narrow the comparison to requested tools, including failed requests.
+- **Server behavior.** Compare advertised capabilities and extensions,
+  server instructions and the cache scope of tool, prompt and skill lists.
+  For captured prompt replies, see where the sequence of message roles or
+  content types first changed. Prompt text is neither compared nor printed.
+- **MCP Apps.** Review browser permission requests and Content Security
+  Policy changes. Captured resource reads also reveal changed HTML at the
+  same URI, independently of policy changes. Aguara never renders the app.
+- **Remote skills.** Compare captured instructions even when a listing is
+  unchanged. Use `--scan-skills` on one capture to check the root `SKILL.md`
+  even if its digest matches the manifest. A missing read is distinct from
+  a clean scan. Findings contain only a rule ID, severity and line.
+- **Retries and background tasks.** `--calls` breaks down retries explicitly
+  linked to an `input_required` reply and reports the last observed task
+  state. A retry is one of the recorded requests. Status updates add none.
+  A task that completed with a tool error is distinct from a protocol failure.
 
 ### Changed
 
-- MCP listings with conflicting cache scopes across pages now return a
-  partial report (exit 2) without a comparison. Different page lifetimes
-  are valid. Aguara reports a partial capture for fractional milliseconds
-  or values outside the safe JSON integer range. It withholds comparisons
-  of versioned listings with ambiguous timestamps.
-- `MCP_009` skips searches for broad permissions when the input lacks
-  character pairs required by the rule. Configuration checks still use the
-  original file, and a request in prose still needs an exact match.
-- When scanning multiple files in the same WebAssembly instance, Aguara
-  reuses the compiled rules until the scan profile or minimum severity changes.
-  Each file still gets its own scan, including any tool-specific exemptions.
-- Toxic-flow checks no longer scan the same text twice to correlate capabilities
-  across files. If Unicode normalization changes the text, each check still
-  uses its original input. On ASCII text, Aguara also skips searches when a
-  required pair of characters is missing. The original expressions still
-  confirm every match.
+- Repeated scans in a WebAssembly instance reuse compiled rules while the
+  profile and minimum severity stay the same. Each file retains its own
+  scan and exemptions.
+- When normalization leaves a file unchanged, toxic-flow checks use one
+  pass for both the file and its contribution to cross-file analysis.
+  Otherwise each check keeps its original input. Toxic-flow and `MCP_009`
+  skip searches when required character pairs are absent. The original
+  expressions still confirm matches.
+- The [verified December 21 snapshot](tools/update-intel/README.md#december-21-2026-refresh)
+  contains 40,354 records and 205,761 all-version entries across eight
+  ecosystems. Of the 281 additional records, 28 npm advisories previously
+  applied to every version and now list specific versions. These counts
+  describe advisory data, not unique packages. The detection catalog stays
+  at 274 rules (193 pattern and 81 analyzer rules).
+- The Docker build and benchmark images use Go 1.27.5.
 
 ### Fixed
 
-- `CRED_021` now reads escaped line breaks inside JSON instructions and tool
-  arguments. It distinguishes "Do not share it" from a request to send a
-  `.env` file, uses the same five-line window as plain text, and reports the
-  line in the original document.
-- Scanning the plain-text description of `CRED_021` no longer triggers
-  `CRED_021` or `MCP_007`. A separate instruction to send the file still
+- `CRED_021` reads escaped line breaks in JSON instructions and tool
+  arguments. It uses the same five-line window as plain text, distinguishes
+  warnings from requests to send a `.env` file and reports the original
+  source line.
+- Quoting the plain-text description of `CRED_021` no longer triggers
+  `CRED_021` or `MCP_007`. A separate request to send the file still
   triggers detection, even on the same line.
+
+### Upgrade Notes
+
+- [Inventory JSON](schema/inventory-report.schema.json) moves from `1.0`
+  to `1.14`. The other report versions are unchanged. A missing comparison
+  is not evidence that nothing changed. Check `partial`, exit status and
+  the [comparison limits](doc/inventory.md#when-a-comparison-is-withheld).
+- The [call export](schema/mcp-calls.schema.json) remains version `1`.
+  Upgrade readers before exporters add `task_status` events or `retry_of`
+  links. Older readers reject them. Both require `protocol_version`
+  `2026-07-28`.
+- Conflicting cache scopes across pages, fractional millisecond lifetimes
+  and values outside the safe JSON integer range produce a partial report
+  (exit 2) without a comparison. Page lifetimes may differ. Aguara withholds
+  comparisons of versioned listings with ambiguous timestamps.
 
 ## [0.31.0] - 2026-12-17
 
