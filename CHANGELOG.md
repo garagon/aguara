@@ -7,6 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Review a Skill and its helpers together in memory with [`ScanBundle`](doc/output.md#scan-related-files-in-memory)
+  in Go or [`aguaraScanBundle`](cmd/wasm/README.md#scanning-multiple-files)
+  in a browser. A helper can send a report even when the instructions only
+  ask for a summary. The scanner can now connect the two without writing the
+  files to disk or running the helper.
 - [Reproduce the browser scanner](cmd/wasm/README.md#reproduce-a-browser-build)
   from a release tag and its commit. The local build pairs the module with
   its Go runtime and includes checksums for both.

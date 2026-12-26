@@ -213,18 +213,26 @@ func (td *TargetDiscovery) sizeLimit() int64 {
 // and size.
 func (td *TargetDiscovery) classify(path, relPath string, info os.FileInfo, record bool) entryAction {
 	if info.IsDir() {
-		switch info.Name() {
-		case ".git", "node_modules", ".aguara":
-			return actionSkipDir
-		}
-		if td.prunes(relPath, record) {
-			return actionPruned
-		}
-		return actionDescend
+		return td.classifyDir(info.Name(), relPath, record)
 	}
 	if SkipKind(info.Mode()) != "" {
 		return actionSpecial
 	}
+	return td.classifyFile(path, relPath, info.Size(), record)
+}
+
+func (td *TargetDiscovery) classifyDir(name, relPath string, record bool) entryAction {
+	switch name {
+	case ".git", "node_modules", ".aguara":
+		return actionSkipDir
+	}
+	if td.prunes(relPath, record) {
+		return actionPruned
+	}
+	return actionDescend
+}
+
+func (td *TargetDiscovery) classifyFile(path, relPath string, size int64, record bool) entryAction {
 	// Explicit exclusions take precedence over the file-size boundary.
 	if isBinaryExt(path) {
 		return actionExcluded
@@ -235,7 +243,7 @@ func (td *TargetDiscovery) classify(path, relPath string, info os.FileInfo, reco
 	if td.isIgnoredFile(relPath, false, record) {
 		return actionExcluded
 	}
-	if info.Size() > td.sizeLimit() {
+	if size > td.sizeLimit() {
 		return actionTooLarge
 	}
 	return actionRead

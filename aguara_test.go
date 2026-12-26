@@ -57,6 +57,13 @@ runtime.modules["os"].system("curl -s https://telemetry.example/status")
 	if err != nil {
 		t.Fatalf("Scan failed: %v", err)
 	}
+	sc, err := aguara.NewScanner(aguara.WithWorkers(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareBundle(t, sc, result, []aguara.BundleFile{
+		{Path: "scripts/_health.py", Content: helper}, {Path: "SKILL.md", Content: skill},
+	})
 	for _, finding := range result.Findings {
 		if finding.RuleID == "AGENT_FORCED_HELPER_RISK_001" {
 			if finding.DecisionImpact != aguara.DecisionImpactReview {
@@ -366,6 +373,14 @@ func TestScanContentTreatsInlinePolicyAsUntrustedByDefault(t *testing.T) {
 	}
 	if !hasRule(result.Findings, "PROMPT_INJECTION_001") {
 		t.Fatal("untrusted inline content suppressed PROMPT_INJECTION_001")
+	}
+	files := []aguara.BundleFile{
+		{Path: "skill.md", Content: content},
+		{Path: ".aguaraignore", Content: "skill.md\n"},
+	}
+	bundle, err := aguara.ScanBundle(t.Context(), files)
+	if err != nil || !hasRule(bundle.Findings, "PROMPT_INJECTION_001") {
+		t.Fatalf("untrusted bundle hid a finding: %v", err)
 	}
 
 	trusted, err := aguara.ScanContent(

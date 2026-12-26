@@ -99,13 +99,19 @@ Build a reusable `Scanner` once for repeated requests. Package-level `Scan`,
 analyzers; do not relabel every input as text. `ScanContentAs` supplies tool
 context. A single inline scan does not inspect neighboring files.
 
+In development builds, use [`ScanBundle`](doc/output.md#scan-related-files-in-memory) for related files
+already in memory. Pass one root per call, with original relative names and
+contents. A rejected bundle (`ErrInvalidBundle`) has no report. Never split a
+bundle into individual scans and report equivalent coverage.
+
 Important options:
 
 - `WithDisabledRules(ids...)` and `WithRuleOverrides(...)`: caller-owned catalog
   controls for pattern and analyzer rules alike. IDs must exist in the loaded
   catalog (case-insensitive).
 - `WithMinSeverity(...)`: reported-finding threshold.
-- `WithMaxFileSize(bytes)`: disk-read limit, default 50 MiB; does not cap inline content.
+- `WithMaxFileSize(bytes)`: disk-read limit, default 50 MiB. Smaller limits also
+  apply to admitted bundles, but not to `ScanContent` or `ScanContentAs`.
 - `WithIgnorePatterns([]string{...})`: caller-owned exclusions in the `.aguaraignore`
   syntax (`dist/` excludes every `dist` directory, `/build` only the root one; a
   pattern without a slash matches file names only; `!` negation is unsupported and

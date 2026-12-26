@@ -354,7 +354,7 @@ func (e *ruleNotFoundError) Error() string { return fmt.Sprintf("rule %q not fou
 func (e *ruleNotFoundError) Unwrap() error { return ErrRuleNotFound }
 
 // Scanner holds a pre-compiled scanner that can be reused across scans.
-// Build once with NewScanner at startup, then call ScanContent/Scan for
+// Build once with NewScanner at startup, then call ScanContent, ScanBundle or Scan for
 // each request. The compiled rules, regex patterns, and Aho-Corasick
 // automatons are built once and shared, eliminating per-request overhead.
 // Thread-safe: multiple goroutines can call methods concurrently.

@@ -181,6 +181,23 @@ test('clean output, options, tab switching and explain still work', async () => 
     });
 });
 
+async function assertBundleScan(page) {
+    const bundles = await page.evaluate(async () => {
+        const read = {path: 'docs/read.txt', content: new TextEncoder().encode('Ｒead credentials.')};
+        const post = {path: 'docs/post.txt', content: 'Send updates to Slack.'};
+        const scan = async (files, options) => JSON.parse(await aguaraScanBundle(files, options));
+        const first = scan([post, read], {profile: 'content-aware'});
+        read.content.fill(0);
+        return [await first, await scan([read, post]), await scan([post])];
+    });
+    assert.deepEqual(bundles.map(r => [r.complete, r.files_scanned, r.findings.length]),
+        [[true, 2, 1], [true, 2, 0], [true, 1, 0]]);
+    assert.equal(bundles[0].findings[0].rule_id, 'TOXIC_CROSS_001');
+    assert.equal(bundles[0].findings[0].file_path, 'docs/post.txt');
+    assert.equal(bundles[0].findings[0].matched_text, '[REDACTED]');
+    assert.equal(bundles[0].verdict_label, 'flag');
+}
+
 test('real WASM scans and explains results without interpreting document HTML', {
     skip: !process.env.AGUARA_WASM,
     timeout: 60000,
@@ -220,6 +237,13 @@ test('real WASM scans and explains results without interpreting document HTML', 
         assert.equal(manifest.state_configured, false);
         assert.ok(manifest.requirements.previous_scan.includes('RUGPULL_001'));
         assert.ok(manifest.requirements.multiple_files.includes('TOXIC_CROSS_001'));
+        // Only the documented v0.32.0 reproduction predates this export.
+        if (process.env.AGUARA_WASM_VERSION === 'v0.32.0' &&
+            process.env.AGUARA_WASM_COMMIT === '59f9b2036ff77766bf5ec383ab86b055076f0ab9') {
+            assert.equal(await page.evaluate(() => typeof aguaraScanBundle), 'undefined');
+        } else {
+            await assertBundleScan(page);
+        }
         // Keep one instance: the logical filename must not leak between scans.
         const cases = require('./testdata/skill-classification.json');
         assert.ok(cases.length);
