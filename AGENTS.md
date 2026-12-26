@@ -103,6 +103,9 @@ In development builds, use [`ScanBundle`](doc/output.md#scan-related-files-in-me
 already in memory. Pass one root per call, with original relative names and
 contents. A rejected bundle (`ErrInvalidBundle`) has no report. Never split a
 bundle into individual scans and report equivalent coverage.
+Check [`result.Evaluation`](doc/output.md#evaluation-coverage) for unresolved
+helper links and actual monitor comparisons. A completed scan can lack either
+input. Older results have no such field; treat that as unknown.
 
 Important options:
 

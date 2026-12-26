@@ -198,9 +198,19 @@ async function assertBundleScan(page) {
     assert.equal(bundles[0].findings[0].matched_text, '[REDACTED]');
     assert.equal(bundles[0].findings[0].skill_action, undefined);
     assert.equal(bundles[0].verdict_label, 'flag');
+    assert.deepEqual(bundles.map(r => r.evaluation.cross_file.flow_directories), [1, 1, 0]);
+    assert.deepEqual(bundles[0].evaluation.history, {status: 'not_configured', compared: 0, without_previous: 0});
 
     const files = require('./testdata/report-bundle.json');
     const report = await page.evaluate(async input => JSON.parse(await aguaraScanBundle(input)), files);
+    assert.equal(report.evaluation.cross_file.skill_helpers, 1);
+    const alone = await page.evaluate(async f => JSON.parse(await aguaraScanContent(f.content, f.path)), files[1]);
+    assert.equal(alone.complete, true);
+    assert.deepEqual(alone.evaluation.cross_file, {
+        status: 'no_scope', flow_directories: 0, skipped_flow_directories: 0,
+        skill_helpers: 0, unresolved_skill_helpers: 1,
+    });
+    assert.equal(alone.findings.some(f => f.skill_action), false);
     const hit = report.findings.find(f => f.rule_id === 'AGENT_HIDDEN_HELPER_ACTION_001');
     assert.ok(hit);
     assert.equal(hit.matched_text, '[REDACTED]');

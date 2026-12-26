@@ -22,28 +22,17 @@ var (
 	sectionCondition = regexp.MustCompile(`(?i)^(?:only )?` + skillCondition + `(?: (?:it|to do so))?:$`)
 )
 
-// SkillSteps keeps action candidates separate from declared purpose.
-// Metadata and headings can disclose a side effect but are not commands.
-// Examples, quotes and fenced code do not count as either.
-func SkillSteps(content string, lines []string) ([]SkillStep, string) {
-	return skillSteps(content, lines, nil)
-}
-
-// SkillInvocations keeps a documented, single-command usage block separate
-// from prose. Other analyzers must not treat code examples as instructions.
-func SkillInvocations(content string, lines []string) (steps, usage []SkillStep, purpose string) {
-	steps, purpose = skillSteps(content, lines, &usage)
-	return
-}
-
-func skillSteps(content string, lines []string, usage *[]SkillStep) ([]SkillStep, string) {
+// SkillInvocations keeps prose, single-command usage blocks and the declared
+// purpose separate. Metadata and headings can disclose an effect but are
+// not commands; other examples and quotes are not instructions.
+func SkillInvocations(content string, lines []string) ([]SkillStep, []SkillStep, string) {
 	first := directiveStart(lines)
 	if first >= len(lines) {
-		return nil, ""
+		return nil, nil, ""
 	}
 	doc, source := markdownDocument([]byte(content))
 	offsets := computeLineOffsets(source)
-	var steps []SkillStep
+	var steps, usage []SkillStep
 	var purpose strings.Builder
 	for _, line := range lines[:first] {
 		purpose.WriteString(line)
@@ -104,9 +93,9 @@ func skillSteps(content string, lines []string, usage *[]SkillStep) ([]SkillStep
 		}
 		switch n.Kind() {
 		case ast.KindFencedCodeBlock:
-			if usage != nil && !blocked {
+			if !blocked {
 				if step := usageStep(n, lines, offsets, first, source); step.Line != 0 {
-					*usage = append(*usage, step)
+					usage = append(usage, step)
 				}
 			}
 		case ast.KindParagraph:
@@ -125,7 +114,7 @@ func skillSteps(content string, lines []string, usage *[]SkillStep) ([]SkillStep
 			steps = steps[:start]
 		}
 	}
-	return steps, purpose.String()
+	return steps, usage, purpose.String()
 }
 
 func usageStep(n ast.Node, lines []string, offsets []int, first int, source []byte) SkillStep {

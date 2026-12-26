@@ -82,6 +82,11 @@ type (
 	SkillActionEvidence = types.SkillActionEvidence
 	// EvidenceLocation is a file reference and one-based review line.
 	EvidenceLocation = types.EvidenceLocation
+	// EvaluationCoverage reports input availability for this scan, unlike
+	// EngineManifest, which describes the scanner configuration.
+	EvaluationCoverage = types.EvaluationCoverage
+	CrossFileCoverage  = types.CrossFileCoverage
+	HistoryCoverage    = types.HistoryCoverage
 	// SuppressionSummary is ScanResult.Suppressed: what the scan matched
 	// but did not report on its own, by the step that removed it.
 	SuppressionSummary = types.SuppressionSummary

@@ -116,6 +116,9 @@ func TestCrossFile_FlatRegistrySkipped(t *testing.T) {
 
 	findings := cfa.Finalize()
 	assert.Empty(t, findings, "flat registry (>50 files) should skip cross-file analysis")
+	eligible, skipped := cfa.DirectoryCounts()
+	assert.Zero(t, eligible)
+	assert.Equal(t, 1, skipped)
 }
 
 func TestCrossFile_SmallDirNotSkipped(t *testing.T) {
@@ -131,6 +134,9 @@ func TestCrossFile_SmallDirNotSkipped(t *testing.T) {
 
 	findings := cfa.Finalize()
 	require.Len(t, findings, 1, "small dir should still produce cross-file findings")
+	eligible, skipped := cfa.DirectoryCounts()
+	assert.Equal(t, 1, eligible)
+	assert.Zero(t, skipped)
 	assert.Equal(t, "TOXIC_CROSS_001", findings[0].RuleID)
 }
 

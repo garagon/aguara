@@ -457,6 +457,9 @@ type ScanResult struct {
 	// empty result is distinguishable from a clean one; it is omitted
 	// when nil, which keeps existing library results unchanged.
 	Coverage *ScanCoverage `json:"coverage,omitempty"`
+	// Evaluation records the inputs available to correlation and monitoring
+	// in this run. It is absent from older reports and pre-scan failures.
+	Evaluation *EvaluationCoverage `json:"evaluation,omitempty"`
 	// Suppressed counts what the scan evaluated but did not report as a
 	// separate finding, so a short report is distinguishable from one where
 	// filters removed findings. Set by the scanner.
@@ -560,6 +563,44 @@ const (
 	ScanScopeAuto    = "auto"    // auto-discovered MCP client configurations
 	ScanScopeStdin   = "stdin"   // content read from standard input
 )
+
+// EvaluationCoverage describes input availability, not findings or approvals.
+// Read Incomplete, Errors and Skipped independently.
+type EvaluationCoverage struct {
+	CrossFile CrossFileCoverage `json:"cross_file"`
+	History   HistoryCoverage   `json:"history"`
+}
+
+// CrossFileCoverage counts eligible directories and distinct local links
+// per Skill, not rule matches. A single file can still name missing helpers.
+type CrossFileCoverage struct {
+	Status                 string `json:"status"`
+	FlowDirectories        int    `json:"flow_directories"`
+	SkippedFlowDirectories int    `json:"skipped_flow_directories"`
+	SkillHelpers           int    `json:"skill_helpers"`
+	UnresolvedSkillHelpers int    `json:"unresolved_skill_helpers"`
+}
+
+// HistoryCoverage counts non-empty targets checked against monitor state.
+// An unchanged hash is a comparison. A first observation is not one.
+type HistoryCoverage struct {
+	Status          string `json:"status"`
+	Compared        int    `json:"compared"`
+	WithoutPrevious int    `json:"without_previous"`
+}
+
+// Summarize derives a status only from successful lookups. When no targets
+// were observed, retain the configured status (including load failures).
+func (h *HistoryCoverage) Summarize() {
+	switch {
+	case h.Compared > 0 && h.WithoutPrevious > 0:
+		h.Status = "partial"
+	case h.Compared > 0:
+		h.Status = "compared"
+	case h.WithoutPrevious > 0:
+		h.Status = "no_previous"
+	}
+}
 
 // ScanCoverage states what a content scan evaluated.
 type ScanCoverage struct {
@@ -718,18 +759,21 @@ func (r ScanResult) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON reads what MarshalJSON writes, so a decoded report of an
 // incomplete scan stays incomplete ("complete": false sets Incomplete)
 // and duration_ms becomes Duration again. A report without "complete",
-// from an older version, decodes as complete.
+// from an older version, decodes as complete. An absent "evaluation"
+// means unknown, even when the caller reuses a destination.
 func (r *ScanResult) UnmarshalJSON(data []byte) error {
 	type Alias ScanResult
 	aux := struct {
 		*Alias
-		Complete   *bool `json:"complete"`
-		DurationMS int64 `json:"duration_ms"`
+		Complete   *bool               `json:"complete"`
+		DurationMS int64               `json:"duration_ms"`
+		Evaluation *EvaluationCoverage `json:"evaluation"`
 	}{Alias: (*Alias)(r)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	r.Incomplete = aux.Complete != nil && !*aux.Complete
+	r.Evaluation = aux.Evaluation
 	r.Duration = time.Duration(aux.DurationMS) * time.Millisecond
 	return nil
 }

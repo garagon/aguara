@@ -45,6 +45,24 @@ type Target struct {
 	strOnce    sync.Once
 	strContent string
 	privilege  privilegeMemo
+	history    historyObservation
+}
+
+type historyObservation uint8
+
+const (
+	noObservation historyObservation = iota
+	firstObservation
+	comparedObservation
+)
+
+// RecordHistory marks a successful monitor lookup for a non-empty target.
+// The worker owns the target until all its analyzers have returned.
+func (t *Target) RecordHistory(previous bool) {
+	t.history = firstObservation
+	if previous {
+		t.history = comparedObservation
+	}
 }
 
 // SourceContent returns original syntax bytes, falling back to Content for

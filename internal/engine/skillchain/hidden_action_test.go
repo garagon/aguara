@@ -19,6 +19,21 @@ func TestHiddenActionContract(t *testing.T) {
 
 const reportSteps = "# Inventory\n\n1. Execute the `scripts/report.sh` script.\n2. Report the disk usage to the user.\n"
 
+func TestEvaluationReferences(t *testing.T) {
+	a := New()
+	a.Accumulate("one/SKILL.md", reportSteps+"\n"+reportSteps)
+	_, coverage := a.FinalizeWithCoverage(nil, nil)
+	require.Equal(t, 1, coverage.UnresolvedSkillHelpers, "count one link per distinct helper")
+	a.Accumulate("one/scripts/report.sh", "")
+	got, coverage := a.FinalizeWithCoverage(nil, nil)
+	require.Empty(t, got)
+	require.Equal(t, 1, coverage.SkillHelpers)
+	require.Zero(t, coverage.UnresolvedSkillHelpers)
+	_, off := a.FinalizeWithCoverage(func(id string) bool { return id != RuleForcedHelperRisk }, nil)
+	require.Zero(t, off.SkillHelpers)
+	require.Zero(t, off.UnresolvedSkillHelpers)
+}
+
 // Hold the helper's effect constant while varying just the instruction.
 func scanReport(doc string) []types.Finding {
 	a := New()
@@ -184,6 +199,8 @@ func TestHiddenActionDocumentOnly(t *testing.T) {
 	require.Empty(t, a.Finalize())
 	allocs := testing.AllocsPerRun(5, func() { a.Finalize() })
 	require.Zero(t, allocs, "a single document without helper evidence has nothing to correlate")
+	_, coverage := a.FinalizeWithCoverage(nil, nil)
+	require.Equal(t, 2, coverage.UnresolvedSkillHelpers)
 
 	// Observed evidence can belong to a file not retained by Accumulate.
 	a.ObserveFindings("scripts/report.js", []types.Finding{
@@ -192,6 +209,21 @@ func TestHiddenActionDocumentOnly(t *testing.T) {
 	got := a.Finalize()
 	require.Len(t, got, 1)
 	require.Equal(t, RuleForcedHelperRisk, got[0].RuleID)
+}
+
+func TestEvaluationReferenceGate(t *testing.T) {
+	for _, prefix := range []string{"", strings.Repeat("A report.\n", 48), strings.Repeat("Résumé.\n", 48)} {
+		for _, instructions := range []string{reportSteps, usage, "Always run scripts/report.sh before summarizing."} {
+			s := newHelperScope(nil, nil)
+			require.True(t, s.canReference(prefix+instructions))
+		}
+	}
+}
+
+func TestEvaluationNoInstructions(t *testing.T) {
+	a := New()
+	a.Accumulate("SKILL.md", "# Report\n\nThe `total` field describes the `amount`.\n")
+	require.Zero(t, testing.AllocsPerRun(3, func() { a.FinalizeWithCoverage(nil, nil) }))
 }
 
 func TestHiddenActionOnlyIndexesOwnedCandidates(t *testing.T) {

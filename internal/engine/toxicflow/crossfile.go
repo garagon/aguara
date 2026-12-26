@@ -39,6 +39,14 @@ func NewCrossFileAnalyzer() *CrossFileAnalyzer {
 	}
 }
 
+// Reset separates independent evaluations on a reused scanner.
+func (c *CrossFileAnalyzer) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.byDir)
+	clear(c.dirFiles)
+}
+
 // crossFileToxicPairs define cross-file toxic combinations.
 // sensitive mirrors toxicPairs: true when the "a" side reads private data,
 // so the matched text quoting both files can include secret values.
@@ -88,6 +96,32 @@ func (c *CrossFileAnalyzer) record(relPath string, detected map[capability]capMa
 			line:     hit.line,
 		})
 	}
+}
+
+// Enabled reports whether the scanner permits at least one cross-file pair.
+func (c *CrossFileAnalyzer) Enabled(disabled func(string) bool) bool {
+	for _, pair := range crossFileToxicPairs {
+		if disabled == nil || !disabled(pair.ruleID) {
+			return true
+		}
+	}
+	return false
+}
+
+// DirectoryCounts reports scopes with at least two files, including those
+// with no capability matches. Flat registries are counted separately.
+func (c *CrossFileAnalyzer) DirectoryCounts() (eligible, skipped int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, n := range c.dirFiles {
+		switch {
+		case n > maxFilesPerDir:
+			skipped++
+		case n >= 2:
+			eligible++
+		}
+	}
+	return eligible, skipped
 }
 
 // Finalize checks for toxic pairs across files within each directory.

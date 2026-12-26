@@ -114,6 +114,7 @@ func (a *Analyzer) Analyze(_ context.Context, target *scanner.Target) ([]types.F
 	}
 
 	// Keep the full hash even when the only change is editorial.
+	target.RecordHistory(exists)
 	hash := fmt.Sprintf("%x", sha256.Sum256(target.Content))
 	warning := numberedWarning(target)
 	a.store.SetObservation(key, hash, warning.digest(hash))

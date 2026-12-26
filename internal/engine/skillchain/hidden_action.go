@@ -174,16 +174,12 @@ func reportReference(step nlp.SkillStep) (string, string) {
 	return "", ""
 }
 
-func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []types.Finding {
+func (c *correlation) hiddenAction(skillPath string, input invocations) []types.Finding {
 	candidates := c.jobs[skillPath]
-	if len(candidates) == 0 || len(doc) > 128<<10 || !strings.Contains(doc, "`") {
+	if len(candidates) == 0 || len(input.steps) == 0 {
 		return nil
 	}
-	steps, purpose := nlp.SkillSteps(doc, lines)
-	if len(steps) == 0 {
-		return nil
-	}
-	purpose = strings.ToLower(purpose)
+	steps, purpose := input.steps, input.purpose
 	d := disclosures(purpose)
 	if d.approval {
 		return nil
@@ -244,7 +240,7 @@ func (c *correlation) hiddenAction(skillPath, doc string, lines []string) []type
 
 // Index a script only under the nearest enclosing SKILL.md. Preserve a
 // nested boundary even if that child has no reporting steps. Only parse
-// Markdown for skills that own a candidate, and scripts for resolved calls.
+// scripts for resolved calls.
 func (c *correlation) indexJobs(skills []string) {
 	if len(skills) == 0 || len(c.files) == len(skills) {
 		return
