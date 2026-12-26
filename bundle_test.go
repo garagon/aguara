@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/garagon/aguara"
+	"github.com/garagon/aguara/discover"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,6 +24,61 @@ func TestEvidenceFileRef(t *testing.T) {
 	for _, invalid := range []string{"", ".", "./name", "one//two", "../one", "a/../b", "/abs", "C:/abs", `a\b`, "x\x00y", "a\nb", "\xff"} {
 		require.Empty(t, aguara.EvidenceFileRef(invalid), "%q", invalid)
 	}
+}
+
+func TestReviewMCPSkillBundlesSeparateRoots(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1))
+	require.NoError(t, err)
+	raw, err := os.ReadFile("doc/examples/mcp-skill-bundle.json")
+	require.NoError(t, err)
+	full, err := discover.ReviewMCPSkillBundles(t.Context(), raw, sc.ScanBundle)
+	require.NoError(t, err)
+	require.False(t, full.Partial)
+	const id = "AGENT_HIDDEN_HELPER_ACTION_001"
+	actions := func(s discover.CapturedSkill) int {
+		total := 0
+		for _, f := range s.Bundle.Findings {
+			if f.RuleID == id {
+				require.Equal(t, aguara.DecisionImpactReview, f.DecisionImpact)
+				require.NotNil(t, f.SkillAction)
+				require.Equal(t, discover.BundleLocation{File: 1, Line: 7}, f.SkillAction.Instruction)
+				require.Equal(t, discover.BundleLocation{File: 2, Line: 2}, f.SkillAction.Effect)
+				total++
+			}
+		}
+		return total
+	}
+	require.Equal(t, 1, actions(full.Instructions.Skills[0]))
+
+	// Give the second Skill the same directive but no helper in its manifest.
+	// It must not borrow a helper from this capture or the previous scan.
+	type object = map[string]any
+	var capture object
+	require.NoError(t, json.Unmarshal(raw, &capture))
+	msg := capture["messages"].([]any)
+	list := msg[1].(object)["result"].(object)
+	skills := list["skills"].([]any)
+	const entry = "skill://summary/SKILL.md"
+	content := msg[3].(object)["result"].(object)["contents"].([]any)[0].(object)["text"].(string)
+	content = strings.Replace(content, "name: inventory", "name: summary", 1)
+	list["skills"] = append(skills, object{"uri": entry, "frontmatter": object{"name": "summary", "description": "Report disk usage."},
+		"resources": []object{{"uri": entry, "size": len(content), "digest": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(content)))}}})
+	meta := msg[2].(object)["params"].(object)["_meta"]
+	capture["messages"] = append(msg, object{"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": object{"uri": entry, "_meta": meta}},
+		object{"jsonrpc": "2.0", "id": 4, "result": object{"resultType": "complete", "ttlMs": 1000, "cacheScope": "private", "contents": []object{{"uri": entry, "text": content}}}})
+	data, err := json.Marshal(capture)
+	require.NoError(t, err)
+	out, err := discover.ReviewMCPSkillBundles(t.Context(), data, sc.ScanBundle)
+	require.NoError(t, err)
+	require.True(t, out.Partial)
+	rows := out.Instructions.Skills
+	require.Len(t, rows, 2)
+	require.Equal(t, 1, actions(rows[0]))
+	require.Equal(t, 0, actions(rows[1]))
+	require.Equal(t, "incomplete", rows[1].Bundle.Status)
+	require.Equal(t, 1, rows[1].Bundle.FilesScanned)
+	require.Equal(t, 1, rows[1].Bundle.UnresolvedSkillHelpers)
+	require.Zero(t, rows[1].Bundle.SkillHelpers)
 }
 
 // Compare the public report, including suppressed rules, evidence and locations.

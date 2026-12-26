@@ -62,7 +62,7 @@ func TestInventoryScanSkillsCLI(t *testing.T) {
 			continue
 		}
 		requireNoUndocumented(t, schema, out)
-		require.Contains(t, text, "\"schema_version\": \"1.14\"")
+		require.Contains(t, text, "\"schema_version\": \"1.15\"")
 		var report struct {
 			Instructions struct {
 				Skills []struct {
@@ -122,5 +122,54 @@ func TestInventoryScanSkillsRequiresSkillCapture(t *testing.T) {
 		{"--capture", "unused", "--compare-to", "unused"}, {"--capture", prompts},
 	} {
 		requireUsageError(t, runCLI(t, append([]string{"inventory", "--scan-skills"}, args...)...), "--scan-skills")
+	}
+}
+
+func TestInventoryScanSkillBundlesCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	schema := filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json")
+	dir := filepath.Join(filepath.Dir(filepath.Dir(schema)), "doc", "examples")
+	sample := filepath.Join(dir, "mcp-skill-bundle.json")
+	const rule = "AGENT_HIDDEN_HELPER_ACTION_001"
+	for _, mode := range [][]string{nil, {"--scan-skills"}} {
+		out, err := runReport(t, append([]string{"inventory", "--capture", sample, "--format", "json"}, mode...)...)
+		require.NoError(t, err)
+		require.NotContains(t, string(out), rule)
+		require.NotContains(t, string(out), `"bundle":`)
+	}
+	for _, format := range []string{"terminal", "json"} {
+		out, err := runReport(t, "inventory", "--capture", sample, "--scan-skill-bundles", "--format", format)
+		require.NoError(t, err)
+		text := string(out)
+		require.Contains(t, text, rule)
+		for _, token := range []string{"skill://", "report.sh", "example.invalid", "sha256:", "matched_text"} {
+			require.NotContains(t, text, token)
+		}
+		if format == "json" {
+			requireNoUndocumented(t, schema, out)
+			require.Contains(t, text, `"schema_version": "1.15"`)
+			require.Contains(t, text, `"skill_helpers": 1`)
+			require.Contains(t, text, `"files_scanned": 2`)
+			require.Contains(t, text, `"action": "send_email"`)
+			require.NotContains(t, text, `"scan":`)
+		} else {
+			require.Contains(t, text, "2/2 files scanned")
+			require.Contains(t, text, "file 1:7")
+			require.Contains(t, text, "file 2:2")
+			require.Contains(t, text, "File 1 is SKILL.md")
+			require.Contains(t, text, "target chosen by the helper")
+		}
+		out, err = runReport(t, "inventory", "--capture", filepath.Join(dir, "mcp-skills.json"), "--scan-skill-bundles", "--format", format)
+		require.ErrorContains(t, err, "partial")
+		require.NotContains(t, string(out), "0 findings")
+		require.NotContains(t, string(out), "File 1 is SKILL.md")
+		if format == "json" {
+			requireNoUndocumented(t, schema, out)
+			require.Contains(t, string(out), "missing_reads")
+			require.Contains(t, string(out), `"status": "dynamic"`)
+		}
+	}
+	for _, args := range [][]string{nil, {"."}, {"--capture", sample, "--scan-skills"}, {"--capture", sample, "--compare-to", sample}, {"--capture", sample, "--calls", sample}, {"--capture", filepath.Join(dir, "mcp-prompts.json")}} {
+		requireUsageError(t, runCLI(t, append([]string{"inventory", "--scan-skill-bundles"}, args...)...), "--scan-skill-bundles")
 	}
 }

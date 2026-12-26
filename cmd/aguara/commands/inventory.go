@@ -16,7 +16,7 @@ import (
 	"github.com/garagon/aguara/internal/output"
 )
 
-const inventorySchemaVersion = "1.14"
+const inventorySchemaVersion = "1.15"
 
 func init() {
 	cmd := &cobra.Command{
@@ -32,6 +32,8 @@ with two explicit home-directory copies to compare user settings instead.
 With --capture, inspect one local export of tools, prompts or remote skills.
 With --scan-skills, also check captured SKILL.md documents with the built-in
 rules. This scans the supplied reads only, not URLs or supporting files.
+Use --scan-skill-bundles instead to check each static Skill with all its
+captured files. Missing or ambiguous reads produce a partial inventory.
 Tool listings show whether a tool declares visibility to the model, the app,
 or both. Include captured app resources to review browser permission requests
 and content security policies. No app is fetched or rendered.
@@ -58,6 +60,7 @@ compare in full.`,
 	addOutputFlag(cmd)
 	cmd.Flags().String("capture", "", "Read a local MCP tool, prompt or skill capture")
 	cmd.Flags().Bool("scan-skills", false, "Scan SKILL.md reads in one local MCP skill capture")
+	cmd.Flags().Bool("scan-skill-bundles", false, "Scan each static Skill with its supporting files from one MCP capture")
 	cmd.Flags().String("calls", "", "Read a minimized MCP call export, optionally alongside --capture")
 	cmd.Flags().String("docker-profile", "", "Read a local Docker MCP Toolkit profile export (YAML or JSON)")
 	cmd.Flags().String("compare-to", "", "Earlier settings directory, MCP capture or Docker MCP profile export")
@@ -79,8 +82,12 @@ func runInventory(cmd *cobra.Command, args []string) error {
 	docker := cmd.Flags().Changed("docker-profile")
 	calls := cmd.Flags().Changed("calls")
 	scanSkills, _ := cmd.Flags().GetBool("scan-skills")
-	if scanSkills && (!cmd.Flags().Changed("capture") || calls || docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
-		return errors.New("--scan-skills requires a single skill capture supplied with --capture")
+	bundles, _ := cmd.Flags().GetBool("scan-skill-bundles")
+	if scanSkills && bundles {
+		return errors.New("choose either --scan-skills or --scan-skill-bundles")
+	}
+	if (scanSkills || bundles) && (!cmd.Flags().Changed("capture") || calls || docker || user || dir != "" || cmd.Flags().Changed("compare-to")) {
+		return errors.New("--scan-skills and --scan-skill-bundles require a single skill capture supplied with --capture")
 	}
 	if calls && (docker || user || dir != "") {
 		return errors.New("--calls accepts a call export and optional tool listings, not settings")
@@ -131,8 +138,8 @@ func runInventory(cmd *cobra.Command, args []string) error {
 		}
 		if docker {
 			report, err = discover.InventoryDockerProfile(cmd.Context(), current, previous)
-		} else if scanSkills {
-			report, err = scanSkillCapture(cmd.Context(), current)
+		} else if scanSkills || bundles {
+			report, err = scanSkillCapture(cmd.Context(), current, bundles)
 		} else {
 			report, err = discover.InventoryCapture(cmd.Context(), current, previous)
 		}
@@ -785,6 +792,7 @@ func instructionText(c *discover.InstructionCatalog) string {
 			b.WriteString("Receipt does not prove the agent followed the prompt.\n")
 		}
 	} else {
+		numbered := false
 		for _, s := range c.Skills {
 			source := "Direct lookup"
 			if s.Listed {
@@ -799,6 +807,13 @@ func instructionText(c *discover.InstructionCatalog) string {
 			if s.Scan != nil {
 				writeSkillScan(&b, s.Scan)
 			}
+			if s.Bundle != nil {
+				writeSkillBundle(&b, s.Bundle, s.DeclaredFiles)
+				numbered = numbered || len(s.Bundle.Findings) > 0
+			}
+		}
+		if numbered {
+			b.WriteString("File 1 is SKILL.md. Other files follow in URI byte order within each Skill.\n")
 		}
 		if len(c.Skills) > 0 {
 			b.WriteString("A match does not establish safety or activation.\n")

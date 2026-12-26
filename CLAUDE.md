@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Status
 
+Development builds use inventory schema 1.15. [Captured Skill bundles](doc/inventory.md#review-a-captured-skill-with-its-helpers) require a verified static manifest and all its reads. `--scan-skills` still checks the entry alone.
+
 Aguara v0.32.0 (2026-12-26): `inventory` shows which tool approvals remain when an MCP server moves, compares captured catalogs, prompts, skills and apps, and reports linked retries and task outcomes from local call exports. Inventory JSON is 1.14. The verified December 21 snapshot contains 40,354 records and 205,761 all-version entries across eight ecosystems. Previous release: v0.31.0 (2026-12-17). See `CHANGELOG.md` for reader compatibility.
 
 Current tree: 275 cataloged detections = 193 YAML pattern rules in 13 files (named after the 13 pattern categories; `INDIRECT_010` in indirect-injection.yaml is categorized command-execution) + 82 analyzer-emitted rules. Categories: the 13 pattern categories plus 4 analyzer-only ones (`toxic-flow`, `agent-trust`, `container-security`, `rug-pull`). 15 per-file analyzers run by default (the pattern matcher plus the 14 in `engine.DefaultAnalyzers`), rug-pull joins with `--monitor`, and a cross-file pass runs toxic-flow and skill-chain correlation. 30 fuzz targets across 16 packages (`make fuzz`, nightly `.github/workflows/fuzz.yml`). `aguara list-rules --format json` on a fresh build is the reference for rule counts.

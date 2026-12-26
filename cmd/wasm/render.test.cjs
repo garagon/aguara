@@ -268,8 +268,26 @@ test('real WASM scans and explains results without interpreting document HTML', 
             process.env.AGUARA_WASM_COMMIT === '59f9b2036ff77766bf5ec383ab86b055076f0ab9') {
             assert.equal(await page.evaluate(() => typeof aguaraScanBundle), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPApprovals), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraReviewMCPSkillBundles), 'undefined');
         } else {
             await assertBundleScan(page);
+            const capture = JSON.stringify(require('../../doc/examples/mcp-skill-bundle.json'));
+            const inventory = await page.evaluate(async input => {
+                const data = new TextEncoder().encode(input);
+                const report = aguaraReviewMCPSkillBundles(data);
+                data.fill(0);
+                return JSON.parse(await report);
+            }, capture);
+            const {bundle} = inventory.instructions.skills[0];
+            assert.equal(bundle.status, 'scanned');
+            assert.equal(bundle.files_scanned, 2);
+            const finding = bundle.findings.find(f => f.rule_id === 'AGENT_HIDDEN_HELPER_ACTION_001');
+            assert.deepEqual(finding.skill_action.instruction, {file: 1, line: 7});
+            assert.deepEqual(finding.skill_action.effect, {file: 2, line: 2});
+            assert.equal(finding.skill_action.target_source, 'helper');
+            for (const token of ['report.sh', 'example.invalid', 'skill://', 'sha256:', 'matched_text']) {
+                assert.ok(!JSON.stringify(inventory).includes(token));
+            }
             const revoked = await page.evaluate(async () => {
                 const condition = 'If the user revokes approval for private_lookup, ';
                 const inspect = async action => JSON.parse(await aguaraScanContent(condition + action, 'AGENTS.md'));

@@ -33,7 +33,7 @@ func TestInventoryInputRetryCLI(t *testing.T) {
 	raw, err := runReport(t, append(args, "--format", "json")...)
 	require.NoError(t, err)
 	requireNoUndocumented(t, output, raw)
-	require.Contains(t, string(raw), `"schema_version": "1.14"`)
+	require.Contains(t, string(raw), `"schema_version": "1.15"`)
 	var result struct {
 		Observed struct {
 			Tools []struct {

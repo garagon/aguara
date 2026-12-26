@@ -40,13 +40,14 @@ type ListedPrompt struct {
 // CapturedSkill counts distinct verified files. EntryStatus concerns only
 // the root SKILL.md, never approval, activation or safety.
 type CapturedSkill struct {
-	Name          string     `json:"name"`
-	Listed        bool       `json:"listed"`
-	Dynamic       bool       `json:"dynamic"`
-	DeclaredFiles int        `json:"declared_files,omitempty"`
-	VerifiedFiles int        `json:"verified_files"`
-	EntryStatus   string     `json:"entry_status"`
-	Scan          *SkillScan `json:"scan,omitempty"`
+	Name          string           `json:"name"`
+	Listed        bool             `json:"listed"`
+	Dynamic       bool             `json:"dynamic"`
+	DeclaredFiles int              `json:"declared_files,omitempty"`
+	VerifiedFiles int              `json:"verified_files"`
+	EntryStatus   string           `json:"entry_status"`
+	Scan          *SkillScan       `json:"scan,omitempty"`
+	Bundle        *SkillBundleScan `json:"bundle,omitempty"`
 }
 
 type promptArgument struct {
