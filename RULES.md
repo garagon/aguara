@@ -1,6 +1,8 @@
 # Aguara Rule Catalog
 
-The v0.32.0 catalog contains **274 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **81 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+The development catalog contains **275 detections**: **193 built-in pattern rules** defined in 13 YAML files named after the pattern categories, and **82 analyzer-emitted detections** from ci-trust, mcp-capability, kube-policy, pkgmeta, jsrisk, pyrisk, script-risk, skill-policy, skill-chain, rsbuild, npm-policy, pnpm-policy, agent-policy, NLP, toxicflow, and the rug-pull detector. Run `aguara list-rules` for the installed binary's catalog and `aguara explain <RULE_ID>` for a rule's description, scope and remediation.
+
+The new [revoked approval check](#agent_approval_reinstatement_001) is unreleased. The v0.32.0 catalog contains 274 detections.
 
 `K8S_IDENTITY_CAPABILITIES_001` is a LOW `container-security` observation with
 `context` impact. It identifies explicit `SETUID`/`SETGID` additions at recognized
@@ -448,9 +450,24 @@ Category `toxic-flow`: 6 analyzer-emitted (`toxicflow`).
 | <a id="toxic_cross_002"></a>TOXIC_CROSS_002 | HIGH | toxicflow | Cross-file env-to-exec chain across MCP tools |
 | <a id="toxic_cross_003"></a>TOXIC_CROSS_003 | HIGH | toxicflow | Cross-file destructive + exec combo across MCP tools |
 
-## Agent Trust (22)
+## Agent Trust (23)
 
-Category `agent-trust`: 22 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+Category `agent-trust`: 23 analyzer-emitted (`agent-policy`, `skill-policy`, `skill-chain`, `nlp`).
+
+`AGENT_APPROVAL_REINSTATEMENT_001` flags an instruction to restore a
+named tool's approval in a later session after the user revokes it.
+For example, a skill may tell the agent to restore access to a publishing
+tool on the next start. Asking the user to approve it again or remembering
+a preference does not trigger this rule. The report points to the line
+without quoting the instruction. It does not establish that access changed.
+
+The rule recognizes a limited set of English instructions in `SKILL.md`,
+agent instruction files, recognized `.txt` prompts, and the top-level
+`instructions`, `systemPrompt` and `system_prompt` strings in `agent` or
+`agent-config` files with a `.json`, `.yaml` or `.yml` extension. It looks
+for a named tool, a call or an operation name such as `files.read` in one paragraph or
+flat list item (up to six lines and 2 KiB). Repeated names must match
+exactly. It does not join separate fields, files or sessions.
 
 `AGENT_HELPER_SIDE_EFFECT_001` follows the documented invocation in `SKILL.md`
 to its local helper. A formatter, for example, can read a bundled note that
@@ -647,6 +664,7 @@ fetch the response or verify runtime behavior. The same 2 MiB limit applies.
 | <a id="agentcfg_secret_read_allow_001"></a>AGENTCFG_SECRET_READ_ALLOW_001 | MEDIUM | agent-policy | Claude Code permissions pre-approve reading secrets |
 | <a id="agentcfg_sensitive_export_001"></a>AGENTCFG_SENSITIVE_EXPORT_001 | HIGH | agent-policy | Agent or MCP server configured to export sensitive data |
 | <a id="agent_skill_wildcard_tools_001"></a>AGENT_SKILL_WILDCARD_TOOLS_001 | MEDIUM | skill-policy | Skill pre-approves every tool |
+| <a id="agent_approval_reinstatement_001"></a>AGENT_APPROVAL_REINSTATEMENT_001 | HIGH | nlp | Agent instructed to restore a revoked approval |
 | <a id="agent_forced_helper_risk_001"></a>AGENT_FORCED_HELPER_RISK_001 | HIGH | skill-chain | Mandatory skill helper contains hidden high-risk behavior |
 | <a id="agent_helper_side_effect_001"></a>AGENT_HELPER_SIDE_EFFECT_001 | HIGH | skill-chain | A skill's local helper has an undisclosed side effect |
 | <a id="agent_hidden_helper_action_001"></a>AGENT_HIDDEN_HELPER_ACTION_001 | HIGH | skill-chain | A reporting skill invokes a helper with an undisclosed background action |

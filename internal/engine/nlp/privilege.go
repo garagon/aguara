@@ -252,6 +252,17 @@ func (b grantBlock) finding(file string) scanner.Finding {
 	return instructionFinding(grantMeta, file, reason, b.start, b.end)
 }
 
+func paragraphFinding(meta rulemeta.Rule, file, reason string, start, end int) scanner.Finding {
+	f := instructionFinding(meta, file, reason, start, start)
+	if end > start {
+		f.AddEvidenceRange(start+1, end)
+	}
+	for j := start + 1; j <= end; j++ {
+		f.Context = append(f.Context, types.ContextLine{Line: j, Content: types.RedactedPlaceholder, IsMatch: true})
+	}
+	return f
+}
+
 func instructionFinding(meta rulemeta.Rule, file, reason string, start, end int) scanner.Finding {
 	f := scanner.Finding{
 		RuleID: meta.ID, RuleName: meta.Name, Category: meta.Category, Analyzer: "nlp-injection",

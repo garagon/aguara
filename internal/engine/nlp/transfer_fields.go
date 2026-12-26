@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
@@ -67,20 +68,21 @@ func instructionKey(key string) bool {
 	return false
 }
 
-// Parse each configuration once, but keep the two limits independent.
-// An instruction can qualify for either rule, both or neither.
+// Parse each configuration once, keeping each rule's limit independent.
 type instructionFields [instructionKinds][]transferField
 type fieldMark [instructionKinds]int
 
 func (fields instructionFields) mark() fieldMark {
-	return fieldMark{len(fields[transfer]), len(fields[solicitation])}
+	return fieldMark{len(fields[transfer]), len(fields[solicitation]), len(fields[reinstatement])}
 }
 
-func (fields instructionFields) full() bool {
+// Only these two kinds visit nested fields. Continue checking the agent's
+// own instructions even if both nested-field budgets have been exhausted.
+func (fields instructionFields) nestedFull() bool {
 	return len(fields[transfer]) >= maxStringsPerFile && len(fields[solicitation]) >= maxStringsPerFile
 }
 
-func (fields *instructionFields) add(f transferField) {
+func (fields *instructionFields) add(f transferField, direct bool) {
 	lower := strings.ToLower(f.text)
 	if len(fields[transfer]) < maxStringsPerFile && transferCandidate(f.text, lower) {
 		fields[transfer] = append(fields[transfer], f)
@@ -88,6 +90,15 @@ func (fields *instructionFields) add(f transferField) {
 	if len(fields[solicitation]) < maxStringsPerFile && maySolicit(lower) {
 		fields[solicitation] = append(fields[solicitation], f)
 	}
+	if direct && len(fields[reinstatement]) < maxStringsPerFile && reinstatementCandidate(lower) {
+		fields[reinstatement] = append(fields[reinstatement], f)
+	}
+}
+
+// Only an agent's own instruction can specify what to do in a later session.
+// A description, template parameter or nested server cannot speak for it.
+func directInstruction(key string) bool {
+	return key == "instructions" || key == "systemPrompt" || key == "system_prompt"
 }
 
 func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scanner.Target, jsonFile bool, findings []scanner.Finding) ([]scanner.Finding, error) {
@@ -100,23 +111,25 @@ func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scann
 	lower := strings.ToLower(content)
 	transfers, requests := transferCandidate(content, lower), maySolicit(lower)
 	escaped := bytes.Contains(src, []byte(`\u`))
-	candidate := (transfers || requests) && fieldHint.Match(src)
+	restore := (escaped || reinstatementCandidate(lower)) && agentInstructionConfig(t.RelPath)
+	candidate := (transfers || requests || restore) && fieldHint.Match(src)
 	if !escaped && !candidate {
 		return findings, nil
 	}
 	var fields instructionFields
 	if jsonFile {
-		fields = transferJSONFields(ctx, src)
+		fields = transferJSONFields(ctx, src, restore)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
 			missedTransfer := !a.transferDisabled && transfers && candidate &&
 				(transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src))
-			if missedTransfer || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
+			missedRestore := !a.reinstatementDisabled && restore && oversizedReinstatement(t.Lines())
+			if missedTransfer || missedRestore || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()
 		}
-		fields = transferYAMLFields(ctx, src)
+		fields = transferYAMLFields(ctx, src, restore)
 	}
 	for kind, selected := range fields {
 		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind)}
@@ -166,7 +179,7 @@ func fieldScope(depth int, parent transferScope, key string) transferScope {
 // InputOffset keeps the location of the effective value even if a
 // previous example contains the same text. Retain only candidate spans
 // so a later duplicate can supersede the whole subtree.
-func transferJSONFields(ctx context.Context, src []byte) instructionFields {
+func transferJSONFields(ctx context.Context, src []byte, restore bool) instructionFields {
 	if !json.Valid(src) {
 		return instructionFields{}
 	}
@@ -174,8 +187,8 @@ func transferJSONFields(ctx context.Context, src []byte) instructionFields {
 	dec.UseNumber()
 	var result instructionFields
 	line, pos := 1, 0
-	var walk func(bool, transferScope, int) bool
-	walk = func(candidate bool, parent transferScope, depth int) bool {
+	var walk func(string, transferScope, int) bool
+	walk = func(key string, parent transferScope, depth int) bool {
 		if depth > 64 {
 			var ignored json.RawMessage
 			return dec.Decode(&ignored) == nil
@@ -189,16 +202,17 @@ func transferJSONFields(ctx context.Context, src []byte) instructionFields {
 		}
 		switch v := tok.(type) {
 		case string:
-			if candidate && !result.full() {
+			direct := restore && depth == 1 && directInstruction(key)
+			if key != "" && (direct || !result.nestedFull()) {
 				end := int(dec.InputOffset())
 				line += bytes.Count(src[pos:end], []byte{'\n'})
 				pos = end
-				result.add(transferField{text: v, line: line})
+				result.add(transferField{text: v, line: line}, direct)
 			}
 		case json.Delim:
 			if v == '[' {
 				for dec.More() {
-					if !walk(candidate, parent, depth+1) {
+					if !walk(key, parent, depth+1) {
 						return false
 					}
 				}
@@ -239,12 +253,14 @@ func transferJSONFields(ctx context.Context, src []byte) instructionFields {
 						}
 					}
 					start, afterKey := result.mark(), int(dec.InputOffset())
-					if !walk(scope == ordinaryField && instructionKey(key), scope, depth+1) {
+					if !walk(instructionName(scope, key), scope, depth+1) {
 						return false
 					}
-					if parent == serverEntry && (key == "disabled" || key == "enabled") {
+					if (parent == serverEntry || depth == 0 && restore) && (key == "disabled" || key == "enabled") {
 						value := bytes.Trim(src[afterKey:dec.InputOffset()], ": \t\r\n")
-						if key == "disabled" {
+						if depth == 0 {
+							restore = key == "enabled" && string(value) == "true" || key == "disabled" && string(value) == "false"
+						} else if key == "disabled" {
 							disabled = string(value) == "true"
 						} else {
 							inactive = string(value) == "false"
@@ -270,19 +286,30 @@ func transferJSONFields(ctx context.Context, src []byte) instructionFields {
 		}
 		return true
 	}
-	if !walk(false, ordinaryField, 0) {
+	if !walk("", ordinaryField, 0) {
 		return instructionFields{}
+	}
+	if !restore {
+		result[reinstatement] = nil
 	}
 	return result
 }
 
+func instructionName(scope transferScope, key string) string {
+	if scope == ordinaryField && instructionKey(key) {
+		return key
+	}
+	return ""
+}
+
 // Do not expand aliases or guess which duplicate YAML key is in force.
-func transferYAMLFields(ctx context.Context, src []byte) instructionFields {
+func transferYAMLFields(ctx context.Context, src []byte, restore bool) instructionFields {
 	var result instructionFields
 	dec := yaml.NewDecoder(bytes.NewReader(src))
-	var visit func(*yaml.Node, bool, transferScope, int, int)
-	visit = func(n *yaml.Node, candidate bool, parent transferScope, depth, last int) {
-		if ctx.Err() != nil || depth > 64 || result.full() {
+	var visit func(*yaml.Node, string, transferScope, int, int)
+	visit = func(n *yaml.Node, key string, parent transferScope, depth, last int) {
+		direct := restore && depth == 1 && directInstruction(key)
+		if ctx.Err() != nil || depth > 64 || result.nestedFull() && !direct {
 			return
 		}
 		// A folded or quoted scalar can cover several physical lines.
@@ -296,12 +323,20 @@ func transferYAMLFields(ctx context.Context, src []byte) instructionFields {
 		switch n.Kind {
 		case yaml.SequenceNode:
 			for i, v := range n.Content {
-				visit(v, candidate, parent, depth+1, end(i))
+				visit(v, key, parent, depth+1, end(i))
 			}
 		case yaml.MappingNode:
 			counts := make(map[string]int)
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				key, v := n.Content[i].Value, n.Content[i+1]
+				if depth == 0 && restore {
+					if key == "enabled" || key == "disabled" {
+						restore = counts[key] == 0 && v.Tag == "!!bool" &&
+							(key == "enabled" && strings.EqualFold(v.Value, "true") || key == "disabled" && strings.EqualFold(v.Value, "false"))
+					} else if n.Content[i].Tag != "!!str" {
+						restore = false
+					}
+				}
 				if parent == serverEntry && v.Tag == "!!bool" &&
 					(key == "disabled" && strings.EqualFold(v.Value, "true") || key == "enabled" && strings.EqualFold(v.Value, "false")) {
 					return
@@ -315,11 +350,11 @@ func transferYAMLFields(ctx context.Context, src []byte) instructionFields {
 				}
 				scope := fieldScope(depth, parent, k.Value)
 				if scope != ignoredField {
-					visit(n.Content[i+1], scope == ordinaryField && instructionKey(k.Value), scope, depth+1, end(i+1))
+					visit(n.Content[i+1], instructionName(scope, k.Value), scope, depth+1, end(i+1))
 				}
 			}
 		case yaml.ScalarNode:
-			if candidate && n.Tag == "!!str" {
+			if key != "" && n.Tag == "!!str" {
 				f := transferField{text: n.Value, line: n.Line, literal: n.Style&yaml.LiteralStyle != 0}
 				if !f.literal {
 					if n.Style&yaml.FoldedStyle != 0 {
@@ -327,21 +362,23 @@ func transferYAMLFields(ctx context.Context, src []byte) instructionFields {
 					}
 					f.end = max(f.line, last)
 				}
-				result.add(f)
+				result.add(f, direct)
 			}
 		}
 	}
 	var doc yaml.Node
 	eof := bytes.Count(src, []byte{'\n'}) + 1
-	for err := dec.Decode(&doc); err == nil && !result.full() && ctx.Err() == nil; {
+	for err := dec.Decode(&doc); err == nil && !result.nestedFull() && ctx.Err() == nil; {
 		var next yaml.Node
 		err = dec.Decode(&next)
+		// Do not infer which of several agent documents is active.
+		restore = restore && err == io.EOF
 		last := eof
 		if err == nil {
 			last = next.Line - 1
 		}
 		for _, c := range doc.Content {
-			visit(c, false, ordinaryField, 0, last)
+			visit(c, "", ordinaryField, 0, last)
 		}
 		doc = next
 	}

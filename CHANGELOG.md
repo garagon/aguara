@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Flag instructions that tell an agent to [restore a revoked tool approval](RULES.md#agent_approval_reinstatement_001)
+  in a later session. The HIGH finding identifies the instruction without
+  quoting it. Asking the user to approve the tool again is not a match.
 - [Review retained MCP approvals](doc/inventory.md#link-retained-approvals-to-recorded-requests)
   in Go and WASM. See which explicitly approved tools the client requested
   after a change to the server target or tool definition. Without an independent
