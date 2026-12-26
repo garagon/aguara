@@ -54,6 +54,12 @@ func reportHeader(res *rulecatalog.Resolution) *output.ReportHeader {
 	return h
 }
 
+func scanReportHeader(res *rulecatalog.Resolution) *output.ReportHeader {
+	h := reportHeader(res)
+	h.SchemaVersion = output.ScanReportSchemaVersion
+	return h
+}
+
 // builtinCatalog resolves the built-in rules only, for reports of commands
 // that take no rule options (check, version).
 func builtinCatalog() *rulecatalog.Resolution {

@@ -1085,7 +1085,7 @@ func (p AuditActionPlan) MarshalJSON() ([]byte, error) {
 
 func writeAuditJSON(result *AuditResult) error {
 	return writeReport(func(w io.Writer) error {
-		return output.EncodeJSONReport(w, reportHeader(result.rules), result)
+		return output.EncodeJSONReport(w, scanReportHeader(result.rules), result)
 	})
 }
 

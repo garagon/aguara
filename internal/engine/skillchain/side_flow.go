@@ -7,7 +7,7 @@ import (
 
 type selection struct {
 	active bool
-	input  int
+	input  sourceLine
 	record string
 }
 
@@ -30,7 +30,7 @@ func (c *correlation) selectInput(f effectFlow, skill, helper string, test []job
 			return gate, false
 		}
 		gate.input = c.inputLine(skill, helper, path, expr[1:len(expr)-1])
-		gate.active = gate.input > 0
+		gate.active = gate.input.line > 0
 		if len(test) == 4 {
 			return gate, true
 		}
@@ -184,7 +184,7 @@ func (c *correlation) shellEffect(skill, file, source string, mayHaveArgs bool) 
 		if gate.record == "" && f.memoryWrite(row) {
 			e.kind = "memory"
 		} else {
-			e.kind = f.transfer(row, gate.record)
+			e.kind, e.targetSource = f.transfer(row, gate.record)
 		}
 		if e.kind == "" {
 			return effect{}

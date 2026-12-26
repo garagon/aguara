@@ -33,8 +33,9 @@ func Deduplicate(findings []types.Finding) []types.Finding {
 //
 // The survivor of a cross-rule merge (pass 2) lists the findings it absorbed
 // in AlsoMatched: rule ID, severity and category only, never matched text,
-// sorted by severity (highest first), then rule ID and category. Which
-// finding survives and every other field of the survivor are unchanged.
+// sorted by severity (highest first), then rule ID and category. The Skill
+// correlator emits at most one action per manifest. Carry it separately
+// with its own rule ID, even when a different finding wins the line.
 // The number of findings removed is len(findings) minus the length of the
 // result.
 func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) []types.Finding {
@@ -43,18 +44,10 @@ func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) [
 	for _, f := range findings {
 		k := fmt.Sprintf("%s:%s:%d", f.FilePath, f.RuleID, f.Line)
 		if existing, ok := byRule[k]; ok {
-			carrySensitive := mergeSensitive(existing, f)
-			carryImpact := mergeDecisionImpact(existing, f)
 			if f.Severity > existing.Severity {
-				f.Sensitive = carrySensitive
-				f.DecisionImpact = carryImpact
-				f.AlsoMatched = mergeAbsorbed(f, existing)
-				byRule[k] = f
+				byRule[k] = absorb(f, existing)
 			} else {
-				existing.Sensitive = carrySensitive
-				existing.DecisionImpact = carryImpact
-				existing.AlsoMatched = mergeAbsorbed(existing, f)
-				byRule[k] = existing
+				byRule[k] = absorb(existing, f)
 			}
 		} else {
 			byRule[k] = f
@@ -74,20 +67,12 @@ func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) [
 	for _, f := range byRule {
 		k := fmt.Sprintf("%s:%d", f.FilePath, f.Line)
 		if existing, ok := byLine[k]; ok {
-			carrySensitive := mergeSensitive(existing, f)
-			carryImpact := mergeDecisionImpact(existing, f)
 			if f.Severity > existing.Severity ||
 				(f.Severity == existing.Severity && f.Confidence > existing.Confidence) ||
 				(f.Severity == existing.Severity && f.Confidence == existing.Confidence && f.RuleID < existing.RuleID) {
-				f.Sensitive = carrySensitive
-				f.DecisionImpact = carryImpact
-				f.AlsoMatched = mergeAbsorbed(f, existing)
-				byLine[k] = f
+				byLine[k] = absorb(f, existing)
 			} else {
-				existing.Sensitive = carrySensitive
-				existing.DecisionImpact = carryImpact
-				existing.AlsoMatched = mergeAbsorbed(existing, f)
-				byLine[k] = existing
+				byLine[k] = absorb(existing, f)
 			}
 		} else {
 			byLine[k] = f
@@ -99,6 +84,16 @@ func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) [
 		result = append(result, f)
 	}
 	return result
+}
+
+func absorb(winner, other types.Finding) types.Finding {
+	winner.Sensitive = mergeSensitive(winner, other)
+	winner.DecisionImpact = mergeDecisionImpact(winner, other)
+	winner.AlsoMatched = mergeAbsorbed(winner, other)
+	if winner.SkillAction == nil {
+		winner.SkillAction = other.SkillAction
+	}
+	return winner
 }
 
 // mergeAbsorbed returns the AlsoMatched list of survivor after it absorbs

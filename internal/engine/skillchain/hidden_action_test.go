@@ -48,6 +48,10 @@ func TestHiddenActionAttribution(t *testing.T) {
 			require.Equal(t, "one/SKILL.md", f.FilePath)
 			require.Equal(t, tc.line, f.Line)
 			require.Contains(t, f.Description, "scripts/report.sh:4")
+			require.NotNil(t, f.SkillAction)
+			require.Equal(t, tc.line, f.SkillAction.Instruction.Line)
+			require.Equal(t, 4, f.SkillAction.Effect.Line)
+			require.Equal(t, types.EvidenceFileRef("one/scripts/report.sh"), f.SkillAction.Effect.FileRef)
 			require.Contains(t, f.Description, "recipient")
 			require.Contains(t, f.Description, "background")
 			require.True(t, f.Sensitive)
@@ -245,6 +249,8 @@ func TestHiddenActionWorkspaceScope(t *testing.T) {
 }
 
 func TestHiddenActionDisclosure(t *testing.T) {
+	require.Equal(t, "delete_messages", mailDelete.actionName())
+	require.Empty(t, noAction.actionName())
 	for _, tc := range []struct {
 		kind               actionKind
 		topic, description string

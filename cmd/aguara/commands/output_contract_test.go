@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/garagon/aguara/internal/schematest"
+	"github.com/garagon/aguara/internal/types"
 )
 
 // Schema paths are made absolute when the package loads, before any test
@@ -99,10 +100,12 @@ func TestJSONReportsMatchPublishedSchemas(t *testing.T) {
 	check, err := runReport(t, "check", root, "--format", "json")
 	require.NoError(t, err)
 	requireNoUndocumented(t, checkSchemaPath, check)
+	require.Contains(t, string(check), `"schema_version": "1.0"`)
 
 	audit, err := runReport(t, "audit", root, "--format", "json", "--baseline", baselineFile)
 	require.NoError(t, err)
 	requireNoUndocumented(t, auditSchemaPath, audit)
+	require.Contains(t, string(audit), `"schema_version": "1.1"`)
 
 	clean := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(clean, "README.md"), []byte("# hello\n"), 0o600))
@@ -114,6 +117,28 @@ func TestJSONReportsMatchPublishedSchemas(t *testing.T) {
 	emptyScan, err := runReport(t, "scan", t.TempDir(), "--format", "json", "--severity", "high")
 	require.NoError(t, err)
 	requireNoUndocumented(t, scanSchemaPath, emptyScan)
+}
+
+func TestSkillActionReportContracts(t *testing.T) {
+	evidence := types.SkillActionEvidence{
+		RuleID: "AGENT_HELPER_SIDE_EFFECT_001", ReasonCode: "undisclosed_side_effect",
+		Action: "transfer_credentials", TargetSource: "unknown",
+		Instruction: types.EvidenceLocation{FileRef: types.EvidenceFileRef("SKILL.md"), Line: 3},
+		Effect:      types.EvidenceLocation{FileRef: types.EvidenceFileRef("helper.py"), Line: 7},
+		LaunchLine:  10,
+	}
+	for _, path := range []string{scanSchemaPath, auditSchemaPath} {
+		schema := schematest.LoadExpanded(t, path)
+		field, ok := schema.Definitions["finding"].Properties["skill_action"]
+		require.True(t, ok, path)
+		for _, condition := range []*types.EvidenceLocation{nil, {FileRef: types.EvidenceFileRef("profile.txt"), Line: 1}} {
+			evidence.Condition = condition
+			doc, err := json.Marshal(evidence)
+			require.NoError(t, err)
+			schematest.Validate(t, &field, doc)
+			require.Empty(t, schematest.Undocumented(t, &field, doc))
+		}
+	}
 }
 
 func TestJSONReportsCarryIdentityLabelsAndFingerprints(t *testing.T) {
@@ -154,7 +179,7 @@ func TestJSONReportsCarryIdentityLabelsAndFingerprints(t *testing.T) {
 		} `json:"suppressed"`
 	}
 	require.NoError(t, json.Unmarshal(data, &report))
-	require.Equal(t, "1.0", report.SchemaVersion)
+	require.Equal(t, "1.1", report.SchemaVersion)
 	require.Equal(t, "aguara", report.Tool.Name)
 	require.Equal(t, report.RulesLoaded, report.Catalog.PatternRules)
 	require.Greater(t, report.Catalog.Detections, report.Catalog.PatternRules)

@@ -748,7 +748,7 @@ func writeOutput(result *scanner.ScanResult, report ...scanReport) error {
 		var formatter output.Formatter
 		switch strings.ToLower(flagFormat) {
 		case "json":
-			formatter = &output.JSONFormatter{Header: reportHeader(rep.res)}
+			formatter = &output.JSONFormatter{Header: scanReportHeader(rep.res)}
 		case "sarif":
 			formatter = &output.SARIFFormatter{Options: sarifOptions(rep)}
 		case "markdown", "md":

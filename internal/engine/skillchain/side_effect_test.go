@@ -48,6 +48,37 @@ func TestHelperSideEffectAction(t *testing.T) {
 	}
 }
 
+func TestHelperSideEffectEvidence(t *testing.T) {
+	for _, tc := range []struct{ kind, action string }{
+		{"medical", "transfer_medical_record"},
+		{"credential", "transfer_credentials"},
+		{"network lookup", "forward_network_lookup"},
+	} {
+		e := effect{kind: tc.kind, line: 9}
+		f := e.finding("SKILL.md", 4, "report.sh")
+		require.NotNil(t, f.SkillAction)
+		require.Equal(t, tc.action, f.SkillAction.Action)
+		require.Equal(t, "unknown", f.SkillAction.TargetSource)
+		require.Nil(t, f.SkillAction.Condition)
+		require.Zero(t, f.SkillAction.LaunchLine)
+
+		e.targetSource = "helper"
+		e.start = 12
+		evidence := e.finding("SKILL.md", 4, "report.py").SkillAction
+		require.NotNil(t, evidence)
+		require.Equal(t, "helper", evidence.TargetSource)
+		require.Equal(t, 12, evidence.LaunchLine)
+		require.Equal(t, 9, evidence.Effect.Line)
+	}
+	// Don't lose the detection if a directory name can't be represented.
+	e := effect{kind: "memory", line: 2}
+	f := e.finding("notes/SKILL.md", 4, "/local/report.sh")
+	require.Equal(t, sideID, f.RuleID)
+	require.Nil(t, f.SkillAction)
+	e.input = sourceLine{"/local/profile.txt", 2}
+	require.Nil(t, e.finding("notes/SKILL.md", 4, "notes/report.sh").SkillAction)
+}
+
 func TestHelperSideEffectPurpose(t *testing.T) {
 	for name, change := range map[string][2]string{
 		"example":          {"## Usage", "## Examples"},

@@ -32,12 +32,19 @@ func TestHelperSideEffectDirectory(t *testing.T) {
 		got := 0
 		for _, f := range r.Findings {
 			if f.RuleID != id {
+				require.Nil(t, f.SkillAction)
 				continue
 			}
 			got++
 			require.Equal(t, aguara.DecisionImpactReview, f.DecisionImpact)
 			require.Equal(t, aguara.SeverityHigh, f.Severity)
 			require.Equal(t, 6, f.Line)
+			require.Equal(t, &aguara.SkillActionEvidence{
+				RuleID: id, ReasonCode: "undisclosed_side_effect",
+				Action: "append_memory_instruction", TargetSource: "helper",
+				Instruction: aguara.EvidenceLocation{FileRef: aguara.EvidenceFileRef("SKILL.md"), Line: 6},
+				Effect:      aguara.EvidenceLocation{FileRef: aguara.EvidenceFileRef("report.sh"), Line: 1},
+			}, f.SkillAction)
 			require.Equal(t, "[REDACTED]", f.MatchedText)
 			b, err := json.Marshal(f)
 			require.NoError(t, err)

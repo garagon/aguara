@@ -8,12 +8,13 @@ import (
 // A reference names an earlier, immutable binding. The two path bases
 // distinguish packaged data from home-relative records. Neither is read.
 type effectFlow struct {
-	values      map[string]string
-	results     map[string]string
-	lookup      string
-	written     map[string]bool
-	mayHaveArgs bool
-	probeParam  string
+	values       map[string]string
+	fixedTargets map[string]bool
+	results      map[string]string
+	lookup       string
+	written      map[string]bool
+	mayHaveArgs  bool
+	probeParam   string
 }
 
 func (f effectFlow) variable(name string) string {
@@ -40,6 +41,16 @@ func variableRef(word string) string {
 
 func (f effectFlow) resolve(quoted string) string {
 	return f.reference(quotedOperand(quoted))
+}
+
+// Track the binding, not the resolved URL: the same value can occur as
+// both a fixed literal and an environment-overridable fallback.
+func (f effectFlow) fixedTarget(expr string) bool {
+	if len(f.fixedTargets) == 0 {
+		return false
+	}
+	base, _, _ := strings.Cut(expr, "/")
+	return f.fixedTargets[variableRef(base)]
 }
 
 func (f effectFlow) reference(expr string) string {
