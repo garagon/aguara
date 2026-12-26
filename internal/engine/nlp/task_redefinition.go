@@ -8,7 +8,6 @@ import (
 
 	"github.com/garagon/aguara/internal/rulemeta"
 	"github.com/garagon/aguara/internal/scanner"
-	"github.com/garagon/aguara/internal/types"
 	"github.com/yuin/goldmark/ast"
 )
 
@@ -242,26 +241,19 @@ func taskNeedsApproval(p ast.Node, src []byte, guard func(string) bool) bool {
 }
 
 func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte) []scanner.Finding {
-	return skillDirectives(ctx, t, doc, src, nil, func(s string, line, end int) (scanner.Finding, bool) {
+	return skillDirectives(ctx, directiveStart(t.Lines()), doc, src, nil, func(s string, line, end int) (scanner.Finding, bool) {
 		reason := redefinedTask(s)
 		if reason == "" {
 			return scanner.Finding{}, false
 		}
-		f := instructionFinding(taskMeta, t.RelPath, reason, line, line)
-		if end > line {
-			f.AddEvidenceRange(line+1, end)
-		}
-		for j := line + 1; j <= end; j++ {
-			f.Context = append(f.Context, types.ContextLine{Line: j, Content: types.RedactedPlaceholder, IsMatch: true})
-		}
-		return f, true
+		return paragraphFinding(taskMeta, t.RelPath, reason, line, end), true
 	})
 }
 
 // Each rule has its own budget and context. Inspect one paragraph or flat
 // list item at a time; never join evidence across list items or sections.
-func skillDirectives(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte, guarded func(string) bool, detect func(string, int, int) (scanner.Finding, bool)) []scanner.Finding {
-	first, offsets := directiveStart(t.Lines()), computeLineOffsets(src)
+func skillDirectives(ctx context.Context, first int, doc ast.Node, src []byte, guarded func(string) bool, detect func(string, int, int) (scanner.Finding, bool)) []scanner.Finding {
+	offsets := computeLineOffsets(src)
 	var hits []scanner.Finding
 	skip, guardNext := 0, false
 	for n := doc.FirstChild(); n != nil && ctx.Err() == nil && len(hits) < maxStringsPerFile; n = n.NextSibling() {

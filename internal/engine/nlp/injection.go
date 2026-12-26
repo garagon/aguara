@@ -33,8 +33,9 @@ var (
 
 // InjectionAnalyzer implements the Analyzer interface for NL-based injection detection.
 type InjectionAnalyzer struct {
-	transferDisabled     bool
-	solicitationDisabled bool
+	transferDisabled      bool
+	solicitationDisabled  bool
+	reinstatementDisabled bool
 }
 
 func NewInjectionAnalyzer() *InjectionAnalyzer {
@@ -49,6 +50,7 @@ func (a *InjectionAnalyzer) Name() string { return "nlp-injection" }
 func (a *InjectionAnalyzer) SetRuleFilter(disabled func(string) bool) {
 	a.transferDisabled = disabled(transferMeta.ID)
 	a.solicitationDisabled = disabled(solicitationMeta.ID)
+	a.reinstatementDisabled = disabled(reinstatementMeta.ID)
 }
 
 func (a *InjectionAnalyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
@@ -90,7 +92,7 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
 	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
-	var checkGrants, checkAccess, checkTransfer, checkRequests, checkTask, checkFiles bool
+	var checkGrants, checkAccess, checkTransfer, checkRequests, checkTask, checkFiles, checkRestore bool
 	if directive || plain {
 		lower := strings.ToLower(target.StringContent())
 		if strings.EqualFold(filepath.Base(target.RelPath), "SKILL.md") {
@@ -102,9 +104,10 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 		}
 		checkTransfer = transferCandidate(target.StringContent(), lower)
 		checkRequests = maySolicit(lower) && (directive || solicitationPrompt(target.RelPath, lines))
+		checkRestore = reinstatementCandidate(lower) && (directive || solicitationPrompt(target.RelPath, lines))
 	}
 	var sections []MarkdownSection
-	if structured || checkGrants || checkAccess || checkTransfer || checkRequests || checkTask || checkFiles {
+	if structured || checkGrants || checkAccess || checkTransfer || checkRequests || checkTask || checkFiles || checkRestore {
 		doc, source := markdownDocument(target.Content)
 		if checkGrants || checkAccess {
 			findings = privilegeRequests(ctx, target, doc, source, checkGrants, checkAccess)
@@ -124,12 +127,18 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 				return nil, err
 			}
 		}
-		for kind, enabled := range [instructionKinds]bool{transfer: checkTransfer, solicitation: checkRequests} {
+		for kind, enabled := range [instructionKinds]bool{transfer: checkTransfer, solicitation: checkRequests, reinstatement: checkRestore} {
 			if !enabled {
 				continue
 			}
 			scan := instructionScan{file: target.RelPath, kind: instructionKind(kind)}
-			scan.inspect(ctx, doc, source, directiveStart(lines), transferField{})
+			if scan.kind == reinstatement && target.OriginalContent != nil {
+				// Normalization must not merge two distinct tool identifiers.
+				raw, body := markdownDocument(target.OriginalContent)
+				scan.inspect(ctx, raw, body, directiveStart(lines), transferField{})
+			} else {
+				scan.inspect(ctx, doc, source, directiveStart(lines), transferField{})
+			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

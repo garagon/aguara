@@ -32,6 +32,7 @@ type instructionKind uint8
 const (
 	transfer instructionKind = iota
 	solicitation
+	reinstatement
 	instructionKinds
 )
 
@@ -82,6 +83,10 @@ func (s *instructionScan) guarded(label string) bool {
 // Inspect only paragraphs and list items. A heading governs its descendants;
 // a prose label governs its own paragraph and, when standalone, the next block.
 func (s *instructionScan) inspect(ctx context.Context, doc ast.Node, src []byte, start int, field transferField) {
+	if s.kind == reinstatement {
+		s.checkReinstatements(ctx, doc, src, start, field)
+		return
+	}
 	offsets := computeLineOffsets(src)
 	var previous transferStep
 	var prevLine int
