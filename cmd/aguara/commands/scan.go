@@ -418,8 +418,12 @@ func runAutoScan(cmd *cobra.Command) error {
 	aggregate := &scanner.ScanResult{
 		RulesLoaded: len(res.Compiled),
 		Target:      "(auto-discovered)",
-		ToolName:    flagToolName,
-		Suppressed:  &types.SuppressionSummary{},
+		Evaluation: &types.EvaluationCoverage{
+			CrossFile: types.CrossFileCoverage{Status: "separate"},
+			History:   s.HistoryCoverage(),
+		},
+		ToolName:   flagToolName,
+		Suppressed: &types.SuppressionSummary{},
 	}
 
 	start := time.Now()
@@ -469,6 +473,10 @@ func runAutoScan(cmd *cobra.Command) error {
 		}
 		aggregate.Findings = append(aggregate.Findings, result.Findings...)
 		aggregate.FilesScanned += result.FilesScanned
+		if e := result.Evaluation; e != nil {
+			aggregate.Evaluation.History.Compared += e.History.Compared
+			aggregate.Evaluation.History.WithoutPrevious += e.History.WithoutPrevious
+		}
 		aggregate.Skipped = append(aggregate.Skipped, result.Skipped...)
 		aggregate.Verdict = max(aggregate.Verdict, result.Verdict)
 		aggregate.RiskScore = max(aggregate.RiskScore, result.RiskScore)
@@ -478,6 +486,7 @@ func runAutoScan(cmd *cobra.Command) error {
 			aggregate.TargetPolicy.InlineSuppressed = append(aggregate.TargetPolicy.InlineSuppressed, path)
 		}
 	}
+	aggregate.Evaluation.History.Summarize()
 	aggregate.Duration = time.Since(start)
 	scanner.SortFindings(aggregate.Findings)
 	stopSpinner(sp)
@@ -653,6 +662,7 @@ func buildScanner(res *rulecatalog.Resolution, cfg config.Config, minSev scanner
 		}
 		store = state.New(statePath)
 		if err := store.Load(); err != nil {
+			s.SetMonitorUnavailable()
 			fmt.Fprintf(os.Stderr, "warning: loading state: %v; monitoring skipped, state not saved\n", err)
 			return s, nil
 		}

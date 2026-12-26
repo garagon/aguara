@@ -24,6 +24,33 @@ type CrossFileAccumulator interface {
 	Finalize() []Finding
 }
 
+// CrossFileReporter may look up other loaded files during finalization.
+// The callbacks are local to this scan and must not be retained.
+type CrossFileReporter interface {
+	FinalizeWithCoverage(disabled, present func(string) bool) ([]Finding, types.CrossFileCoverage)
+	Reset()
+}
+
+// Only a mandatory reference to a helper not retained by the correlator
+// needs this index. A failed read leaves Content nil.
+func loadedPaths(targets []*Target) func(string) bool {
+	if len(targets) < 2 {
+		return nil
+	}
+	var paths map[string]bool
+	return func(path string) bool {
+		if paths == nil {
+			paths = make(map[string]bool, len(targets))
+			for _, t := range targets {
+				if t.Content != nil {
+					paths[filepath.ToSlash(filepath.Clean(t.RelPath))] = true
+				}
+			}
+		}
+		return paths[path]
+	}
+}
+
 // CrossFileSourceAccumulator also needs the original spelling of syntax
 // tokens. The source is read-only and valid only during the call.
 type CrossFileSourceAccumulator interface {
@@ -69,6 +96,7 @@ type Scanner struct {
 	deduplicateMode      DeduplicateMode
 	crossFileAccumulator CrossFileAccumulator
 	stateStore           StateSaver
+	monitorUnavailable   bool
 	projectPolicyEnabled bool
 	outputFiles          []string
 	redact               bool
@@ -89,6 +117,12 @@ func New(workers int) *Scanner {
 // RegisterAnalyzer adds an analyzer to the scanner pipeline.
 func (s *Scanner) RegisterAnalyzer(a Analyzer) {
 	s.analyzers = append(s.analyzers, a)
+}
+
+// SetMonitorUnavailable distinguishes a failed state load from a scan
+// where the caller never requested monitoring.
+func (s *Scanner) SetMonitorUnavailable() {
+	s.monitorUnavailable = true
 }
 
 // SetMinSeverity sets the minimum severity for reported findings.
@@ -474,6 +508,7 @@ func (s *Scanner) ScanTargets(ctx context.Context, targets []*Target) (*ScanResu
 // (complete or partial) before it is returned.
 func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*scanFailure, skipped []types.SkippedFile, finish func(*ScanResult)) (*ScanResult, error) {
 	start := time.Now()
+	evaluation := &types.EvaluationCoverage{History: s.HistoryCoverage()}
 
 	// Fill MaxFileSize for targets that don't have it set.
 	if s.maxFileSize > 0 {
@@ -487,6 +522,7 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 	// Fan-out files to workers
 	fileCh := make(chan *Target, len(targets))
 	for _, t := range targets {
+		t.history = noObservation
 		fileCh <- t
 	}
 	close(fileCh)
@@ -608,6 +644,18 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 
 	wg.Wait()
 
+	if evaluation.History.Status == "no_input" {
+		for _, target := range targets {
+			switch target.history {
+			case comparedObservation:
+				evaluation.History.Compared++
+			case firstObservation:
+				evaluation.History.WithoutPrevious++
+			}
+		}
+		evaluation.History.Summarize()
+	}
+
 	canceled := ctx.Err()
 	if canceled != nil && len(failures) == 0 {
 		// Nothing was left unevaluated, but the caller canceled: the
@@ -619,12 +667,29 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 	// Cross-file analysis: finalize after all workers complete. A partial
 	// scan correlates the files it did read; a canceled scan returns
 	// without the extra work.
-	if s.crossFileAccumulator != nil && canceled == nil {
-		crossFileFindings := s.crossFileAccumulator.Finalize()
+	reporter, _ := s.crossFileAccumulator.(CrossFileReporter)
+	switch {
+	case canceled != nil:
+		evaluation.CrossFile.Status = "canceled"
+	case s.crossFileAccumulator == nil:
+		evaluation.CrossFile.Status = "disabled"
+	default:
+		var crossFileFindings []Finding
+		if reporter != nil {
+			crossFileFindings, evaluation.CrossFile = reporter.FinalizeWithCoverage(s.IsRuleDisabled, loadedPaths(targets))
+		} else {
+			crossFileFindings = s.crossFileAccumulator.Finalize()
+			evaluation.CrossFile.Status = "unknown"
+		}
 		if s.redact {
 			redaction.AddFindings(crossFileFindings)
 		}
 		findings = append(findings, crossFileFindings...)
+	}
+	// Auto-discovery can reuse a scanner for independent inputs. Even a
+	// canceled run must release its correlation state before the next one.
+	if reporter != nil {
+		reporter.Reset()
 	}
 
 	for i := range findings {
@@ -670,6 +735,7 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 
 	result := &ScanResult{
 		Findings:     findings,
+		Evaluation:   evaluation,
 		FilesScanned: int(loaded.Load()),
 		Skipped:      skipped,
 		Verdict:      verdict,
@@ -687,6 +753,22 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 		return nil, newIncompleteError(result, failures, canceled)
 	}
 	return result, nil
+}
+
+// HistoryCoverage gives the initial monitor status before any lookup.
+func (s *Scanner) HistoryCoverage() types.HistoryCoverage {
+	switch {
+	case s.IsRuleDisabled("RUGPULL_001"):
+		return types.HistoryCoverage{Status: "disabled"}
+	case s.monitorUnavailable:
+		return types.HistoryCoverage{Status: "unavailable"}
+	}
+	for _, a := range s.analyzers {
+		if a.Name() == rulemeta.AnalyzerRugPull {
+			return types.HistoryCoverage{Status: "no_input"}
+		}
+	}
+	return types.HistoryCoverage{Status: "not_configured"}
 }
 
 // observeFileFindings hands one file's per-file findings to an accumulator

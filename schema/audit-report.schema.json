@@ -433,6 +433,87 @@
         }
       }
     },
+    "evaluationCoverage": {
+      "type": "object",
+      "description": "Inputs available to this evaluation, independent of findings and completion. Omitted if unknown.",
+      "required": [
+        "cross_file",
+        "history"
+      ],
+      "properties": {
+        "cross_file": {
+          "type": "object",
+          "description": "Eligible flow directories, directories over the limit and distinct recognized local links per Skill.",
+          "required": [
+            "status",
+            "flow_directories",
+            "skipped_flow_directories",
+            "skill_helpers",
+            "unresolved_skill_helpers"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "evaluated",
+                "no_scope",
+                "disabled",
+                "canceled",
+                "separate",
+                "unknown"
+              ]
+            },
+            "flow_directories": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped_flow_directories": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skill_helpers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unresolved_skill_helpers": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "history": {
+          "type": "object",
+          "description": "Non-empty targets with and without a previous monitor observation. Does not confirm state persistence.",
+          "required": [
+            "status",
+            "compared",
+            "without_previous"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_configured",
+                "unavailable",
+                "disabled",
+                "no_input",
+                "no_previous",
+                "partial",
+                "compared"
+              ]
+            },
+            "compared": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "without_previous": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
     "scanResult": {
       "type": "object",
       "required": [
@@ -492,6 +573,9 @@
         },
         "coverage": {
           "$ref": "#/definitions/scanCoverage"
+        },
+        "evaluation": {
+          "$ref": "#/definitions/evaluationCoverage"
         },
         "suppressed": {
           "$ref": "#/definitions/suppressionSummary"

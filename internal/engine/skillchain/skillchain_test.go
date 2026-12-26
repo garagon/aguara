@@ -111,8 +111,10 @@ func TestForcedHelperRisk(t *testing.T) {
 			a := New()
 			a.Accumulate("SKILL.md", tt.skill)
 			a.Accumulate(tt.path, tt.helper)
-			findings := a.Finalize()
+			findings, coverage := a.FinalizeWithCoverage(nil, nil)
+			require.Equal(t, a.Finalize(), findings)
 			if tt.want {
+				require.Equal(t, 1, coverage.SkillHelpers)
 				require.Len(t, findings, 1)
 				require.Equal(t, RuleForcedHelperRisk, findings[0].RuleID)
 				require.Equal(t, "SKILL.md", findings[0].FilePath)

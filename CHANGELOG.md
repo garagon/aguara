@@ -7,11 +7,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Check [what a scan could compare](doc/output.md#evaluation-coverage).
+  A Skill can refer to a script you did not supply. Reports now count
+  unresolved helpers, eligible directories and files with a previous
+  monitor observation. Full `scan` and `audit` JSON move to schema 1.2.
+  An unresolved link is not a finding.
 - Trace an unexpected [Skill action](doc/output.md#skill-action-evidence)
   from the instruction to the line in its helper. Go, browser and full
   `scan` and `audit` JSON reports now identify the action and whether the
   helper sets the target, without copying the target into the evidence.
-  The two CLI reports move to schema 1.1. Detection and scoring are unchanged.
+  Detection and scoring are unchanged.
 - Review a Skill and its helpers together in memory with [`ScanBundle`](doc/output.md#scan-related-files-in-memory)
   in Go or [`aguaraScanBundle`](cmd/wasm/README.md#scanning-multiple-files)
   in a browser. A helper can send a report even when the instructions only
@@ -20,6 +25,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - [Reproduce the browser scanner](cmd/wasm/README.md#reproduce-a-browser-build)
   from a release tag and its commit. The local build pairs the module with
   its Go runtime and includes checksums for both.
+
+### Fixed
+
+- `scan --auto` no longer combines one client's capabilities with another
+  client's configuration when checking for cross-file flows. Files in a
+  single directory scan or bundle are still evaluated together.
 
 ## [0.32.0] - 2026-12-26
 

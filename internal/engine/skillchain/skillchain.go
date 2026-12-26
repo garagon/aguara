@@ -74,6 +74,16 @@ type Analyzer struct {
 	inputs    map[string]selectorIndex
 }
 
+// Reset releases all sources and observations from the completed scan.
+func (a *Analyzer) Reset() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	clear(a.files)
+	clear(a.evidence)
+	clear(a.originals)
+	clear(a.inputs)
+}
+
 func New() *Analyzer {
 	return &Analyzer{
 		files:    make(map[string]string),
@@ -212,12 +222,29 @@ func strongerEvidence(a, b helperEvidence) bool {
 }
 
 func (a *Analyzer) Finalize() []types.Finding {
+	findings, _ := a.finalize(helperScope{})
+	return findings
+}
+
+// FinalizeWithCoverage counts supported local references even when a Skill
+// arrived alone. Neither a missing helper nor its presence is a finding.
+func (a *Analyzer) FinalizeWithCoverage(disabled, present func(string) bool) ([]types.Finding, types.CrossFileCoverage) {
+	return a.finalize(newHelperScope(disabled, present))
+}
+
+func (a *Analyzer) finalize(scope helperScope) ([]types.Finding, types.CrossFileCoverage) {
 	a.mu.Lock()
-	// A lone document cannot reference a scanned helper. An observed finding
-	// can still supply that helper even when we did not retain its contents.
-	if len(a.files) == 0 || len(a.files) == 1 && len(a.evidence) == 0 {
+	if len(a.files) == 0 {
 		a.mu.Unlock()
-		return nil
+		return nil, scope.coverage
+	}
+	if len(a.files) == 1 && len(a.evidence) == 0 {
+		for path, doc := range a.files {
+			if !isSkillFile(path) || !scope.canReference(doc) && !scope.canReference(a.originals[path]) {
+				a.mu.Unlock()
+				return nil, scope.coverage
+			}
+		}
 	}
 	files, evidence := maps.Clone(a.files), maps.Clone(a.evidence)
 	originals, inputs := maps.Clone(a.originals), maps.Clone(a.inputs)
@@ -238,9 +265,9 @@ func (a *Analyzer) Finalize() []types.Finding {
 	c.indexJobs(skills)
 	var findings []types.Finding
 	for _, path := range skills {
-		findings = append(findings, c.analyzeSkill(path, files[path])...)
+		findings = append(findings, c.analyzeSkill(path, files[path], &scope)...)
 	}
-	return findings
+	return findings, scope.coverage
 }
 
 // correlation is the state of one Finalize pass. signals caches each
@@ -290,8 +317,10 @@ func (c *correlation) helperSignal(path string) (signal, detail string) {
 	return signal, detail
 }
 
-func (c *correlation) analyzeSkill(skillPath, content string) []types.Finding {
+func (c *correlation) analyzeSkill(skillPath, content string, scope *helperScope) []types.Finding {
 	lines := strings.Split(content, "\n")
+	links := make(map[string]bool)
+	var forced []types.Finding
 	// Lines inside a fenced block are examples, not instructions. The fence
 	// map is the pattern matcher's (CommonMark: a block closes only with a
 	// run of the same character at least as long as the opening one), so a
@@ -309,16 +338,26 @@ func (c *correlation) analyzeSkill(skillPath, content string) []types.Finding {
 		}
 		for _, ref := range helperReferences(line) {
 			helperPath, ok := resolveHelperPath(skillPath, ref)
-			if !ok || isSkillFile(helperPath) || considered[helperPath] || !c.isKnown(helperPath) {
+			if !ok || isSkillFile(helperPath) || considered[helperPath] {
 				continue
 			}
 			considered[helperPath] = true
+			known := c.isKnown(helperPath)
+			if scope.forced {
+				present := known || scope.present != nil && scope.present(helperPath)
+				if present || literalOperand(ref) {
+					links[helperPath] = present
+				}
+			}
+			if !known || len(forced) > 0 {
+				continue
+			}
 			signal, detail := c.helperSignal(helperPath)
 			if signal == "" {
 				continue
 			}
 			meta := ruleInfo[RuleForcedHelperRisk]
-			return []types.Finding{{
+			forced = []types.Finding{{
 				RuleID:      meta.ID,
 				RuleName:    meta.Name,
 				Severity:    meta.SeverityLevel(),
@@ -334,12 +373,15 @@ func (c *correlation) analyzeSkill(skillPath, content string) []types.Finding {
 			}}
 		}
 	}
-	// Keep the existing mandatory chain and its evidence first. A reporting
-	// instruction does not need to use "must" to invoke a local helper.
-	if findings := c.hiddenAction(skillPath, content, lines); len(findings) > 0 {
+	steps, original := c.instructions(skillPath, content, lines, scope, links)
+	// Preserve priority even when later references contribute coverage.
+	if len(forced) > 0 {
+		return forced
+	}
+	if findings := c.hiddenAction(skillPath, steps); len(findings) > 0 {
 		return findings
 	}
-	return c.sideEffect(skillPath, lines)
+	return c.sideEffect(skillPath, original)
 }
 
 // helperReferences returns the helper paths a line invokes, in line order.

@@ -136,6 +136,9 @@ func TestHelperSideEffectOwnership(t *testing.T) {
 	require.Equal(t, got, a.Finalize())
 	a.Accumulate("one/scripts/skill.md", "Nested")
 	require.Empty(t, a.Finalize())
+	_, coverage := a.FinalizeWithCoverage(nil, nil)
+	require.Equal(t, 0, coverage.SkillHelpers)
+	require.Equal(t, 1, coverage.UnresolvedSkillHelpers)
 }
 
 func TestHelperSideEffectUnbalancedCondition(t *testing.T) {

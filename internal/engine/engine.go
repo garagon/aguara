@@ -135,8 +135,31 @@ type crossFileGroup struct {
 var (
 	_ scanner.CrossFileSourceAccumulator = crossFileGroup{}
 	_ scanner.CrossFileFindingObserver   = crossFileGroup{}
+	_ scanner.CrossFileReporter          = crossFileGroup{}
 )
+
+func (g crossFileGroup) Reset() {
+	g.flows.Reset()
+	g.Analyzer.Reset()
+}
 
 func (g crossFileGroup) Finalize() []types.Finding {
 	return append(g.flows.Finalize(), g.Analyzer.Finalize()...)
+}
+
+// FinalizeWithCoverage reports input scopes before finding suppression.
+// A disabled rule still follows the usual post-processing path.
+func (g crossFileGroup) FinalizeWithCoverage(disabled, present func(string) bool) ([]types.Finding, types.CrossFileCoverage) {
+	flows := g.flows.Finalize()
+	helpers, coverage := g.Analyzer.FinalizeWithCoverage(disabled, present)
+	if g.flows.Enabled(disabled) {
+		coverage.FlowDirectories, coverage.SkippedFlowDirectories = g.flows.DirectoryCounts()
+		if coverage.Status == "disabled" {
+			coverage.Status = "no_scope"
+		}
+	}
+	if coverage.FlowDirectories > 0 || coverage.SkillHelpers > 0 {
+		coverage.Status = "evaluated"
+	}
+	return append(flows, helpers...), coverage
 }

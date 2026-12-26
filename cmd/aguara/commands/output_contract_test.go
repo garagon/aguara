@@ -91,6 +91,7 @@ func TestJSONReportsMatchPublishedSchemas(t *testing.T) {
 	scan, err := runReport(t, "scan", skills, "--format", "json")
 	require.NoError(t, err)
 	requireNoUndocumented(t, scanSchemaPath, scan)
+	require.Contains(t, string(scan), `"evaluation":`)
 
 	require.NoError(t, runCLI(t, "scan", skills, "--write-baseline", baselineFile))
 	baselined, err := runReport(t, "scan", skills, "--format", "json", "--baseline", baselineFile)
@@ -105,7 +106,8 @@ func TestJSONReportsMatchPublishedSchemas(t *testing.T) {
 	audit, err := runReport(t, "audit", root, "--format", "json", "--baseline", baselineFile)
 	require.NoError(t, err)
 	requireNoUndocumented(t, auditSchemaPath, audit)
-	require.Contains(t, string(audit), `"schema_version": "1.1"`)
+	require.Contains(t, string(audit), `"schema_version": "1.2"`)
+	require.Contains(t, string(audit), `"evaluation":`)
 
 	clean := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(clean, "README.md"), []byte("# hello\n"), 0o600))
@@ -204,7 +206,7 @@ func TestJSONReportsCarryIdentityLabelsAndFingerprints(t *testing.T) {
 		} `json:"suppressed"`
 	}
 	require.NoError(t, json.Unmarshal(data, &report))
-	require.Equal(t, "1.1", report.SchemaVersion)
+	require.Equal(t, "1.2", report.SchemaVersion)
 	require.Equal(t, "aguara", report.Tool.Name)
 	require.Equal(t, report.RulesLoaded, report.Catalog.PatternRules)
 	require.Greater(t, report.Catalog.Detections, report.Catalog.PatternRules)

@@ -133,6 +133,13 @@ func TestScanCorrelatesMandatoryHelperFindingThroughPublicAPI(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Scan failed: %v", err)
 			}
+			wantHelpers := 1
+			if strings.HasPrefix(tt.helper, "../") {
+				wantHelpers = 0
+			}
+			if got := result.Evaluation.CrossFile; got.SkillHelpers != wantHelpers || got.UnresolvedSkillHelpers != 0 {
+				t.Fatalf("helper coverage must not depend on a finding: %+v", got)
+			}
 			var chain *aguara.Finding
 			for i := range result.Findings {
 				if result.Findings[i].RuleID == "AGENT_FORCED_HELPER_RISK_001" {

@@ -71,7 +71,8 @@ func checkDecisionProjection(t *testing.T, small, full []byte, code int) {
 	require.Equal(t, float64(code), got["exit_code"])
 	// Only the full report gained Skill evidence. The compact projection
 	// keeps its own schema, but must describe the very same audit.
-	require.Equal(t, "1.1", want["schema_version"])
+	require.Equal(t, "1.2", want["schema_version"])
+	require.NotContains(t, got, "evaluation")
 	require.Equal(t, "1.0", got["schema_version"])
 	for _, k := range []string{"tool", "catalog", "complete"} {
 		require.Equal(t, want[k], got[k], k)

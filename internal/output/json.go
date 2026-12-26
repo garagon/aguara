@@ -19,8 +19,8 @@ import (
 const ReportSchemaVersion = "1.0"
 
 // ScanReportSchemaVersion applies to scan and full audit reports, which
-// expose optional Skill action evidence in their findings.
-const ScanReportSchemaVersion = "1.1"
+// expose Skill action evidence and per-evaluation input coverage.
+const ScanReportSchemaVersion = "1.2"
 
 // ReportHeader identifies a JSON report: the contract version, the build
 // that produced it and the rule catalog it used. It is written as the

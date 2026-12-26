@@ -54,20 +54,12 @@ func usageReference(step nlp.SkillStep) (string, string) {
 	return "", ""
 }
 
-func (c *correlation) sideEffect(skill string, lines []string) []types.Finding {
+func (c *correlation) sideEffect(skill string, input invocations) []types.Finding {
 	candidates := c.effects[skill]
 	if len(candidates) == 0 {
 		return nil
 	}
-	doc := c.source(skill)
-	if len(doc) > 128<<10 {
-		return nil
-	}
-	if doc != c.files[skill] {
-		lines = strings.Split(doc, "\n")
-	}
-	steps, usage, purpose := nlp.SkillInvocations(doc, lines)
-	purpose = strings.ToLower(purpose)
+	steps, usage, purpose := input.steps, input.usage, input.purpose
 	if disclosures(purpose).approval || explicitOptInRe.MatchString(purpose) || conditionalUsage(purpose) {
 		return nil
 	}

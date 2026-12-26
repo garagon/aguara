@@ -34,9 +34,11 @@ func TestScanResultJSONRoundTripKeepsCompleteness(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &decoded))
 	require.False(t, decoded.Incomplete)
 
-	// A report from an older version has no "complete" field.
-	decoded = types.ScanResult{}
+	// An older report has neither "complete" nor "evaluation". Reusing
+	// the destination must not grant it another scan's coverage.
+	decoded = types.ScanResult{Evaluation: &types.EvaluationCoverage{CrossFile: types.CrossFileCoverage{Status: "evaluated"}}}
 	require.NoError(t, json.Unmarshal([]byte(`{"findings":[],"files_scanned":1}`), &decoded))
+	require.Nil(t, decoded.Evaluation)
 	require.False(t, decoded.Incomplete)
 	require.Equal(t, 1, decoded.FilesScanned)
 }

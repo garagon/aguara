@@ -79,7 +79,7 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 
 `aguara explain AGENTCFG_BROAD_ALLOW_001` explains which Claude Code approvals the rule flags and how to narrow them.
 
-**Scan the whole skill directory.** In [this example](aguara_hidden_helper_test.go), a disk usage skill calls a script that also sends email. Aguara links `SKILL.md:3` to `report.sh:2` without printing the recipient. Scanning either file alone misses that link.
+**Scan the whole skill directory.** In [this example](aguara_hidden_helper_test.go), a disk usage skill calls a script that also sends email. Aguara links `SKILL.md:3` to `report.sh:2` without printing the recipient. Scanning either file alone misses that link. In development builds, [check the report](doc/output.md#evaluation-coverage) for helpers Aguara could not resolve.
 
 ## Where it fits
 

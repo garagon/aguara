@@ -72,9 +72,9 @@ In JSON reports, `environment`, `target`, `path`, `requirements_file` and `error
 
 ### Versioned reports
 
-JSON reports from `scan`, `check` and `audit` start with `schema_version`, `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does). Development builds after v0.32.0 use schema `1.1` for `scan` and full `audit` JSON. The `check` and compact decision reports remain at `1.0`. `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
+JSON reports from `scan`, `check` and `audit` start with `schema_version`, `tool` (name, version and commit) and `catalog` (detection, pattern rule and analyzer rule counts, and a `sha256:` digest that changes whenever the rule set does). Development builds after v0.32.0 use schema `1.2` for `scan` and full `audit` JSON. The `check` and compact decision reports remain at `1.0`. `aguara version --format json` prints the same identity, and `discover --format json` starts with `schema_version` and `tool`.
 
-Additive changes (a new field, or a new value in a list the schema marks as open, such as a finding `kind`) bump the minor version. Removing, renaming or retyping a field, or a new value in a closed list, bumps the major version. Each schema names its own closed lists: `severity_label`, `baseline_state`, `decision_impact`, `verdict_label`, `verdict.status`, `coverage.scope`, the `errors` stages and reasons, the `skipped` kinds and `resolves`, `unsupported_evidence.reason`, package finding `severity`, `intel.mode`, the triage `decision` and reason `severity`, `agent_handoff.status`, `action_plan.trust_state` and `tool.name`. Accept any `1.x` report and ignore fields you do not know.
+Additive changes (a new field, or a new value in a list the schema marks as open, such as a finding `kind`) bump the minor version. Removing, renaming or retyping a field, or a new value in a closed list, bumps the major version. Each schema names its own closed lists: `severity_label`, `baseline_state`, `decision_impact`, `verdict_label`, `verdict.status`, `coverage.scope`, `evaluation.cross_file.status`, `evaluation.history.status`, the `errors` stages and reasons, the `skipped` kinds and `resolves`, `unsupported_evidence.reason`, package finding `severity`, `intel.mode`, the triage `decision` and reason `severity`, `agent_handoff.status`, `action_plan.trust_state` and `tool.name`. Accept any `1.x` report and ignore fields you do not know.
 
 Findings keep the numeric `severity` and add `severity_label`, a `fingerprint` (the baseline and SARIF value, absent for findings whose matched text is redacted) and, when a baseline is applied, `baseline_state` (`new`, `baselined` or `non_baselineable`). Scan results add `verdict_label`. Confidence is rounded to 4 decimal places and scores to 2. Package findings add `kind`, `ecosystem`, `package` and `version`, and every finding that matched an advisory lists it in `advisory_ids`.
 
@@ -204,7 +204,62 @@ directives are never trusted. Use a scanner without `WithStateDir` or
 Complete means the scanner finished the eligible files it received. Check
 `FilesScanned` before reporting a clean scan: all files might be excluded.
 The scanner cannot certify that the caller supplied every referenced helper.
-Report missing inputs separately. See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+
+### Evaluation coverage
+
+A scan can finish successfully and still lack the script a Skill asks the
+agent to run. For example, scanning just the manifest in the [report
+fixture](../cmd/wasm/testdata/report-bundle.json) gives this result:
+
+```json
+{
+  "complete": true,
+  "files_scanned": 1,
+  "evaluation": {
+    "cross_file": {
+      "status": "no_scope",
+      "flow_directories": 0,
+      "skipped_flow_directories": 0,
+      "skill_helpers": 0,
+      "unresolved_skill_helpers": 1
+    },
+    "history": {"status": "not_configured", "compared": 0, "without_previous": 0}
+  }
+}
+```
+
+Supply the referenced script under its original relative name in the same
+scan. Now `skill_helpers` is 1 and `unresolved_skill_helpers` is 0. Read
+the findings to see what the script does. The counters alone say nothing
+about intent, execution or approval.
+
+Development builds after v0.32.0 expose `ScanResult.Evaluation` in Go,
+`evaluation` in browser and full `scan` JSON, and `scan.evaluation` in full
+`audit` JSON (CLI schema 1.2). If absent, coverage is unknown. Continue to
+check `complete`, `errors`, `skipped` and exclusions independently. A partial
+scan can still correlate readable files.
+
+- **Cross-file checks.** `evaluated` means at least one enabled check had
+  a usable scope. `flow_directories` counts directories with 2 to 50 read
+  files. `skipped_flow_directories` counts larger directories, where flow
+  checks would mix independent projects. Skill links can cross directories.
+  A Skill and a helper count once per pair. Unresolved links include omitted
+  and excluded scripts, or ones that do not match a supported invocation.
+  Counts cover recognized mandatory, reporting and usage instructions,
+  not every possible dependency. Zero unresolved links is not proof of a
+  complete project.
+- **Other cross-file states.** `no_scope` means no eligible directory or
+  resolved pair. `disabled` means all such rules were disabled. `canceled`
+  means the final pass did not run. `separate` marks independent `scan --auto`
+  results. `unknown` means the correlator did not report its scope.
+- **History.** `compared` counts non-empty targets with an earlier monitor
+  observation, even when the hash is unchanged. `without_previous` counts
+  first observations. Status is `compared`, `no_previous` or `partial`
+  (a mix). `no_input` means no non-empty lookup completed, `not_configured`
+  means monitoring was off, `disabled` means the rule was disabled, and
+  `unavailable` means the CLI could not load state. A comparison does not
+  confirm the new state was saved. In-memory bundles never use history.
 
 ### Skill action evidence
 

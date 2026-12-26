@@ -54,6 +54,11 @@ zero files scanned. [The Go limits](../../doc/output.md#scan-related-files-in-me
 also apply here: 40 files, 256 KiB each and 4 MiB total, before exclusions.
 Submit separate roots in separate calls. Do not fetch missing helpers.
 
+With [evaluation coverage](../../doc/output.md#evaluation-coverage), show
+`report.evaluation.cross_file.unresolved_skill_helpers` even for a complete
+report. An absent `evaluation` means unknown coverage, not zero missing
+helpers. The browser never compares against a saved monitor observation.
+
 When `finding.skill_action` is present, use its `instruction` and `effect`
 to highlight both lines. Match [file references](../../doc/output.md#skill-action-evidence)
 only to this selection. For example, compute a reference locally from
