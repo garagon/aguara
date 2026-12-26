@@ -358,12 +358,13 @@ func (w *callWindowReader) summarizeCalls(pairs map[callKey]callPair) {
 		}
 		t := totals[p.tool]
 		w.Requests++
-		if p.outcome == "task_created" {
+		switch p.outcome {
+		case "task_created":
 			t.recordTask(p.task)
 			if p.task.conflict {
 				w.ExcludedEvents += p.task.events
 			}
-		} else if p.outcome == "" {
+		case "":
 			w.issue("missing_response")
 		}
 		t.add(p.outcome)
