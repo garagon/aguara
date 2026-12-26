@@ -1,8 +1,31 @@
 # Browser scanner
 
-This directory contains the bundled WASM example and its browser tests. Node
-and Playwright are test dependencies only; the example has no new runtime
-dependency.
+The browser runs `aguara.wasm` with Go's matching `wasm_exec.js`. Node is
+used for packaging and tests; Playwright is only used for browser tests.
+
+## Reproduce a browser build
+
+Run the following from the repository root with Git, tar, Node 24+, Go 1.26.12
+and the pinned Go modules already available locally. The builder compiles
+a Git archive, never edits the checkout and does not download Go dependencies.
+For a release, supply the tag and its full commit from a trusted release
+record. The local tag must resolve to that commit. For example:
+
+```sh
+node cmd/wasm/build.cjs ../browser-build v0.32.0 59f9b2036ff77766bf5ec383ab86b055076f0ab9
+(cd ../browser-build && shasum -a 256 -c SHA256SUMS)
+```
+
+The output directory must be new. Without a tag and commit, the command
+packages committed HEAD as `dev`, ignoring local edits. Use `make wasm`
+to try uncommitted changes. Neither command publishes anything.
+
+Keep the module and runtime together. `build.json` identifies the source
+and toolchain. The checksums also cover both license files. To check
+reproducibility, repeat the build from the same commit with a fresh
+`GOCACHE` and a different destination. Verify each directory and compare
+their `SHA256SUMS` files. A match confirms identical file contents, not
+publisher identity. These local builds are not signed release assets.
 
 ## Scanning multiple files
 
@@ -15,6 +38,14 @@ The cache holds compiled rules, not files or results. Each call evaluates its
 own content, filename and tool. For example, an exemption for `WebFetch`
 does not carry over to an unscoped scan. Reuse does not link files or
 enable multi-file detections.
+
+Pass the logical filename, not a local absolute path. Use `SKILL.md` for
+a known Skill manifest and `input.md` for unclassified Markdown. An empty
+filename defaults to `skill.md` for compatibility, not generic text. The same
+`allowed-tools` wildcard in a README is documentation, not a Skill's
+request for tool access. Conversely, a capability grant in a fenced block
+of a Skill keeps its full severity. The [classification cases](testdata/skill-classification.json)
+exercise both distinctions through the Go API and the browser.
 
 ## Report the loaded engine
 
@@ -37,6 +68,14 @@ An incomplete pair falls back to Go build information. The values identify
 the build; verify the artifact separately.
 
 ## Browser rendering tests
+
+Check the build arguments without compiling, then run the shared classification
+cases against the native scanner from the repository root:
+
+```sh
+node --test cmd/wasm/build.test.cjs
+go test -p 1 -run '^TestInlineSkillClassification$' .
+```
 
 From this directory, install the pinned test dependencies and Chromium:
 
@@ -61,6 +100,18 @@ GOMAXPROCS=2 GOMEMLIMIT=768MiB GOOS=js GOARCH=wasm \
 cd cmd/wasm
 AGUARA_WASM=/tmp/aguara-ui-test.wasm \
   AGUARA_WASM_EXEC="$(go env GOROOT)/lib/wasm/wasm_exec.js" npm test
+```
+
+To verify a packaged release instead, run this from the repository root
+after installing the test dependencies. The test checks the version and
+commit reported by the running module, not just the build metadata file.
+
+```sh
+AGUARA_WASM="$PWD/../browser-build/aguara.wasm" \
+  AGUARA_WASM_EXEC="$PWD/../browser-build/wasm_exec.js" \
+  AGUARA_WASM_COMMIT=59f9b2036ff77766bf5ec383ab86b055076f0ab9 \
+  AGUARA_WASM_VERSION=v0.32.0 \
+  node --test --test-concurrency=1 cmd/wasm/render.test.cjs
 ```
 
 Without `AGUARA_WASM`, the integration test is explicitly skipped. The WASM UI

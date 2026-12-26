@@ -151,7 +151,7 @@ import (
 )
 
 func main() {
-    result, err := aguara.ScanContent(context.Background(), "Content to inspect", "skill.md")
+    result, err := aguara.ScanContent(context.Background(), "Content to inspect", "input.md")
     if err != nil {
         log.Fatal(err)
     }
@@ -162,6 +162,13 @@ func main() {
 ```
 
 `Scan` accepts a file or directory; `ScanContent` accepts content directly without loading a file. `ListRules` and `ExplainRule` expose the catalog. Pin the Go module version in your application. Consumers can call the engine during a live workflow, but interception, authorization, session policy, and enforcement remain the consumer's responsibility. [AGENTS.md](../AGENTS.md#go-api) documents the options, the reusable `Scanner`, configuration errors and incomplete-scan errors.
+
+Pass the logical filename to `ScanContent` and `ScanContentAs`. Use `SKILL.md`
+for a known Skill manifest and `input.md` for unclassified Markdown. An empty
+filename defaults to `skill.md`. A wildcard in a Skill's `allowed-tools`
+requests broad access; the same line in a README may just be an example.
+The scanner reports the request, not the permissions the client granted.
+Use a relative name, not a private filesystem path: reports include it.
 
 ### Engine manifest
 

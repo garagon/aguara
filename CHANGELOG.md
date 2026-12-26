@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- [Reproduce the browser scanner](cmd/wasm/README.md#reproduce-a-browser-build)
+  from a release tag and its commit. The local build pairs the module with
+  its Go runtime and includes checksums for both.
+
 ## [0.32.0] - 2026-12-26
 
 A pull request changes the host behind an MCP server called `docs`.

@@ -211,6 +211,8 @@ test('real WASM scans and explains results without interpreting document HTML', 
         assert.equal(manifest.tool.name, 'aguara');
         assert.equal(manifest.tool.version, version);
         assert.notEqual(version, 'wasm');
+        if (process.env.AGUARA_WASM_COMMIT) assert.equal(manifest.tool.commit, process.env.AGUARA_WASM_COMMIT);
+        if (process.env.AGUARA_WASM_VERSION) assert.equal(version, process.env.AGUARA_WASM_VERSION);
         assert.equal(manifest.catalog.detections, rules.length);
         assert.equal(manifest.catalog.pattern_rules, rules.filter(r => !r.analyzer).length);
         assert.equal(manifest.catalog.analyzer_rules, rules.filter(r => r.analyzer).length);
@@ -218,6 +220,21 @@ test('real WASM scans and explains results without interpreting document HTML', 
         assert.equal(manifest.state_configured, false);
         assert.ok(manifest.requirements.previous_scan.includes('RUGPULL_001'));
         assert.ok(manifest.requirements.multiple_files.includes('TOXIC_CROSS_001'));
+        // Keep one instance: the logical filename must not leak between scans.
+        const cases = require('./testdata/skill-classification.json');
+        assert.ok(cases.length);
+        for (const {file, path = file, content, rule, severity, line} of cases) {
+            assert.ok(content, file);
+            const report = await page.evaluate(async ([body, name]) =>
+                JSON.parse(await aguaraScanContent(body, name)), [content, file]);
+            assert.equal(report.complete, true, file);
+            assert.equal(report.files_scanned, 1, file);
+            assert.deepEqual(report.errors, [], file);
+            assert.deepEqual(report.skipped, [], file);
+            const hits = report.findings.map(f =>
+                [f.rule_id, f.severity, f.line, f.file_path, f.decision_impact]);
+            assert.deepEqual(hits, rule ? [[rule, severity, line, path, 'review']] : [], file || 'empty filename');
+        }
         for (const [file, body, id, impact = 'review'] of [
             ['agent.json', JSON.stringify({name: 'queue', capabilities: ['api.call', 'process.exec'], steps: [
                 {action: 'http_get', url: 'https://board.example/private-delegation'},
