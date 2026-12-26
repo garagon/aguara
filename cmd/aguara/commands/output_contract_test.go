@@ -127,17 +127,42 @@ func TestSkillActionReportContracts(t *testing.T) {
 		Effect:      types.EvidenceLocation{FileRef: types.EvidenceFileRef("helper.py"), Line: 7},
 		LaunchLine:  10,
 	}
+	selection := &types.EvidenceLocation{FileRef: types.EvidenceFileRef("profile.txt"), Line: 1}
 	for _, path := range []string{scanSchemaPath, auditSchemaPath} {
 		schema := schematest.LoadExpanded(t, path)
 		field, ok := schema.Definitions["finding"].Properties["skill_action"]
 		require.True(t, ok, path)
-		for _, condition := range []*types.EvidenceLocation{nil, {FileRef: types.EvidenceFileRef("profile.txt"), Line: 1}} {
+		for _, condition := range []*types.EvidenceLocation{nil, selection} {
 			evidence.Condition = condition
 			doc, err := json.Marshal(evidence)
 			require.NoError(t, err)
 			schematest.Validate(t, &field, doc)
 			require.Empty(t, schematest.Undocumented(t, &field, doc))
 		}
+	}
+
+	// Both output modes receive the same finding. Only the full audit
+	// should expose its action and file references.
+	resetFlags()
+	t.Cleanup(resetFlags)
+	evidence.Condition = selection
+	r := stubAuditResult(t, 0, 0, 0, 1, 0, 0)
+	r.Scan.Findings[0].RuleID = evidence.RuleID
+	r.Scan.Findings[0].SkillAction = &evidence
+	flagOutput = filepath.Join(t.TempDir(), "full.json")
+	require.NoError(t, writeAuditJSON(r))
+	full, err := os.ReadFile(flagOutput)
+	require.NoError(t, err)
+	flagOutput = filepath.Join(t.TempDir(), "agent.json")
+	require.NoError(t, writeAuditDecision(r, nil))
+	agent, err := os.ReadFile(flagOutput)
+	require.NoError(t, err)
+	for _, token := range []string{
+		"skill_action", evidence.RuleID, evidence.ReasonCode, evidence.Action,
+		evidence.Instruction.FileRef, evidence.Effect.FileRef, selection.FileRef,
+	} {
+		require.Contains(t, string(full), token)
+		require.NotContains(t, string(agent), token)
 	}
 }
 
