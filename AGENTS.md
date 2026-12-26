@@ -113,6 +113,8 @@ Important options:
   controls for pattern and analyzer rules alike. IDs must exist in the loaded
   catalog (case-insensitive).
 - `WithMinSeverity(...)`: reported-finding threshold.
+- `WithPatternSpans()` (development builds): [selected match locations](doc/output.md#pattern-evidence)
+  in original UTF-8 bytes. Opt in for trusted review only, never for automatic redaction.
 - `WithMaxFileSize(bytes)`: disk-read limit, default 50 MiB. Smaller limits also
   apply to admitted bundles, but not to `ScanContent` or `ScanContentAs`.
 - `WithIgnorePatterns([]string{...})`: caller-owned exclusions in the `.aguaraignore`

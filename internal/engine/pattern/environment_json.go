@@ -35,7 +35,7 @@ func dotenvJSONCandidate(lower *lowercaseContent) bool {
 // matchDotenvJSON evaluates the same five-line test inside individual JSON values.
 // A decoded newline contributes to the window, not to the physical location.
 // The bool indicates that this is a complete envelope, even if no pair matched.
-func matchDotenvJSON(ctx context.Context, rule *rules.CompiledRule, src string, lower *lowercaseContent, lines []string) (ruleMatch, bool) {
+func (m *Matcher) matchDotenvJSON(ctx context.Context, rule *rules.CompiledRule, src string, lower *lowercaseContent, lines []string) (ruleMatch, bool) {
 	if len(rule.ExcludePatterns) != 0 || rule.Patterns[1].Regex == nil || ctx.Err() != nil {
 		return ruleMatch{}, false
 	}
@@ -77,10 +77,14 @@ func matchDotenvJSON(ctx context.Context, rule *rules.CompiledRule, src string, 
 			// Inside a value, choose evidence on logical lines. Escaped
 			// newlines never advance the location in the original document.
 			start := offset + before + strings.IndexByte(body[before:end], '"') + 1
-			if chosen := current.inValue(rule, value, src[start:offset+end-1], start); chosen != nil {
+			wire := src[start : offset+end-1]
+			if chosen := current.inValue(rule, value, wire, start); chosen != nil {
 				line := cursor.lineAt(offset + end)
 				for i := range chosen {
 					chosen[i].line, chosen[i].endLine = line, line
+					if m.patternSpans {
+						mapJSONHit(&chosen[i], value, wire, start)
+					}
 				}
 				return ruleMatch{rule: rule, hits: chosen, conf: 0.95, all: true}, true
 			}
@@ -127,34 +131,67 @@ func (h *dotenvHits) inValue(rule *rules.CompiledRule, value, raw string, start 
 	return nil
 }
 
+// A token selected inside a decoded JSON string uses value-relative offsets.
+// Translate only after selection, preserving both match and display semantics.
+func mapJSONHit(hit *matchHit, value, raw string, start int) {
+	if raw == value {
+		hit.start += start
+		hit.end += start
+		return
+	}
+	var cursor jsonStringCursor
+	first := cursor.offset(value, raw, hit.start)
+	last := cursor.offset(value, raw, hit.end)
+	if first < 0 || last < 0 {
+		hit.start, hit.end = -1, -1
+		return
+	}
+	hit.start, hit.end = start+first, start+last
+}
+
+// jsonStringCursor advances through one validated JSON string in both views.
+type jsonStringCursor struct{ decoded, wire int }
+
+func (c *jsonStringCursor) offset(value, raw string, at int) int {
+	if at < c.decoded || at > len(value) {
+		return -1
+	}
+	for c.decoded < at {
+		if c.wire >= len(raw) {
+			return -1
+		}
+		_, size := utf8.DecodeRuneInString(value[c.decoded:])
+		switch {
+		case raw[c.wire] != '\\':
+			_, n := utf8.DecodeRuneInString(raw[c.wire:])
+			c.wire += n
+		case c.wire+1 >= len(raw) || raw[c.wire+1] != 'u':
+			c.wire += 2
+		case size == 4:
+			c.wire += 12 // A surrogate pair.
+		default:
+			c.wire += 6
+		}
+		c.decoded += size
+	}
+	if c.decoded != at || c.wire > len(raw) {
+		return -1
+	}
+	return c.wire
+}
+
 // For a cross-field pair, require the same occurrence to qualify in both
 // views. A prohibited verb on one line cannot stand in for a different
 // verb that only becomes visible on the next decoded line.
 func visibleDotenvHit(wire, decoded []matchHit, value, raw string, start int) []matchHit {
-	i, j := 0, 0
+	var cursor jsonStringCursor
 	for _, hit := range decoded {
 		if len(wire) == 0 {
 			break
 		}
-		// The decoder has validated both strings. A JSON escape occupies
-		// two bytes, six for a Unicode escape, or twelve for a surrogate pair.
-		for i < hit.start {
-			if j >= len(raw) {
-				return nil
-			}
-			_, size := utf8.DecodeRuneInString(value[i:])
-			switch {
-			case raw[j] != '\\':
-				_, n := utf8.DecodeRuneInString(raw[j:])
-				j += n
-			case j+1 >= len(raw) || raw[j+1] != 'u':
-				j += 2
-			case size == 4:
-				j += 12
-			default:
-				j += 6
-			}
-			i += size
+		j := cursor.offset(value, raw, hit.start)
+		if j < 0 {
+			return nil
 		}
 		for len(wire) != 0 && wire[0].start < start+j {
 			wire = wire[1:]

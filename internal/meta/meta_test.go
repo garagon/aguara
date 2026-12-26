@@ -1,12 +1,33 @@
 package meta_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/garagon/aguara/internal/meta"
 	"github.com/garagon/aguara/internal/types"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDeduplicatePatternSpans(t *testing.T) {
+	a := types.PatternSpan{RuleID: "A", StartByte: 2, EndByte: 6}
+	b := types.PatternSpan{RuleID: "B", StartByte: 2, EndByte: 6}
+	c := types.PatternSpan{RuleID: "A", StartByte: 12, EndByte: 16}
+	first := types.Finding{FilePath: "note.md", Line: 1, RuleID: "A", PatternSpans: []types.PatternSpan{c, a}}
+	second := types.Finding{FilePath: "note.md", Line: 1, RuleID: "B", PatternSpans: []types.PatternSpan{b}}
+	winner := types.Finding{FilePath: "note.md", Line: 1, RuleID: "OTHER", Severity: types.SeverityHigh}
+	input := []types.Finding{first, second, winner}
+	for range 2 {
+		out := meta.Deduplicate(input)
+		require.Len(t, out, 1)
+		require.Equal(t, "OTHER", out[0].RuleID)
+		require.Equal(t, []types.PatternSpan{a, b, c}, out[0].PatternSpans)
+		slices.Reverse(input)
+	}
+	out := meta.Deduplicate([]types.Finding{first})
+	require.Equal(t, []types.PatternSpan{a, c}, out[0].PatternSpans)
+	require.Equal(t, []types.PatternSpan{c, a}, first.PatternSpans)
+}
 
 func TestDeduplicateSkillActionKeepsItsOrigin(t *testing.T) {
 	const id = "AGENT_HELPER_SIDE_EFFECT_001"

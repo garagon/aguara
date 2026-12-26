@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/garagon/aguara/internal/rules"
 	"github.com/garagon/aguara/internal/scanner"
@@ -26,6 +27,7 @@ type Matcher struct {
 	acAll        *acSearcher                      // AC automaton for allFileRules contains patterns
 	acByExt      map[string]*acSearcher           // AC automaton per extension group
 	pf           *prefilter                       // keyword pre-filter for all rules
+	patternSpans bool
 }
 
 // NewMatcher creates a new pattern matcher with the given compiled rules.
@@ -68,6 +70,12 @@ func globToExt(glob string) string {
 
 func (m *Matcher) Name() string { return "pattern" }
 
+// WithPatternSpans shares the immutable compiled data, not the request flag.
+func (m Matcher) WithPatternSpans() *Matcher {
+	m.patternSpans = true
+	return &m
+}
+
 func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
 	var findings []scanner.Finding
 	content := target.StringContent()
@@ -97,8 +105,14 @@ func (m *Matcher) Analyze(ctx context.Context, target *scanner.Target) ([]scanne
 	}
 
 	matches, err := m.matchText(ctx, applicable, keys, content, lowerContent, lines, target, cbMap, nil, true)
+	// Never project normalized or decoded-buffer offsets onto the input.
+	locate := m.patternSpans && len(matches) > 0 && string(target.SourceContent()) == content && utf8.ValidString(content)
 	for _, rm := range matches {
-		findings = append(findings, directFinding(rm, lines, target, cbMap, downgradeCode))
+		f := directFinding(rm, lines, target, cbMap, downgradeCode)
+		if locate {
+			f.PatternSpans = rm.spans(content)
+		}
+		findings = append(findings, f)
 	}
 	if err != nil {
 		return findings, err
@@ -189,10 +203,32 @@ func (m *Matcher) matchText(ctx context.Context, applicable []*rules.CompiledRul
 // match_mode: any rule, or the hit chosen for each pattern of a
 // match_mode: all rule. The first hit is the finding location.
 type ruleMatch struct {
-	rule *rules.CompiledRule
-	hits []matchHit
-	conf float64
-	all  bool
+	rule      *rules.CompiledRule
+	hits      []matchHit
+	conf      float64
+	all       bool
+	synthetic bool
+}
+
+// Bound opt-in output for custom rules. Omit oversized conjunctions in full.
+const maxPatternSpansPerRule = 64
+
+// Keep a conjunction intact: do not return just the components that mapped.
+// Use the selected hits, never a search for truncated or redacted display text.
+func (rm ruleMatch) spans(content string) []types.PatternSpan {
+	if rm.synthetic || len(rm.hits) == 0 || len(rm.hits) > maxPatternSpansPerRule {
+		return nil
+	}
+	spans := make([]types.PatternSpan, len(rm.hits))
+	for i, h := range rm.hits {
+		if h.start < 0 || h.start >= h.end || h.end > len(content) ||
+			!utf8.RuneStart(content[h.start]) || h.end < len(content) && !utf8.RuneStart(content[h.end]) {
+			return nil
+		}
+		spans[i] = types.PatternSpan{RuleID: rm.rule.ID, StartByte: h.start, EndByte: h.end}
+	}
+	slices.SortFunc(spans, types.ComparePatternSpans)
+	return spans
 }
 
 // matchedText is the evidence a finding reports for the match.
@@ -404,7 +440,8 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 			patternContent = privilegeWordContent(target, content)
 		}
 		var hits []matchHit
-		if rule.ID == "SC-EX-001" && pat.Regex != nil && pat.Regex.SubexpIndex("credential_path") >= 0 {
+		synthetic := rule.ID == "SC-EX-001" && pat.Regex != nil && pat.Regex.SubexpIndex("credential_path") >= 0
+		if synthetic {
 			if reads == nil {
 				reads = credentialReads(ctx, content, rule.Patterns, patternMask, blob)
 			}
@@ -452,7 +489,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 				continue
 			}
 			seenLines[line] = true
-			matches = append(matches, ruleMatch{rule: rule, hits: []matchHit{hit}})
+			matches = append(matches, ruleMatch{rule: rule, hits: []matchHit{hit}, synthetic: synthetic})
 		}
 	}
 
@@ -472,7 +509,7 @@ func (m *Matcher) matchAnySelected(ctx context.Context, rule *rules.CompiledRule
 // error.
 func (m *Matcher) matchAll(ctx context.Context, rule *rules.CompiledRule, content string, lowerContent *lowercaseContent, lines []string, keep func(matchHit) bool) (ruleMatch, bool) {
 	if keep == nil && isDotenvRule(rule) && dotenvJSONCandidate(lowerContent) {
-		if rm, handled := matchDotenvJSON(ctx, rule, content, lowerContent, lines); handled {
+		if rm, handled := m.matchDotenvJSON(ctx, rule, content, lowerContent, lines); handled {
 			return rm, rm.rule != nil
 		}
 	}

@@ -78,6 +78,8 @@ type (
 	// MergedFinding is an entry of Finding.AlsoMatched: a finding that
 	// deduplication merged into the reported one on the same line.
 	MergedFinding = types.MergedFinding
+	// PatternSpan locates selected evidence, never an instruction to edit the file.
+	PatternSpan = types.PatternSpan
 	// SkillActionEvidence links a Skill instruction and its helper action.
 	SkillActionEvidence = types.SkillActionEvidence
 	// EvidenceLocation is a file reference and one-based review line.
@@ -408,6 +410,15 @@ func NewScanner(opts ...Option) (*Scanner, error) {
 	}, nil
 }
 
+// WithPatternSpans returns a view with evidence locations enabled. It shares
+// compiled rules without changing the scanner used by other requests.
+func (sc Scanner) WithPatternSpans() *Scanner {
+	cfg := *sc.cfg
+	cfg.patternSpans = true
+	sc.cfg = &cfg
+	return &sc
+}
+
 // ConfigProblems returns the configuration problems this scanner skipped
 // because WithLenientConfig was set. Without that option NewScanner fails on
 // any problem, so the result is empty.
@@ -567,6 +578,9 @@ func newPipeline(cfg *scanConfig, res *rulecatalog.Resolution, matcher *pattern.
 
 	// The matcher holds the expensive part (regex + Aho-Corasick automaton)
 	// and is safe to share across scans.
+	if cfg.patternSpans {
+		matcher = matcher.WithPatternSpans()
+	}
 	s.RegisterAnalyzer(matcher)
 	engine.RegisterDefaults(s, res.Overrides)
 

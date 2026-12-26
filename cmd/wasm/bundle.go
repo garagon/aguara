@@ -106,6 +106,11 @@ func bundleContent(value js.Value, limit int) (string, bool) {
 	return string(content), true
 }
 
+func wellFormedString(value js.Value) bool {
+	check := js.Global().Get("String").Get("prototype").Get("isWellFormed")
+	return value.Type() == js.TypeString && check.Type() == js.TypeFunction && check.Call("call", value).Bool()
+}
+
 // UTF-16 length is a lower bound on UTF-8 bytes. Bound the copy into Go
 // and reject lone surrogates before TextEncoder can silently replace them.
 func bundleText(value js.Value, limit int) (string, bool) {
@@ -113,7 +118,7 @@ func bundleText(value js.Value, limit int) (string, bool) {
 		return "", false
 	}
 	boxed := js.Global().Get("Object").Invoke(value)
-	if boxed.Length() > limit || boxed.Get("isWellFormed").Type() != js.TypeFunction || !boxed.Call("isWellFormed").Bool() {
+	if boxed.Length() > limit || !wellFormedString(value) {
 		return "", false
 	}
 	s := value.String()

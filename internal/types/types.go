@@ -122,6 +122,9 @@ type Finding struct {
 	// their rules only and never carries their matched text. Same-rule
 	// duplicates are not listed; ScanResult.Suppressed counts every merge.
 	AlsoMatched []MergedFinding `json:"also_matched,omitempty"`
+	// PatternSpans locates selected direct matches in FilePath, including
+	// matches attributed to AlsoMatched rules. These are not edit ranges.
+	PatternSpans []PatternSpan `json:"pattern_spans,omitempty"`
 	// SkillAction is optional evidence for a Skill and its referenced helper.
 	// Its RuleID can also name a rule listed in AlsoMatched.
 	SkillAction *SkillActionEvidence `json:"skill_action,omitempty"`
@@ -760,7 +763,8 @@ func (r ScanResult) MarshalJSON() ([]byte, error) {
 // incomplete scan stays incomplete ("complete": false sets Incomplete)
 // and duration_ms becomes Duration again. A report without "complete",
 // from an older version, decodes as complete. An absent "evaluation"
-// means unknown, even when the caller reuses a destination.
+// means unknown, even when the caller reuses a destination. Decode findings
+// into a fresh slice so omitted evidence cannot refer to a previous input.
 func (r *ScanResult) UnmarshalJSON(data []byte) error {
 	type Alias ScanResult
 	aux := struct {
@@ -768,12 +772,14 @@ func (r *ScanResult) UnmarshalJSON(data []byte) error {
 		Complete   *bool               `json:"complete"`
 		DurationMS int64               `json:"duration_ms"`
 		Evaluation *EvaluationCoverage `json:"evaluation"`
+		Findings   []Finding           `json:"findings"`
 	}{Alias: (*Alias)(r)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	r.Incomplete = aux.Complete != nil && !*aux.Complete
 	r.Evaluation = aux.Evaluation
+	r.Findings = aux.Findings
 	r.Duration = time.Duration(aux.DurationMS) * time.Millisecond
 	return nil
 }

@@ -263,6 +263,42 @@ scan can still correlate readable files.
   `unavailable` means the CLI could not load state. A comparison does not
   confirm the new state was saved. In-memory bundles never use history.
 
+### Pattern evidence
+
+In development builds after v0.32.0, a trusted review UI can highlight
+what a rule matched without searching for `matched_text`. For example,
+`CRED_021` can match a reference to a dotenv file and a separate request to
+send its contents. The report can locate both, even when the displayed
+match is `[REDACTED]`.
+
+Pass `aguara.WithPatternSpans()` to the scan function or `NewScanner`.
+For a single request on a reusable scanner, use a view:
+
+```go
+report, err := scanner.WithPatternSpans().ScanBundle(ctx, files)
+```
+
+This shares compiled rules. It does not change subsequent scans, the CLI,
+the default report or the [handling of incomplete scans](#incomplete-results).
+See also the [browser option](../cmd/wasm/README.md#highlight-pattern-evidence).
+
+Each entry in `finding.pattern_spans` (`Finding.PatternSpans` in Go)
+contains only `rule_id`, `start_byte` and `end_byte`. Offsets are zero-based
+UTF-8 bytes in the exact input for `finding.file_path`. The end is exclusive.
+Sort order is start, end, then rule ID. Ranges can overlap. The ID may
+belong to an `also_matched` rule, even if an analyzer won that line.
+
+- These are **selected matches**, not every occurrence. For `match_mode: all`,
+  a rule contributes one range per selected pattern or none. Empty ranges
+  and groups with more than 64 components are omitted.
+- No ranges are inferred from decoded blobs, synthetic summaries, invalid
+  UTF-8 or files changed by Unicode normalization. When `CRED_021` selects
+  a pair inside a JSON string, ranges refer to its original escaped spelling.
+  Missing evidence never cancels a finding.
+- Treat positions and lengths as sensitive metadata. Resolve them only
+  against the same input snapshot. Never use a span as a redaction boundary
+  or copy the source into logs, reports or an agent's context.
+
 ### Skill action evidence
 
 In development builds after v0.32.0, a finding can carry `skill_action`

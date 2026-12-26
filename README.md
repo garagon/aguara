@@ -208,6 +208,10 @@ go install github.com/garagon/aguara/cmd/aguara@v0.32.0
 | Integrations | [Reports](doc/output.md) · [JSON schemas](schema/) · [Go library](doc/output.md#go-library) · [WebAssembly](cmd/wasm/README.md) |
 | Upgrades | [Install and verify](doc/install.md) · [Changelog](CHANGELOG.md) |
 
+Building a review tool? In development builds, Go and WebAssembly can
+[locate the fragments behind a redacted match](doc/output.md#pattern-evidence)
+without copying the matched text into the report.
+
 ## Contributing
 
 Found a false positive or a missed detection? [Open an issue](https://github.com/garagon/aguara/issues) with the Aguara version, rule ID if available, a minimal sanitized example and the expected result. See the [contributing guide](CONTRIBUTING.md), [agent guide](AGENTS.md) and [code of conduct](CODE_OF_CONDUCT.md).

@@ -4,6 +4,7 @@ package meta
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/garagon/aguara/internal/types"
@@ -36,6 +37,7 @@ func Deduplicate(findings []types.Finding) []types.Finding {
 // sorted by severity (highest first), then rule ID and category. The Skill
 // correlator emits at most one action per manifest. Carry it separately
 // with its own rule ID, even when a different finding wins the line.
+// Pattern spans retain their contributing rule IDs and follow source order.
 // The number of findings removed is len(findings) minus the length of the
 // result.
 func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) []types.Finding {
@@ -81,6 +83,11 @@ func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) [
 
 	result := make([]types.Finding, 0, len(byLine))
 	for _, f := range byLine {
+		if len(f.PatternSpans) > 1 && !slices.IsSortedFunc(f.PatternSpans, types.ComparePatternSpans) {
+			// A single rule may still share the input finding's backing array.
+			f.PatternSpans = slices.Clone(f.PatternSpans)
+			slices.SortFunc(f.PatternSpans, types.ComparePatternSpans)
+		}
 		result = append(result, f)
 	}
 	return result
@@ -90,6 +97,9 @@ func absorb(winner, other types.Finding) types.Finding {
 	winner.Sensitive = mergeSensitive(winner, other)
 	winner.DecisionImpact = mergeDecisionImpact(winner, other)
 	winner.AlsoMatched = mergeAbsorbed(winner, other)
+	if winner.RuleID != other.RuleID && len(other.PatternSpans) > 0 {
+		winner.PatternSpans = slices.Concat(winner.PatternSpans, other.PatternSpans)
+	}
 	if winner.SkillAction == nil {
 		winner.SkillAction = other.SkillAction
 	}
