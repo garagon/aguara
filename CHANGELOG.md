@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Locate the fragments behind a pattern match](doc/output.md#pattern-evidence)
+  in Go and WebAssembly. Reviewers can trace a redacted finding back to
+  separate parts of the original file, including matches grouped under
+  another rule. Locations are opt-in and do not change detection or CLI output.
 - [Review captured MCP Skills with their helpers](doc/inventory.md#review-a-captured-skill-with-its-helpers)
   in the CLI, Go and WASM. `inventory --capture <file> --scan-skill-bundles`
   links instructions to actions in verified files from the same Skill.

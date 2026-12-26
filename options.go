@@ -23,6 +23,7 @@ type scanConfig struct {
 	scanProfile       ScanProfile
 	profileEnforced   []string
 	deduplicateMode   DeduplicateMode
+	patternSpans      bool
 	stateDir          string
 	redact            bool // scrub matched text from credential-leak findings
 	targetPolicy      *bool
@@ -254,6 +255,13 @@ func WithProfileEnforcedRules(ids ...string) Option {
 	return func(c *scanConfig) {
 		c.profileEnforced = append(c.profileEnforced, ids...)
 	}
+}
+
+// WithPatternSpans includes original UTF-8 byte ranges for selected direct
+// pattern matches. Locations can reveal lengths even for redacted findings.
+// Use only with trusted reviewers. Missing spans do not mean no match.
+func WithPatternSpans() Option {
+	return func(c *scanConfig) { c.patternSpans = true }
 }
 
 // WithDeduplicateMode controls how findings on the same line are deduplicated.

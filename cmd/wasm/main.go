@@ -40,7 +40,7 @@ func scanContent(this js.Value, args []js.Value) any {
 	if len(args) < 2 {
 		return jsError("aguaraScanContent requires 2 arguments: content, filename")
 	}
-	return scan(args[0].String(), args[1].String(), "", parseOptions(args, 2))
+	return scan(args[0], args[1].String(), "", parseOptions(args, 2))
 }
 
 // aguaraScanContentAs(content, filename, toolName, [options]) -> Promise<JSON>
@@ -48,12 +48,13 @@ func scanContentAs(this js.Value, args []js.Value) any {
 	if len(args) < 3 {
 		return jsError("aguaraScanContentAs requires 3 arguments: content, filename, toolName")
 	}
-	return scan(args[0].String(), args[1].String(), args[2].String(), parseOptions(args, 3))
+	return scan(args[0], args[1].String(), args[2].String(), parseOptions(args, 3))
 }
 
 type scanOptions struct {
-	minSeverity aguara.Severity
-	profile     aguara.ScanProfile
+	minSeverity  aguara.Severity
+	profile      aguara.ScanProfile
+	patternSpans bool
 }
 
 // Keep one compiled scanner per module, not one per possible option pair.
@@ -65,6 +66,17 @@ type scannerCache struct {
 }
 
 func (c *scannerCache) get(opts scanOptions) (*aguara.Scanner, error) {
+	// Presentation is request-local and does not invalidate compiled rules.
+	spans := opts.patternSpans
+	opts.patternSpans = false
+	sc, err := c.compiled(opts)
+	if err == nil && spans {
+		return sc.WithPatternSpans(), nil
+	}
+	return sc, err
+}
+
+func (c *scannerCache) compiled(opts scanOptions) (*aguara.Scanner, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.scanner != nil && c.opts == opts {
@@ -84,7 +96,12 @@ func (c *scannerCache) get(opts scanOptions) (*aguara.Scanner, error) {
 
 var browserScanner scannerCache
 
-func scan(content, filename, toolName string, opts scanOptions) js.Value {
+func scan(input js.Value, filename, toolName string, opts scanOptions) js.Value {
+	content := input.String()
+	if opts.patternSpans {
+		// TextEncoder replaces lone surrogates. Still scan, without locations.
+		opts.patternSpans = wellFormedString(input)
+	}
 	return newPromise(func() (any, error) {
 		sc, err := browserScanner.get(opts)
 		if err != nil {
@@ -142,13 +159,17 @@ func version(this js.Value, args []js.Value) any {
 }
 
 // parseOptions extracts scan options from a JS object argument at the given index.
-// Supported fields: minSeverity (string), profile (string).
+// Supported fields: minSeverity (string), profile (string), patternSpans (boolean).
 func parseOptions(args []js.Value, idx int) scanOptions {
 	var opts scanOptions
 	if len(args) <= idx || args[idx].IsUndefined() || args[idx].IsNull() {
 		return opts
 	}
 	obj := args[idx]
+	if obj.Type() == js.TypeObject {
+		v := ownValue(obj, "patternSpans")
+		opts.patternSpans = v.Type() == js.TypeBoolean && v.Bool()
+	}
 
 	if sev := obj.Get("minSeverity"); !sev.IsUndefined() && !sev.IsNull() {
 		switch sev.String() {

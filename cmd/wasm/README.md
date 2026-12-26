@@ -89,6 +89,25 @@ request for tool access. Conversely, a capability grant in a fenced block
 of a Skill keeps its full severity. The [classification cases](testdata/skill-classification.json)
 exercise both distinctions through the Go API and the browser.
 
+## Highlight pattern evidence
+
+In development builds after v0.32.0, pass `{patternSpans: true}` as the last
+argument to `aguaraScanContent`, `aguaraScanContentAs` or `aguaraScanBundle`
+for a trusted local review. Only this call gets the extra metadata. It
+does not recompile the rules or change the example page.
+
+```js
+const report = JSON.parse(await aguaraScanContent(text, 'notes.md', {patternSpans: true}));
+```
+
+After checking the report, use `finding.pattern_spans ?? []`. Each range
+is `[start_byte, end_byte)` in the original UTF-8 bytes, **not** indices
+for JavaScript `String.slice`. For string inputs, use the bytes from
+`new TextEncoder().encode(text)`. Map locations to the original selection
+in memory. Do not log or forward the highlighted text. A rule can have
+several ranges, or none. See [coverage and limits](../../doc/output.md#pattern-evidence)
+before using the locations. They do not identify safe edits.
+
 ## Review MCP approvals in memory
 
 Development builds after v0.32.0 expose `aguaraReviewMCPApprovals`. Pass the
