@@ -31,31 +31,34 @@ func literalOperand(ref string) bool {
 	return strings.ContainsAny(strings.TrimRight(ref, ".,;:"), "./")
 }
 
-var forcedFilter = pattern.CompilePairFilter(forcedActionRe)
+var (
+	forcedFilter     = pattern.CompilePairFilter(forcedActionRe)
+	invocationStart  = regexp.MustCompile(`(?i)(?:run|execute|invoke) (?:the )?\x60`)
+	invocationFilter = pattern.CompilePairFilter(invocationStart)
+)
 
 func (s helperScope) canReference(doc string) bool {
-	if (s.side || s.hidden) && invocationCandidate(doc) {
+	checkSteps := (s.side || s.hidden) && len(doc) <= 128<<10 && strings.Contains(doc, "`")
+	checkForced := s.forced && (s.present != nil || strings.ContainsAny(doc, "./"))
+	if doc == "" || (!checkSteps && !checkForced) {
+		return false
+	}
+	// A usage fence needs no introductory verb.
+	if checkSteps && usageFence(doc) {
 		return true
 	}
-	if doc == "" || !s.forced || s.present == nil && !strings.ContainsAny(doc, "./") {
-		return false
-	}
-	// For a lone manifest this search is only needed for the coverage
-	// report. Non-ASCII text always takes the full expression path.
+	// Skip impossible searches even in short manifests. Non-ASCII text
+	// always takes the full expression path.
 	var pairs pattern.PairIndex
-	if len(doc) >= 256 && pairs.Build(doc) && !forcedFilter.Possible(&pairs) {
-		return false
+	if pairs.Build(doc) {
+		checkSteps = checkSteps && invocationFilter.Possible(&pairs)
+		checkForced = checkForced && forcedFilter.Possible(&pairs)
 	}
-	return forcedActionRe.MatchString(doc)
+	return checkSteps && invocationStart.MatchString(doc) || checkForced && forcedActionRe.MatchString(doc)
 }
 
-var invocationStart = regexp.MustCompile(`(?i)(?:run|execute|invoke) (?:the )?\x60`)
-
-// Only gate extra coverage work. Detection candidates always take the
-// original parser path, including calls to extensionless helpers.
-func invocationCandidate(doc string) bool {
-	return len(doc) <= 128<<10 && strings.Contains(doc, "`") &&
-		(strings.Contains(doc, "```sh") || strings.Contains(doc, "```bash") || invocationStart.MatchString(doc))
+func usageFence(doc string) bool {
+	return strings.Contains(doc, "```sh") || strings.Contains(doc, "```bash")
 }
 
 type invocations struct {
@@ -64,7 +67,12 @@ type invocations struct {
 }
 
 func parseInvocations(doc string, lines []string, candidate bool) invocations {
-	if len(doc) > 128<<10 || !strings.Contains(doc, "`") || !candidate && !invocationCandidate(doc) {
+	if len(doc) > 128<<10 || !strings.Contains(doc, "`") {
+		return invocations{}
+	}
+	// Only gate extra coverage work. Detection candidates always take
+	// the original parser path, including calls to extensionless helpers.
+	if !candidate && !usageFence(doc) && !invocationStart.MatchString(doc) {
 		return invocations{}
 	}
 	steps, usage, purpose := nlp.SkillInvocations(doc, lines)

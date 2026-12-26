@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/garagon/aguara/internal/engine/pattern"
 	"github.com/garagon/aguara/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -221,9 +222,20 @@ func TestEvaluationReferenceGate(t *testing.T) {
 }
 
 func TestEvaluationNoInstructions(t *testing.T) {
-	a := New()
-	a.Accumulate("SKILL.md", "# Report\n\nThe `total` field describes the `amount`.\n")
-	require.Zero(t, testing.AllocsPerRun(3, func() { a.FinalizeWithCoverage(nil, nil) }))
+	const doc = "# Report\n\nThe `total` field describes the `amount`.\n"
+	for _, input := range []string{doc, strings.Repeat(doc, 16)} {
+		// A warm regexp pool can hide an unnecessary search in non-race builds.
+		var pairs pattern.PairIndex
+		require.True(t, pairs.Build(input))
+		require.False(t, invocationFilter.Possible(&pairs))
+		require.False(t, forcedFilter.Possible(&pairs))
+		a := New()
+		a.Accumulate("SKILL.md", input)
+		findings, coverage := a.FinalizeWithCoverage(nil, nil)
+		require.Empty(t, findings)
+		require.Equal(t, types.CrossFileCoverage{Status: "no_scope"}, coverage)
+		require.Zero(t, testing.AllocsPerRun(3, func() { a.FinalizeWithCoverage(nil, nil) }))
+	}
 }
 
 func TestHiddenActionOnlyIndexesOwnedCandidates(t *testing.T) {
