@@ -18,6 +18,11 @@ import (
 
 const maxMCPBytes = 2 << 20
 
+// IsMCPConfigPath matches the MCP declaration formats this analyzer reads.
+func IsMCPConfigPath(name string) bool {
+	return len(configFormats(name, "")) != 0
+}
+
 // Infer syntax from the manifest, not from where the file is stored on
 // the host. When a single file is scanned RelPath can be just "mcp.json".
 type mcpFormat struct {

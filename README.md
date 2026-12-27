@@ -209,7 +209,9 @@ go install github.com/garagon/aguara/cmd/aguara@v0.32.0
 | Upgrades | [Install and verify](doc/install.md) · [Changelog](CHANGELOG.md) |
 
 Building a review tool? In development builds, Go and WebAssembly can
-[locate the fragments behind a redacted match](doc/output.md#pattern-evidence)
+[identify candidate files by name](doc/output.md#preview-a-selection-by-name)
+before reading them, including extensionless rules such as `.cursorrules`.
+After a scan, [locate the fragments behind a redacted match](doc/output.md#pattern-evidence)
 without copying the matched text into the report.
 
 ## Contributing

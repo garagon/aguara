@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Preview a file selection by name](doc/output.md#preview-a-selection-by-name)
+  in Go and WebAssembly. A reviewer can spot extensionless instructions,
+  project settings and built-in exclusions before sharing file contents.
+  The preview does not change what a scan includes.
 - [Locate the fragments behind a pattern match](doc/output.md#pattern-evidence)
   in Go and WebAssembly. Reviewers can trace a redacted finding back to
   separate parts of the original file, including matches grouped under

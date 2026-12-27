@@ -172,6 +172,41 @@ requests broad access; the same line in a README may just be an example.
 The scanner reports the request, not the permissions the client granted.
 Use a relative name, not a private filesystem path: reports include it.
 
+### Preview a selection by name
+
+In development builds after v0.32.0, use `aguara.ClassifyBundlePaths` to
+show which files a reviewer might want to include **before reading them**.
+A filter based on extensions alone can miss `.cursorrules` or `.npmrc`.
+
+```go
+kinds, err := aguara.ClassifyBundlePaths([]string{
+    "SKILL.md", "scripts/report.py", ".cursorrules", ".codex/config.toml",
+})
+// On success: ["skill", "other", "instruction", "project_inventory"].
+```
+
+The result has one label per input, in the same order. The function does
+not open files, construct a scanner, inspect the user's home directory or
+return the names. The [bundle path and count limits](#scan-related-files-in-memory)
+apply to the entire selection, including excluded names. Invalid input
+returns no labels and an error matching `ErrInvalidBundle`.
+
+| Label | What the name tells you |
+|---|---|
+| `skill` | A `SKILL.md` manifest, in any letter case. |
+| `instruction` | An agent instruction file, such as `AGENTS.md` or a Cursor rule. |
+| `agent_policy` | A candidate agent manifest or Claude Code settings file. |
+| `mcp_config` | A candidate MCP declaration file, such as `.mcp.json` or `.vscode/mcp.json`. |
+| `package_policy` | `package.json`, `.npmrc` or `pnpm-workspace.yaml`. |
+| `project_inventory` | Another exact project-relative name used by [inventory](inventory.md), such as `.cursor/permissions.json`. A copy under `examples/` does not qualify. |
+| `excluded_directory`, `excluded_extension` | A built-in directory or filename exclusion, regardless of contents. |
+| `other` | No specific role by name. A helper script can still determine what a Skill does. |
+
+Keep related helpers in the selection. Use these labels for presentation,
+not as an allowlist. A name does not grant permission to read a file or
+establish that an agent uses it. `ScanBundle` still evaluates the supplied
+bytes, size limits and caller exclusions. It does not run a project inventory.
+
 ### Scan related files in memory
 
 `ScanBundle` is available in development builds after v0.32.0. Use it when

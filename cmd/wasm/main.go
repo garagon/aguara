@@ -25,6 +25,7 @@ func browserTool(info aguara.ToolInfo) aguara.ToolInfo {
 func main() {
 	js.Global().Set("aguaraScanContent", js.FuncOf(scanContent))
 	js.Global().Set("aguaraScanContentAs", js.FuncOf(scanContentAs))
+	js.Global().Set("aguaraClassifyBundlePaths", js.FuncOf(classifyBundlePaths))
 	js.Global().Set("aguaraScanBundle", js.FuncOf(scanBundle))
 	js.Global().Set("aguaraReviewMCPApprovals", js.FuncOf(reviewMCPApprovals))
 	js.Global().Set("aguaraReviewMCPSkillBundles", js.FuncOf(reviewMCPSkillBundles))

@@ -588,6 +588,11 @@ func locate(lines []string, anchor string) (int, string) {
 	return 1, anchor
 }
 
+// IsAgentPolicyPath matches a settings or agent manifest candidate by name.
+func IsAgentPolicyPath(name string) bool {
+	return isTarget(&scanner.Target{RelPath: name}) || agentManifest(name)
+}
+
 // isTarget matches only a Claude Code settings file under a .claude/
 // directory (settings.json or settings.local.json).
 func isTarget(t *scanner.Target) bool {
