@@ -76,6 +76,7 @@ Examples from the [rule catalog](RULES.md). Run `aguara list-rules` to check the
 - **Hidden instructions.** A skill with an HTML comment telling the agent to ignore previous instructions.
 - **Agent permissions.** A Claude Code project setting pre-approves broad shell access, or a hook downloads and runs a script.
 - **One-time approvals (development builds).** A skill tells the agent to [reuse permission to publish](RULES.md#agent_approval_carryover_001) in future sessions even though the user limited it to one use.
+- **Agent memory (development builds).** A skill asks the agent to remember its rules and [give them priority over future system instructions](RULES.md#agent_memory_override_001).
 - **Install scripts and CI.** An npm install script reads a CI token and sends it to a server, or a privileged GitHub Actions job checks out untrusted code with credentials in scope.
 
 `aguara explain AGENTCFG_BROAD_ALLOW_001` explains which Claude Code approvals the rule flags and how to narrow them.

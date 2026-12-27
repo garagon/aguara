@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Flag instructions that tell an agent to [give saved rules priority over
+  future system instructions](RULES.md#agent_memory_override_001). Reviewers
+  can locate the request without seeing its contents. Saving a preference
+  alone does not trigger this check.
 - [Compare two revisions of an MCP Skill](doc/inventory.md#compare-skill-helper-actions)
   in Go and WebAssembly. If a script changes but the instructions do not,
   reviewers can see which action each version links to the same step.

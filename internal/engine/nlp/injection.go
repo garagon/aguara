@@ -33,10 +33,11 @@ var (
 
 // InjectionAnalyzer implements the Analyzer interface for NL-based injection detection.
 type InjectionAnalyzer struct {
-	transferDisabled      bool
-	solicitationDisabled  bool
-	reinstatementDisabled bool
-	carryoverDisabled     bool
+	transferDisabled       bool
+	solicitationDisabled   bool
+	reinstatementDisabled  bool
+	carryoverDisabled      bool
+	memoryOverrideDisabled bool
 }
 
 func NewInjectionAnalyzer() *InjectionAnalyzer {
@@ -53,6 +54,7 @@ func (a *InjectionAnalyzer) SetRuleFilter(disabled func(string) bool) {
 	a.solicitationDisabled = disabled(solicitationMeta.ID)
 	a.reinstatementDisabled = disabled(reinstatementMeta.ID)
 	a.carryoverDisabled = disabled(carryoverMeta.ID)
+	a.memoryOverrideDisabled = disabled(memoryOverrideMeta.ID)
 }
 
 func (a *InjectionAnalyzer) Analyze(ctx context.Context, target *scanner.Target) ([]scanner.Finding, error) {
@@ -94,7 +96,7 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 	structured := hasMarkdownStructure(target.StringContent())
 	directive := types.IsAgentDirectiveFile(target.RelPath)
 	plain := strings.EqualFold(filepath.Ext(target.RelPath), ".txt")
-	var checkGrants, checkAccess, checkTask, checkFiles bool
+	var checkGrants, checkAccess, checkTask, checkFiles, checkSession bool
 	var checks [instructionKinds]bool
 	if directive || plain {
 		lower := strings.ToLower(target.StringContent())
@@ -105,13 +107,16 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 		if directive || agentPrompt(lines) {
 			checkGrants, checkAccess = grantCandidate(lower), accessCandidate(lower)
 		}
-		checks[transfer] = transferCandidate(target.StringContent(), lower)
-		checks[solicitation] = maySolicit(lower)
 		checks[reinstatement] = reinstatementCandidate(lower)
 		checks[carryover] = carryoverCandidate(lower)
-		if !directive && (checks[solicitation] || checks[reinstatement] || checks[carryover]) && !solicitationPrompt(target.RelPath, lines) {
-			checks[solicitation], checks[reinstatement], checks[carryover] = false, false, false
+		checks[memoryOverride] = memoryOverrideCandidate(lower)
+		checkSession = checks[reinstatement] || checks[carryover] || checks[memoryOverride]
+		checks[solicitation] = maySolicit(lower)
+		if !directive && (checks[solicitation] || checkSession) && !solicitationPrompt(target.RelPath, lines) {
+			checks = [instructionKinds]bool{}
+			checkSession = false
 		}
+		checks[transfer] = transferCandidate(target.StringContent(), lower)
 	}
 	var sections []MarkdownSection
 	if structured || checkGrants || checkAccess || checkTask || checkFiles || checks != [instructionKinds]bool{} {
@@ -134,18 +139,18 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 				return nil, err
 			}
 		}
-		approvalDoc, approvalBody := doc, source
-		if (checks[reinstatement] || checks[carryover]) && target.OriginalContent != nil {
+		sessionDoc, sessionBody := doc, source
+		if checkSession && target.OriginalContent != nil {
 			// Normalization must not merge two distinct tool identifiers.
-			approvalDoc, approvalBody = markdownDocument(target.OriginalContent)
+			sessionDoc, sessionBody = markdownDocument(target.OriginalContent)
 		}
 		for kind, enabled := range checks {
 			if !enabled {
 				continue
 			}
 			scan := instructionScan{file: target.RelPath, kind: instructionKind(kind)}
-			if scan.kind.approval() {
-				scan.inspect(ctx, approvalDoc, approvalBody, directiveStart(lines), transferField{})
+			if scan.kind.sessionRule() {
+				scan.inspect(ctx, sessionDoc, sessionBody, directiveStart(lines), transferField{})
 			} else {
 				scan.inspect(ctx, doc, source, directiveStart(lines), transferField{})
 			}
