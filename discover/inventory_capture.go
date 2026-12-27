@@ -364,6 +364,16 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 		if !ok {
 			return
 		}
+		// A resumed request may depend on input outside the two Skill
+		// captures. Never retain the state or infer it from the response.
+		if reads.bundle != nil && reads.compare && kind == "skills" {
+			_, resumed := params["requestState"]
+			_, answered := params["inputResponses"]
+			if resumed || answered {
+				c.issue("request_state")
+				return
+			}
+		}
 		if i+1 >= len(messages) {
 			c.issue("missing_response")
 			return

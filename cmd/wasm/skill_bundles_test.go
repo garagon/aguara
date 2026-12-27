@@ -14,6 +14,29 @@ import (
 	"github.com/garagon/aguara/discover"
 )
 
+func TestCompareMCPSkillActionsBrowser(t *testing.T) {
+	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
+	require.NoError(t, err)
+	before := string(raw)
+	after := strings.Replace(before, "2026-12-02", "2026-12-03", 1)
+	call := func(args ...js.Value) js.Value {
+		return compareMCPSkillActions(js.Undefined(), args).(js.Value)
+	}
+	ready := awaitPromise(t, call(js.ValueOf(before), js.ValueOf(after)))
+	require.False(t, ready.rejected)
+	require.JSONEq(t, `{"status":"same_inputs"}`, ready.value.String())
+	reversed := awaitPromise(t, call(js.ValueOf(after), js.ValueOf(before)))
+	require.False(t, reversed.rejected)
+	require.JSONEq(t, `{"status":"withheld","reason":"capture_order"}`, reversed.value.String())
+	first := js.ValueOf(before)
+	for _, args := range [][]js.Value{
+		nil, {first}, {first, first, first}, {js.Null(), first}, {first, js.ValueOf("")},
+		{js.ValueOf("{"), first}, {first, js.Global().Get("Uint8Array").New(discover.MaxMCPCaptureBytes + 1)},
+	} {
+		require.True(t, awaitPromise(t, call(args...)).rejected)
+	}
+}
+
 func TestReviewMCPSkillBundlesBrowser(t *testing.T) {
 	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
 	require.NoError(t, err)

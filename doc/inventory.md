@@ -1009,6 +1009,62 @@ report, err := discover.ReviewMCPSkillBundles(ctx, capture, scanner.ScanBundle)
 Check `err` and then `report.Partial`. Only use trusted scanner code and rule
 metadata. See also the [browser API](../cmd/wasm/README.md#review-captured-mcp-skills).
 
+### Compare Skill helper actions
+
+Suppose a Skill still asks for a disk usage report. Only the script has
+changed. In the [example capture](examples/mcp-skill-bundle.json), the
+script also sends email. If the earlier scan found no action there, the
+comparison reports `new_evidence`. Moving the email call down a line
+instead keeps `same_action` and updates the line in the second report.
+
+In development builds after v0.32.0, Go and
+[browser integrations](../cmd/wasm/README.md#compare-skill-helper-actions)
+can compare **two original local exports**, oldest first. Establish that
+they came from the same source before calling Aguara. Matching labels and
+file digests cannot establish that for you. Use one unfiltered scanner
+with trusted rules, untrusted target policy and no history:
+
+```go
+change, err := discover.CompareMCPSkillActions(ctx, previous, current, scanner.ScanBundle)
+```
+
+Handle `err` first. Each export must list one static Skill and include all
+its verified reads within the [bundle limits](#review-a-captured-skill-with-its-helpers).
+The client, server, scope, access profile, transport, protocol and client
+capabilities must agree. If present, discovery must be comparable with no
+change to the tracked capabilities or guidance. Resumed requests are not
+comparable. The root URI, header, exact `SKILL.md` bytes and full set of
+resource URIs must stay fixed.
+
+| `status` | How to read the result |
+| --- | --- |
+| `same_inputs` | All verified files are byte-identical. Neither copy was scanned. |
+| `withheld` | Check `reason`. A missing read, a second modified file or ambiguous evidence prevents attribution. Keep `before` and `after` findings if the scans ran. |
+| `compared` | Exactly one support file changed. `changed_file` identifies it in both reports. Read `evidence` alongside the original findings. |
+
+An action must point to the changed file. When both scans report an
+action, they must point to the same instruction. `action_changed` means a
+different class of action, even if the rule and severity stayed the same.
+If the class matches, Aguara reports the first difference in this order:
+
+- `target_source_changed`: whether the helper chooses the target is now
+  known or no longer known. This does not compare recipient values.
+- `condition_evidence_changed`: a condition appeared, disappeared or
+  points to a different file or line in an unchanged input.
+- `launch_evidence_changed`: only one scan located a background launch.
+
+Moving a line in the edited script alone does not change the classification.
+`same_action` does not guarantee the same recipient, arguments or effect.
+Read the [action evidence](output.md#skill-action-evidence) in both reports.
+Each report contains only the matches returned by that scan. A higher
+priority helper finding can prevent an action from being identified;
+the comparison then returns `withheld`.
+
+`new_evidence` and `no_longer_observed` describe a signal visible in just
+one scan. `no_action_evidence` means neither scan linked an action.
+None of these outcomes establishes that a script ran, that it is safe,
+or that a previous approval still applies.
+
 ## Review recorded requests
 
 The server lists `publish`. Did the client ask it to publish anything?

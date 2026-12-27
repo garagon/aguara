@@ -81,6 +81,81 @@ func TestReviewMCPSkillBundlesSeparateRoots(t *testing.T) {
 	require.Zero(t, rows[1].Bundle.SkillHelpers)
 }
 
+func TestCompareMCPSkillActionsEngine(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1))
+	require.NoError(t, err)
+	raw, err := os.ReadFile("doc/examples/mcp-skill-bundle.json")
+	require.NoError(t, err)
+	type object = map[string]any
+	var capture object
+	require.NoError(t, json.Unmarshal(raw, &capture))
+	msg := capture["messages"].([]any)
+	skill := msg[1].(object)["result"].(object)["skills"].([]any)[0].(object)
+	helper := skill["resources"].([]any)[1].(object)
+	read := msg[5].(object)["result"].(object)["contents"].([]any)[0].(object)
+	body := read["text"].(string)
+	// The helper has the same path and byte length in every revision.
+	revision := func(day, text string) []byte {
+		require.Len(t, text, len(body))
+		capture["captured_at"] = "2026-12-" + day + "T09:00:00Z"
+		helper["digest"] = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(text)))
+		read["text"] = text
+		data, err := json.Marshal(capture)
+		require.NoError(t, err)
+		return data
+	}
+	blank := "#" + strings.Repeat(" ", len(body)-2) + "\n"
+	shifted := "\n" + strings.TrimSuffix(body, "\n")
+	t.Run("filtered findings do not imply absence", func(t *testing.T) {
+		filtered, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1), aguara.WithMinSeverity(aguara.SeverityCritical))
+		require.NoError(t, err)
+		got, err := discover.CompareMCPSkillActions(t.Context(), revision("01", blank), revision("02", body), filtered.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "filtered_scan", got.Reason)
+		require.Empty(t, got.Evidence)
+	})
+	for _, tc := range []struct {
+		a, b, want string
+		from, to   int
+	}{
+		{blank, body, "new_evidence", 0, 2},
+		{body, shifted, "same_action", 2, 3},
+		{body, blank, "no_longer_observed", 2, 0},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			a, b := revision("01", tc.a), revision("02", tc.b)
+			report, err := discover.CompareMCPSkillActions(t.Context(), a, b, sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, "compared", report.Status)
+			require.Equal(t, tc.want, report.Evidence)
+			require.Equal(t, 2, report.ChangedFile)
+			for i, side := range []*discover.SkillBundleScan{report.Before, report.After} {
+				single, err := discover.ReviewMCPSkillBundles(t.Context(), [][]byte{a, b}[i], sc.ScanBundle)
+				require.NoError(t, err)
+				require.False(t, single.Partial)
+				require.Equal(t, single.Instructions.Skills[0].Bundle, side)
+				want := []int{tc.from, tc.to}[i]
+				if want == 0 {
+					require.Empty(t, side.Findings)
+					continue
+				}
+				found := 0
+				for _, f := range side.Findings {
+					if a := f.SkillAction; a != nil {
+						require.Equal(t, "AGENT_HIDDEN_HELPER_ACTION_001", f.RuleID)
+						require.Equal(t, "send_email", a.Action)
+						require.Equal(t, discover.BundleLocation{File: 1, Line: 7}, a.Instruction)
+						require.Equal(t, discover.BundleLocation{File: 2, Line: want}, a.Effect)
+						found++
+					}
+				}
+				require.Equal(t, 1, found)
+			}
+		})
+	}
+}
+
 // Compare the public report, including suppressed rules, evidence and locations.
 // Only elapsed time is specific to the invocation.
 func requireBundleParity(t *testing.T, sc *aguara.Scanner, files []aguara.BundleFile) *aguara.ScanResult {
