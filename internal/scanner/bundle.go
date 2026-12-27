@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/garagon/aguara/internal/types"
 )
 
 const (
@@ -53,8 +53,7 @@ func ValidateBundlePaths(files []BundleFile) error {
 	names := make(map[string]entry, len(files))
 	fold := cases.Fold()
 	for i, f := range files {
-		if len(f.Path) > MaxBundlePathBytes || !fs.ValidPath(f.Path) || f.Path == "." ||
-			strings.ContainsAny(f.Path, ":\\") || strings.IndexFunc(f.Path, unicode.IsControl) >= 0 {
+		if len(f.Path) > MaxBundlePathBytes || !types.ValidEvidencePath(f.Path) {
 			return fmt.Errorf("%w: invalid path at index %d", ErrInvalidBundle, i)
 		}
 		// Fold once, then walk up to the first shared directory. Reject

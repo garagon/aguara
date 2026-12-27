@@ -28,6 +28,8 @@ type scanConfig struct {
 	redact            bool // scrub matched text from credential-leak findings
 	targetPolicy      *bool
 	lenientConfig     bool // skip invalid rule configuration instead of failing
+
+	skillHelperLocations bool
 }
 
 // WithTrustedTargetPolicy allows files being scanned to suppress findings via
@@ -262,6 +264,12 @@ func WithProfileEnforcedRules(ids ...string) Option {
 // Use only with trusted reviewers. Missing spans do not mean no match.
 func WithPatternSpans() Option {
 	return func(c *scanConfig) { c.patternSpans = true }
+}
+
+// WithSkillHelperLocations includes up to 32 distinct instruction lines for
+// unresolved local helpers in evaluation coverage. It does not retrieve files.
+func WithSkillHelperLocations() Option {
+	return func(c *scanConfig) { c.skillHelperLocations = true }
 }
 
 // WithDeduplicateMode controls how findings on the same line are deduplicated.

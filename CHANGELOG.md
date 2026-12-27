@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)
+  in Go and WebAssembly. A reviewer can see which line to check before
+  supplying more files. The opt-in detail omits helper names and does
+  not create findings or change the CLI report.
 - Flag instructions to [reuse a limited tool approval](RULES.md#agent_approval_carryover_001)
   in another session. The report points to the instruction without quoting
   it. Saving a preference or asking the user again does not trigger the rule.

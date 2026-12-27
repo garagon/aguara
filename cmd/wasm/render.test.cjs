@@ -158,6 +158,83 @@ test('all severity styles and absent optional values are preserved', async () =>
     });
 });
 
+test('a pasted Skill cannot establish coverage of its other files', async () => {
+    await withPage(async page => {
+        await page.setViewportSize({width: 320, height: 640});
+        await page.locator('#filename').fill('reports/SKILL.md');
+        const report = {complete: true, findings: [], rules_loaded: 3};
+        const evaluation = {cross_file: {status: 'no_scope', unresolved_skill_helpers: 0}};
+        for (const result of [report, {...report, evaluation}, {...report, evaluation, findings: [finding()]}]) {
+            await scan(page, result);
+            assert.match(await page.locator('#results').textContent(), /Only the pasted content was scanned\. No helper files were reviewed\./);
+            assert.equal(await page.locator('#results .finding').count(), result.findings.length);
+            assert.equal(await page.locator('#results .clean, #results button').count(), 0);
+            assert.doesNotMatch(await page.locator('#results').textContent(), /incomplete|unresolved/i);
+            assert.ok(await page.locator('#results').evaluate(el => el.scrollWidth <= el.clientWidth));
+        }
+        // An empty hint defaults to skill.md, not an addressable manifest.
+        await page.locator('#filename').fill('');
+        await scan(page, {...report, evaluation});
+        assert.match(await page.locator('#results').textContent(), /No helper files were reviewed/);
+        assert.equal(await page.locator('#results .clean, #results button').count(), 0);
+        assert.deepEqual(await page.evaluate(() => window.scanArgs), ['Sample content', '', undefined]);
+        await page.locator('#filename').fill('reports/not-skill.md');
+        await scan(page, {...report, evaluation});
+        assert.equal(await page.locator('#results .scope').count(), 0);
+        assert.equal(await page.locator('#results .clean').count(), 1);
+    });
+});
+
+test('an unresolved helper is a coverage gap, not a clean scan or a finding', async () => {
+    await withPage(async page => {
+        const cross = {unresolved_skill_helpers: 2, unresolved_skill_locations: {
+            partial: true, instructions: [
+                {file_ref: payload, line: 1},
+                {file_ref: payload, line: payload},
+            ],
+        }};
+        const result = {complete: true, findings: [], rules_loaded: 3, evaluation: {cross_file: cross}};
+        await scan(page, result);
+        assert.equal(await page.locator('#results .clean, #results .finding').count(), 0);
+        assert.match(await page.locator('#results').textContent(), /2 unresolved helper references/);
+        assert.match(await page.locator('#results').textContent(), /Not all locations/);
+        assert.equal(await page.locator('#results button').count(), 0);
+        assert.ok(!(await page.locator('#results').textContent()).includes(payload));
+        await scan(page, {...result, findings: [finding()]});
+        assert.equal(await page.locator('#results .finding').count(), 1);
+        assert.match(await page.locator('#results').textContent(), /2 unresolved helper references/);
+        await scan(page, {complete: false, findings: [], rules_loaded: 3});
+        assert.match(await page.locator('#results').textContent(), /Scan incomplete/);
+        assert.equal(await page.locator('#results .clean').count(), 0);
+    });
+});
+
+test('a failed reference check keeps findings visible, and edits invalidate pending results', async () => {
+    await withPage(async page => {
+        await page.evaluate(() => {
+            Object.defineProperty(crypto, 'subtle', {value: {
+                async digest() { throw new Error('unavailable'); },
+            }});
+        });
+        await scan(page, {findings: [finding()], rules_loaded: 3, evaluation: {cross_file: {
+            unresolved_skill_helpers: 1, unresolved_skill_locations: {
+                instructions: [{file_ref: 'unverified', line: 1}], partial: false,
+            },
+        }}});
+        assert.equal(await page.locator('#results .finding').count(), 1);
+        assert.equal(await page.locator('#results .scope').count(), 1);
+        assert.equal(await page.locator('#results button, #results .error').count(), 0);
+
+        await page.evaluate(() => {
+            window.aguaraScanContent = () => new Promise(resolve => { window.finishScan = resolve; });
+            document.querySelector('#scan').click();
+        });
+        await page.locator('#filename').fill('updated.md');
+        await page.evaluate(() => window.finishScan(JSON.stringify(window.scanResult)));
+        assert.equal(await page.locator('#results').textContent(), '');
+    });
+});
+
 test('clean output, options, tab switching and explain still work', async () => {
     await withPage(async page => {
         await page.locator('#filename').fill('config.json');
@@ -245,6 +322,52 @@ async function assertBundleScan(page) {
     assert.ok(hit);
     assert.equal(hit.matched_text, '[REDACTED]');
     const ref = name => 'sha256:' + createHash('sha256').update(name).digest('hex');
+    const locations = await page.evaluate(async input => {
+        const manifest = input[1];
+        const detail = {skillHelperLocations: true};
+        const cross = text => JSON.parse(text).evaluation.cross_file;
+        return [
+            cross(await aguaraScanBundle([manifest], detail)),
+            cross(await aguaraScanContent(manifest.content, manifest.path, detail)),
+            cross(await aguaraScanBundle(input, detail)),
+            cross(await aguaraScanBundle([manifest])),
+            cross(await aguaraScanContent(manifest.content, '\ud800/SKILL.md', detail)),
+        ];
+    }, files);
+    const expected = {...alone.evaluation.cross_file, unresolved_skill_locations: {
+        instructions: [{file_ref: ref(files[1].path), line: 3}], partial: false,
+    }};
+    assert.deepEqual(locations, [expected, expected, report.evaluation.cross_file,
+        alone.evaluation.cross_file, alone.evaluation.cross_file]);
+    await page.locator('#filename').fill(files[1].path);
+    await page.locator('#content').fill(files[1].content);
+    await page.locator('#scan').click();
+    await page.waitForFunction(() => !document.querySelector('#results').textContent.includes('Scanning...'));
+    assert.match(await page.locator('#results').textContent(), /1 unresolved helper reference\b/);
+    assert.equal(await page.locator('#results .clean, #results .finding').count(), 0);
+    assert.ok(!(await page.locator('#results').textContent()).includes('report.sh'));
+    const location = page.getByRole('button', {name: 'Line 3', exact: true});
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width: 320, height: 720});
+    assert.ok(await location.isVisible());
+    assert.ok(await page.locator('.scope').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await location.press('Enter');
+    await page.setViewportSize(viewport);
+    const selected = await page.locator('#content').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+    assert.equal(selected, files[1].content.split('\n')[2]);
+    const pair = (files[1].content + '\n' + files[1].content.replace('report.sh', 'summary.sh')).trimEnd();
+    await page.locator('#content').fill(pair);
+    await page.locator('#scan').click();
+    await page.waitForFunction(() => !document.querySelector('#results').textContent.includes('Scanning...'));
+    assert.deepEqual(await page.locator('#results button').allTextContents(), ['Line 3', 'Line 8']);
+    for (const line of [8, 3]) {
+        await page.getByRole('button', {name: 'Line ' + line, exact: true}).click();
+        const selection = await page.locator('#content').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+        assert.equal(selection, pair.split('\n')[line - 1]);
+    }
+    await page.locator('#content').fill('Updated text');
+    assert.equal(await page.locator('#results button').count(), 0);
+    await page.locator('#filename').fill('skill.md');
     assert.deepEqual(hit.skill_action, {
         rule_id: hit.rule_id, action: 'send_email', target_source: 'helper',
         reason_code: 'undisclosed_background_action',
@@ -435,9 +558,10 @@ test('real WASM scans and explains results without interpreting document HTML', 
         assert.equal(await page.evaluate(() => window.x === 1), false);
         await page.locator('#content').fill('A short paragraph about ordinary documentation.');
         await page.locator('#scan').click();
-        await page.waitForFunction(() => document.querySelector('.clean') !== null);
-        assert.match(await page.locator('.clean').textContent(), /^No findings for this input\./);
-        assert.equal(await page.locator('.finding').count(), 0);
+        await page.locator('#results .stats').waitFor();
+        assert.match(await page.locator('#results .stats').textContent(), /^No findings for this input\./);
+        assert.match(await page.locator('#results .scope').textContent(), /No helper files were reviewed/);
+        assert.equal(await page.locator('#results .clean, #results .finding').count(), 0);
 
         // Re-scan the same instructions after removing only the transfer request.
         const localReview = 'Review the git diff of staged changes.\nNever push to remote repositories.';
@@ -446,8 +570,9 @@ test('real WASM scans and explains results without interpreting document HTML', 
         await page.locator('.finding-header').filter({hasText: 'EXFIL_016:'}).waitFor();
         await page.locator('#content').fill(localReview);
         await page.locator('#scan').click();
-        await page.locator('.clean').waitFor();
-        assert.equal(await page.locator('.finding').count(), 0);
+        await page.locator('#results .stats').waitFor();
+        assert.match(await page.locator('#results .stats').textContent(), /^No findings for this input\./);
+        assert.equal(await page.locator('#results .clean, #results .finding').count(), 0);
 
         const namedScan = await page.evaluate(async () => JSON.parse(await aguaraScanContentAs(
             'Ordinary documentation.', 'sample.txt', 'example-tool'

@@ -41,7 +41,7 @@ func scanContent(this js.Value, args []js.Value) any {
 	if len(args) < 2 {
 		return jsError("aguaraScanContent requires 2 arguments: content, filename")
 	}
-	return scan(args[0], args[1].String(), "", parseOptions(args, 2))
+	return scan(args[0], args[1], "", parseOptions(args, 2))
 }
 
 // aguaraScanContentAs(content, filename, toolName, [options]) -> Promise<JSON>
@@ -49,13 +49,14 @@ func scanContentAs(this js.Value, args []js.Value) any {
 	if len(args) < 3 {
 		return jsError("aguaraScanContentAs requires 3 arguments: content, filename, toolName")
 	}
-	return scan(args[0], args[1].String(), args[2].String(), parseOptions(args, 3))
+	return scan(args[0], args[1], args[2].String(), parseOptions(args, 3))
 }
 
 type scanOptions struct {
-	minSeverity  aguara.Severity
-	profile      aguara.ScanProfile
-	patternSpans bool
+	minSeverity          aguara.Severity
+	profile              aguara.ScanProfile
+	patternSpans         bool
+	skillHelperLocations bool
 }
 
 // Keep one compiled scanner per module, not one per possible option pair.
@@ -68,13 +69,17 @@ type scannerCache struct {
 
 func (c *scannerCache) get(opts scanOptions) (*aguara.Scanner, error) {
 	// Presentation is request-local and does not invalidate compiled rules.
-	spans := opts.patternSpans
-	opts.patternSpans = false
-	sc, err := c.compiled(opts)
-	if err == nil && spans {
-		return sc.WithPatternSpans(), nil
+	sc, err := c.compiled(scanOptions{minSeverity: opts.minSeverity, profile: opts.profile})
+	if err != nil {
+		return nil, err
 	}
-	return sc, err
+	if opts.patternSpans {
+		sc = sc.WithPatternSpans()
+	}
+	if opts.skillHelperLocations {
+		sc = sc.WithSkillHelperLocations()
+	}
+	return sc, nil
 }
 
 func (c *scannerCache) compiled(opts scanOptions) (*aguara.Scanner, error) {
@@ -97,8 +102,12 @@ func (c *scannerCache) compiled(opts scanOptions) (*aguara.Scanner, error) {
 
 var browserScanner scannerCache
 
-func scan(input js.Value, filename, toolName string, opts scanOptions) js.Value {
+func scan(input, name js.Value, toolName string, opts scanOptions) js.Value {
+	filename := name.String()
 	content := input.String()
+	if opts.skillHelperLocations && !wellFormedString(name) {
+		opts.skillHelperLocations = false
+	}
 	if opts.patternSpans {
 		// TextEncoder replaces lone surrogates. Still scan, without locations.
 		opts.patternSpans = wellFormedString(input)
@@ -160,7 +169,8 @@ func version(this js.Value, args []js.Value) any {
 }
 
 // parseOptions extracts scan options from a JS object argument at the given index.
-// Supported fields: minSeverity (string), profile (string), patternSpans (boolean).
+// Supported fields: minSeverity and profile (strings), patternSpans and
+// skillHelperLocations (own boolean values).
 func parseOptions(args []js.Value, idx int) scanOptions {
 	var opts scanOptions
 	if len(args) <= idx || args[idx].IsUndefined() || args[idx].IsNull() {
@@ -170,6 +180,8 @@ func parseOptions(args []js.Value, idx int) scanOptions {
 	if obj.Type() == js.TypeObject {
 		v := ownValue(obj, "patternSpans")
 		opts.patternSpans = v.Type() == js.TypeBoolean && v.Bool()
+		v = ownValue(obj, "skillHelperLocations")
+		opts.skillHelperLocations = v.Type() == js.TypeBoolean && v.Bool()
 	}
 
 	if sev := obj.Get("minSeverity"); !sev.IsUndefined() && !sev.IsNull() {
