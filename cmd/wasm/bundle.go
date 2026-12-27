@@ -4,12 +4,41 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"syscall/js"
 
 	"github.com/garagon/aguara"
 	"github.com/garagon/aguara/internal/scanner"
 )
+
+// aguaraClassifyBundlePaths([path, ...]) -> JSON string or Error.
+func classifyBundlePaths(_ js.Value, args []js.Value) any {
+	if len(args) != 1 || !js.Global().Get("Array").Call("isArray", args[0]).Bool() {
+		return jsError(aguara.ErrInvalidBundle.Error())
+	}
+	count := args[0].Length()
+	if count <= 0 || count > aguara.MaxBundleFiles {
+		return jsError(aguara.ErrInvalidBundle.Error())
+	}
+	paths := make([]string, count)
+	for i := range paths {
+		p, ok := bundleText(ownValue(args[0], i), aguara.MaxBundlePathBytes)
+		if !ok {
+			return jsError(aguara.ErrInvalidBundle.Error())
+		}
+		paths[i] = p
+	}
+	kinds, err := aguara.ClassifyBundlePaths(paths)
+	if err != nil {
+		return jsError(aguara.ErrInvalidBundle.Error())
+	}
+	b, err := json.Marshal(kinds)
+	if err != nil {
+		return jsError(err.Error())
+	}
+	return string(b)
+}
 
 // aguaraScanBundle([{path, content}, ...], [options]) -> Promise<JSON>
 func scanBundle(_ js.Value, args []js.Value) any {

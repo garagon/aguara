@@ -27,6 +27,26 @@ reproducibility, repeat the build from the same commit with a fresh
 their `SHA256SUMS` files. A match confirms identical file contents, not
 publisher identity. These local builds are not signed release assets.
 
+## Previewing a selection
+
+In development builds after v0.32.0, a file picker can identify instruction
+files and configuration candidates without reading their contents. Pass a
+plain array of relative path strings from one root, not `File` objects.
+
+```js
+if (typeof aguaraClassifyBundlePaths === 'function') {
+    const result = aguaraClassifyBundlePaths(['SKILL.md', 'scripts/report.py', '.npmrc']);
+    if (result instanceof Error) throw result;
+    const kinds = JSON.parse(result); // ['skill', 'other', 'package_policy']
+}
+```
+
+This call is synchronous. It returns a JSON string with [one label per
+path](../../doc/output.md#preview-a-selection-by-name), in order, or an
+`Error` for the entire selection. It does not return paths or read files.
+Ask before reading sensitive files. Keep helpers labeled `other` if they
+belong to the review. Pass the original relative paths to `aguaraScanBundle`.
+
 ## Scanning multiple files
 
 The development build adds `aguaraScanBundle` after v0.32.0. For one

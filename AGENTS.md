@@ -99,7 +99,10 @@ Build a reusable `Scanner` once for repeated requests. Package-level `Scan`,
 analyzers; do not relabel every input as text. `ScanContentAs` supplies tool
 context. A single inline scan does not inspect neighboring files.
 
-In development builds, use [`ScanBundle`](doc/output.md#scan-related-files-in-memory) for related files
+In development builds, [`ClassifyBundlePaths`](doc/output.md#preview-a-selection-by-name)
+labels candidate files by relative name before you read them. The labels
+do not authorize access. `other` includes scripts a Skill can depend on.
+Use [`ScanBundle`](doc/output.md#scan-related-files-in-memory) for related files
 already in memory. Pass one root per call, with original relative names and
 contents. A rejected bundle (`ErrInvalidBundle`) has no report. Never split a
 bundle into individual scans and report equivalent coverage.

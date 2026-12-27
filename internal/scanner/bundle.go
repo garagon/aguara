@@ -22,6 +22,17 @@ const (
 
 var ErrInvalidBundle = errors.New("invalid scan bundle")
 
+// InSkippedDirectory reports a built-in directory exclusion for a file.
+func InSkippedDirectory(name string) bool {
+	return alwaysSkippedParent(name, false) != ""
+}
+
+// HasBinaryExtension reports the walk's filename exclusion without reading
+// the file. A negative result does not guarantee text content.
+func HasBinaryExtension(name string) bool {
+	return isBinaryExt(name)
+}
+
 // BundleFile is one file relative to a single logical root.
 type BundleFile struct {
 	Path    string `json:"path"`
