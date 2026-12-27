@@ -34,6 +34,9 @@
         .finding-remediation { font-size: 0.85rem; margin-top: 0.4rem; color: #374151; }
         .clean { color: #16a34a; font-weight: 600; padding: 1rem; text-align: center; }
         .stats { font-size: 0.85rem; color: #666; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+        .scope { padding: 0.75rem; border-left: 3px solid #64748b; background: #f4f6f8; margin-bottom: 0.75rem; font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+        .scope button { padding: 0.3rem 0.55rem; margin: 0.2rem 0.3rem 0.2rem 0; background: white; border: 1px solid #d1d5db; color: #1d4ed8; }
+        .scope button:hover { background: #eff6ff; }
         .tabs { display: flex; gap: 0; margin-top: 1.5rem; border-bottom: 2px solid #e5e7eb; }
         .tab { padding: 0.5rem 1rem; cursor: pointer; border: none; background: none; font-weight: 500; color: #6b7280; border-bottom: 2px solid transparent; margin-bottom: -2px; }
         .tab.active { color: #2563eb; border-bottom-color: #2563eb; }
@@ -80,9 +83,9 @@
             <button id="scan" class="btn-scan" disabled>Loading WASM...</button>
         </div>
 
-        <textarea id="content" placeholder="Paste skill description, MCP config, or agent tool content here..."></textarea>
+        <textarea id="content" aria-label="Content to scan" placeholder="Paste skill description, MCP config, or agent tool content here..."></textarea>
 
-        <div id="results">
+        <div id="results" aria-live="polite">
             <p class="loading">Loading scanner...</p>
         </div>
     </div>
@@ -128,18 +131,78 @@
             });
         });
 
+        const editor = document.getElementById("content");
+        const resultsDiv = document.getElementById("results");
+        const skillFilename = /(^|\/)skill\.md$/i;
+        let revision = 0;
+        document.getElementById("tab-scan").addEventListener("input", () => {
+            revision++;
+            resultsDiv.replaceChildren();
+        });
+
+        // Only link to the reviewed input, never to a path in the instruction.
+        async function coverageNotice(report, filename, content) {
+            const cross = report.evaluation?.cross_file;
+            const count = cross?.unresolved_skill_helpers;
+            const missing = Number.isSafeInteger(count) && count > 0;
+            const skill = !filename || skillFilename.test(filename);
+            if (report.complete !== false && !missing && !skill) return null;
+            const notice = textElement('div', 'scope', report.complete === false ? 'Scan incomplete. ' : '');
+            if (!missing) {
+                if (skill) notice.append('Only the pasted content was scanned. No helper files were reviewed.');
+                return notice;
+            }
+            notice.append(count + ' unresolved helper reference' + (count === 1 ? '' : 's') + '. Only the pasted content was scanned.');
+            const detail = cross.unresolved_skill_locations;
+            if (detail?.partial) notice.append(' Not all locations are available.');
+            if (!filename || !Array.isArray(detail?.instructions) || !globalThis.crypto?.subtle) return notice;
+            let hash;
+            try {
+                hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(filename));
+            } catch {
+                // A link needs a verified file reference. The report does not.
+                return notice;
+            }
+            const ref = 'sha256:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+            const links = document.createElement('div');
+            let current = 1, start = 0;
+            for (const item of detail.instructions.slice(0, 32)) {
+                const line = item?.line;
+                if (item?.file_ref !== ref || !Number.isSafeInteger(line) || line < current) continue;
+                while (current < line && start >= 0) {
+                    const end = content.indexOf('\n', start);
+                    start = end < 0 ? -1 : end + 1;
+                    current++;
+                }
+                if (start < 0) break;
+                const from = start, end = content.indexOf('\n', from);
+                const button = textElement('button', '', 'Line ' + line);
+                button.onclick = () => {
+                    editor.focus();
+                    editor.setSelectionRange(from, end < 0 ? content.length : end);
+                };
+                links.append(button);
+                if (end < 0) break;
+                current++;
+                start = end + 1;
+            }
+            if (links.childElementCount) notice.append(links);
+            return notice;
+        }
+
         // Scan
         document.getElementById("scan").addEventListener("click", async () => {
-            const content = document.getElementById("content").value;
+            const content = editor.value;
             if (!content.trim()) return;
-            const filename = document.getElementById("filename").value || "skill.md";
-            const resultsDiv = document.getElementById("results");
+            const request = ++revision;
+            const filename = document.getElementById("filename").value;
             const severity = document.getElementById("severity").value;
             const profile = document.getElementById("profile").value;
 
             resultsDiv.replaceChildren(textElement('p', 'loading', 'Scanning...'));
 
             const opts = {};
+            if (skillFilename.test(filename)) opts.skillHelperLocations = true;
             if (severity) opts.minSeverity = severity;
             if (profile !== "strict") opts.profile = profile;
 
@@ -149,6 +212,8 @@
                 const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
                 const parsed = JSON.parse(json);
                 const patterns = `${parsed.rules_loaded} pattern rules loaded`;
+                const notice = await coverageNotice(parsed, filename, content);
+                if (request !== revision) return;
 
                 if (parsed.findings && parsed.findings.length > 0) {
                     const stats = textElement('div', 'stats', `${parsed.findings.length} finding${parsed.findings.length > 1 ? 's' : ''} - ${patterns} - ${elapsed}s`);
@@ -173,9 +238,11 @@
                     resultsDiv.replaceChildren(findings);
                 } else {
                     const outcome = severity ? `No findings at or above ${severity}.` : 'No findings for this input.';
-                    resultsDiv.replaceChildren(textElement('div', 'clean', `${outcome} (${patterns}, ${elapsed}s)`));
+                    resultsDiv.replaceChildren(textElement('div', notice ? 'stats' : 'clean', `${outcome} (${patterns}, ${elapsed}s)`));
                 }
+                if (notice) resultsDiv.prepend(notice);
             } catch (e) {
+                if (request !== revision) return;
                 resultsDiv.replaceChildren(textElement('p', 'error', `Error: ${e.message}`));
             }
         });

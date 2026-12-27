@@ -270,6 +270,9 @@ func TestReviewMCPSkillBundlesPartial(t *testing.T) {
 					res.FilesScanned--
 				case "unresolved":
 					res.Evaluation.CrossFile.UnresolvedSkillHelpers = 1
+					res.Evaluation.CrossFile.UnresolvedSkillLocations = &types.SkillHelperLocations{
+						Instructions: []types.EvidenceLocation{{FileRef: types.EvidenceFileRef("SKILL.md"), Line: 1}},
+					}
 				case "uncounted":
 					res.Evaluation = nil
 				case "unknown coverage":
@@ -288,6 +291,13 @@ func TestReviewMCPSkillBundlesPartial(t *testing.T) {
 			require.True(t, report.Partial)
 			b := report.Instructions.Skills[0].Bundle
 			require.Equal(t, "incomplete", b.Status)
+			if tc == "unresolved" {
+				raw, err := json.Marshal(b)
+				require.NoError(t, err)
+				require.Equal(t, 1, b.UnresolvedSkillHelpers)
+				require.NotContains(t, string(raw), "unresolved_skill_locations")
+				require.NotContains(t, string(raw), types.EvidenceFileRef("SKILL.md"))
+			}
 			n := 1
 			if tc == "too many" {
 				n = maxSkillFindings

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/garagon/aguara"
+	"github.com/garagon/aguara/discover"
 )
 
 func TestInventoryScanSkillsCLI(t *testing.T) {
@@ -122,6 +124,62 @@ func TestInventoryScanSkillsRequiresSkillCapture(t *testing.T) {
 		{"--capture", "unused", "--compare-to", "unused"}, {"--capture", prompts},
 	} {
 		requireUsageError(t, runCLI(t, append([]string{"inventory", "--scan-skills"}, args...)...), "--scan-skills")
+	}
+}
+
+func TestInventorySkillHelperCoverageCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	schema := filepath.Join(filepath.Dir(discoverSchemaPath), "inventory-report.schema.json")
+	path := filepath.Join(filepath.Dir(filepath.Dir(schema)), "doc", "examples", "mcp-skill-bundle.json")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	// The capture declares and supplies only the manifest. A runtime
+	// requirement must not make its review partial, but a real link must.
+	type object = map[string]any
+	var capture object
+	require.NoError(t, json.Unmarshal(raw, &capture))
+	msg := capture["messages"].([]any)[:4]
+	capture["messages"] = msg
+	skill := msg[1].(object)["result"].(object)["skills"].([]any)[0].(object)
+	resources := skill["resources"].([]any)[:1]
+	skill["resources"] = resources
+	entry := resources[0].(object)
+	read := msg[3].(object)["result"].(object)["contents"].([]any)[0].(object)
+	header, steps, ok := strings.Cut(read["text"].(string), "# Inventory")
+	require.True(t, ok)
+	for _, tc := range []struct {
+		name, body, status string
+		unresolved         int
+	}{
+		{"version", "Python 3.12.1 is required. Run the checks.", "scanned", 0},
+		{"helper", steps, "incomplete", 1},
+	} {
+		content := header + tc.body
+		read["text"] = content
+		entry["size"] = len(content)
+		entry["digest"] = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(content)))
+		data, err := json.Marshal(capture)
+		require.NoError(t, err)
+		writeFiles(t, dir, map[string]string{tc.name: string(data)})
+		out, err := runReport(t, "inventory", "--capture", filepath.Join(dir, tc.name), "--scan-skill-bundles", "--format", "json")
+		if tc.unresolved == 0 {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, "partial")
+		}
+		requireNoUndocumented(t, schema, out)
+		var report discover.InventoryReport
+		require.NoError(t, json.Unmarshal(out, &report))
+		require.Equal(t, tc.unresolved > 0, report.Partial)
+		require.NotNil(t, report.Instructions)
+		require.Len(t, report.Instructions.Skills, 1)
+		b := report.Instructions.Skills[0].Bundle
+		require.NotNil(t, b)
+		require.Equal(t, tc.status, b.Status)
+		require.Equal(t, tc.unresolved, b.UnresolvedSkillHelpers)
+		require.Empty(t, b.Findings)
+		require.NotContains(t, string(out), "unresolved_skill_locations")
 	}
 }
 

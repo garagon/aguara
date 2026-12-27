@@ -8,10 +8,15 @@ import (
 	"unicode"
 )
 
+// ValidEvidencePath checks the original name before normalization.
+func ValidEvidencePath(name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.ContainsAny(name, ":\\") && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
 // EvidenceFileRef identifies a logical file, not its contents. A caller can
 // resolve it against its own input list without disclosing another path.
 func EvidenceFileRef(name string) string {
-	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, ":\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+	if !ValidEvidencePath(name) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(name))

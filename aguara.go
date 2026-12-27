@@ -88,7 +88,9 @@ type (
 	// EngineManifest, which describes the scanner configuration.
 	EvaluationCoverage = types.EvaluationCoverage
 	CrossFileCoverage  = types.CrossFileCoverage
-	HistoryCoverage    = types.HistoryCoverage
+	// SkillHelperLocations points to instructions with unresolved helpers.
+	SkillHelperLocations = types.SkillHelperLocations
+	HistoryCoverage      = types.HistoryCoverage
 	// SuppressionSummary is ScanResult.Suppressed: what the scan matched
 	// but did not report on its own, by the step that removed it.
 	SuppressionSummary = types.SuppressionSummary
@@ -278,9 +280,6 @@ func ScanContentAs(ctx context.Context, content string, filename string, toolNam
 }
 
 func scanContentInternal(ctx context.Context, content string, filename string, toolName string, opts []Option) (*ScanResult, error) {
-	if filename == "" {
-		filename = "skill.md"
-	}
 	cfg := applyOpts(opts)
 	if cfg.targetPolicy == nil {
 		enabled := false
@@ -294,9 +293,7 @@ func scanContentInternal(ctx context.Context, content string, filename string, t
 	if err != nil {
 		return nil, err
 	}
-	targets := []*scanner.Target{inlineTarget(content, filename)}
-	result, err := s.ScanTargets(ctx, targets)
-	return withRulesLoaded(result, err, len(compiled))
+	return scanInline(ctx, s, content, filename, len(compiled))
 }
 
 // ListRules returns all available detection rules. Includes BOTH
@@ -419,6 +416,15 @@ func (sc Scanner) WithPatternSpans() *Scanner {
 	return &sc
 }
 
+// WithSkillHelperLocations returns a view with unresolved helper locations
+// enabled. Compiled rules are shared; other requests keep their options.
+func (sc Scanner) WithSkillHelperLocations() *Scanner {
+	cfg := *sc.cfg
+	cfg.skillHelperLocations = true
+	sc.cfg = &cfg
+	return &sc
+}
+
 // ConfigProblems returns the configuration problems this scanner skipped
 // because WithLenientConfig was set. Without that option NewScanner fails on
 // any problem, so the result is empty.
@@ -438,16 +444,25 @@ func (sc *Scanner) ScanContentAs(ctx context.Context, content string, filename s
 }
 
 func (sc *Scanner) scanContent(ctx context.Context, content string, filename string, toolName string) (*ScanResult, error) {
-	if filename == "" {
-		filename = "skill.md"
-	}
 	s, err := sc.buildInternalScanner(toolName)
 	if err != nil {
 		return nil, err
 	}
+	return scanInline(ctx, s, content, filename, len(sc.resolution.Compiled))
+}
+
+func scanInline(ctx context.Context, s *scanner.Scanner, content, filename string, rules int) (*ScanResult, error) {
+	// The scanner accepts arbitrary labels. Never link an instruction to a
+	// synthetic default name or to a different file after path cleaning.
+	if !types.ValidEvidencePath(filename) {
+		s.SetSkillHelperLocations(false)
+	}
+	if filename == "" {
+		filename = "skill.md"
+	}
 	targets := []*scanner.Target{inlineTarget(content, filename)}
 	result, err := s.ScanTargets(ctx, targets)
-	return withRulesLoaded(result, err, len(sc.resolution.Compiled))
+	return withRulesLoaded(result, err, rules)
 }
 
 func inlineTarget(content, filename string) *scanner.Target {
@@ -545,6 +560,7 @@ func newPipeline(cfg *scanConfig, res *rulecatalog.Resolution, matcher *pattern.
 	s := scanner.New(cfg.workers)
 	s.SetMinSeverity(cfg.minSeverity)
 	s.SetRedaction(cfg.redact)
+	s.SetSkillHelperLocations(cfg.skillHelperLocations)
 	if cfg.targetPolicy != nil {
 		s.SetProjectPolicyEnabled(*cfg.targetPolicy)
 	}

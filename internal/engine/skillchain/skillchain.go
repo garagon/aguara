@@ -228,8 +228,10 @@ func (a *Analyzer) Finalize() []types.Finding {
 
 // FinalizeWithCoverage counts supported local references even when a Skill
 // arrived alone. Neither a missing helper nor its presence is a finding.
-func (a *Analyzer) FinalizeWithCoverage(disabled, present func(string) bool) ([]types.Finding, types.CrossFileCoverage) {
-	return a.finalize(newHelperScope(disabled, present))
+func (a *Analyzer) FinalizeWithCoverage(disabled, present func(string) bool, locate bool) ([]types.Finding, types.CrossFileCoverage) {
+	scope := newHelperScope(disabled, present)
+	scope.locate = locate
+	return a.finalize(scope)
 }
 
 func (a *Analyzer) finalize(scope helperScope) ([]types.Finding, types.CrossFileCoverage) {
@@ -319,7 +321,7 @@ func (c *correlation) helperSignal(path string) (signal, detail string) {
 
 func (c *correlation) analyzeSkill(skillPath, content string, scope *helperScope) []types.Finding {
 	lines := strings.Split(content, "\n")
-	links := make(map[string]bool)
+	links := make(helperLinks)
 	var forced []types.Finding
 	// Lines inside a fenced block are examples, not instructions. The fence
 	// map is the pattern matcher's (CommonMark: a block closes only with a
@@ -337,18 +339,19 @@ func (c *correlation) analyzeSkill(skillPath, content string, scope *helperScope
 			continue
 		}
 		for _, ref := range helperReferences(line) {
-			helperPath, ok := resolveHelperPath(skillPath, ref)
+			helperPath, ok := resolveHelperPath(skillPath, ref.path)
 			if !ok || isSkillFile(helperPath) || considered[helperPath] {
 				continue
 			}
-			considered[helperPath] = true
 			known := c.isKnown(helperPath)
 			if scope.forced {
 				present := known || scope.present != nil && scope.present(helperPath)
-				if present || literalOperand(ref) {
-					links[helperPath] = present
+				if !present && !ref.literalOperand(line) {
+					continue // a later explicit reference can still count
 				}
+				links.record(helperPath, i+1, present)
 			}
+			considered[helperPath] = true
 			if !known || len(forced) > 0 {
 				continue
 			}
@@ -384,27 +387,27 @@ func (c *correlation) analyzeSkill(skillPath, content string, scope *helperScope
 	return c.sideEffect(skillPath, original)
 }
 
+type helperReference struct {
+	at, start int // operand and command offsets, respectively
+	path      string
+	direct    bool
+}
+
 // helperReferences returns the helper paths a line invokes, in line order.
-func helperReferences(line string) []string {
-	type ref struct {
-		at   int
-		path string
-	}
-	var refs []ref
+func helperReferences(line string) []helperReference {
+	var refs []helperReference
 	for _, re := range []*regexp.Regexp{helperCommandRe, directHelperRe} {
 		for _, m := range re.FindAllStringSubmatchIndex(line, -1) {
 			if !standaloneReference(line, m[2], m[3], re == directHelperRe) {
 				continue
 			}
-			refs = append(refs, ref{at: m[2], path: line[m[2]:m[3]]})
+			refs = append(refs, helperReference{
+				at: m[2], start: m[0], path: line[m[2]:m[3]], direct: re == directHelperRe,
+			})
 		}
 	}
 	sort.SliceStable(refs, func(i, j int) bool { return refs[i].at < refs[j].at })
-	out := make([]string, 0, len(refs))
-	for _, r := range refs {
-		out = append(out, r.path)
-	}
-	return out
+	return refs
 }
 
 // standaloneReference rejects a captured path that is only the start of a

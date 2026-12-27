@@ -79,6 +79,19 @@ With [evaluation coverage](../../doc/output.md#evaluation-coverage), show
 report. An absent `evaluation` means unknown coverage, not zero missing
 helpers. The browser never compares against a saved monitor observation.
 
+To point a reviewer to a specific instruction in a development build,
+pass `{skillHelperLocations: true}` to `aguaraScanBundle`,
+`aguaraScanContent` or `aguaraScanContentAs`. Read
+`report.evaluation?.cross_file?.unresolved_skill_locations`. Its
+`instructions` use the same reference function below and one-based lines
+in the **manifest**, not the helper. A reference may be unresolved because
+the selection omitted a file or because the scanner could not use it.
+[Location limits](../../doc/output.md#locate-unresolved-skill-helpers)
+do not change the total. Do not interpret a missing location as a clean result.
+The sample page shows the count when scanning a pasted `SKILL.md`. On
+HTTPS or localhost, selecting a verified line highlights the instruction
+in the editor. This does not open or request any file.
+
 When `finding.skill_action` is present, use its `instruction` and `effect`
 to highlight both lines. Match [file references](../../doc/output.md#skill-action-evidence)
 only to this selection. For example, compute a reference locally from

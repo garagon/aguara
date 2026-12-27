@@ -27,7 +27,7 @@ type CrossFileAccumulator interface {
 // CrossFileReporter may look up other loaded files during finalization.
 // The callbacks are local to this scan and must not be retained.
 type CrossFileReporter interface {
-	FinalizeWithCoverage(disabled, present func(string) bool) ([]Finding, types.CrossFileCoverage)
+	FinalizeWithCoverage(disabled, present func(string) bool, locateHelpers bool) ([]Finding, types.CrossFileCoverage)
 	Reset()
 }
 
@@ -95,6 +95,7 @@ type Scanner struct {
 	severityOverrides    map[string]Severity
 	deduplicateMode      DeduplicateMode
 	crossFileAccumulator CrossFileAccumulator
+	skillHelperLocations bool
 	stateStore           StateSaver
 	monitorUnavailable   bool
 	projectPolicyEnabled bool
@@ -275,6 +276,11 @@ func (s *Scanner) SetDeduplicateMode(mode DeduplicateMode) {
 // SetCrossFileAccumulator sets the cross-file analyzer for directory scans.
 func (s *Scanner) SetCrossFileAccumulator(cfa CrossFileAccumulator) {
 	s.crossFileAccumulator = cfa
+}
+
+// SetSkillHelperLocations enables bounded locations in the coverage report.
+func (s *Scanner) SetSkillHelperLocations(enabled bool) {
+	s.skillHelperLocations = enabled
 }
 
 // SetStateStore sets a state saver to persist state after scan completes.
@@ -676,7 +682,7 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 	default:
 		var crossFileFindings []Finding
 		if reporter != nil {
-			crossFileFindings, evaluation.CrossFile = reporter.FinalizeWithCoverage(s.IsRuleDisabled, loadedPaths(targets))
+			crossFileFindings, evaluation.CrossFile = reporter.FinalizeWithCoverage(s.IsRuleDisabled, loadedPaths(targets), s.skillHelperLocations)
 		} else {
 			crossFileFindings = s.crossFileAccumulator.Finalize()
 			evaluation.CrossFile.Status = "unknown"

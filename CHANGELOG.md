@@ -7,6 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)
+  in Go and WebAssembly. Reviewers can go straight to the step that
+  refers to a script Aguara could not review. The optional locations
+  omit script names and instruction text. An unresolved reference is
+  not a security finding.
 - Flag instructions to [reuse a limited tool approval](RULES.md#agent_approval_carryover_001)
   in another session. The report points to the instruction without quoting
   it. Saving a preference or asking the user again does not trigger the rule.
@@ -51,6 +56,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- A runtime version mentioned in a Skill could be mistaken for a missing
+  script when the same line also contained an instruction. This could
+  incorrectly mark an MCP Skill review as partial. Explicit file references
+  still count, even when the file name looks like a version number.
 - `scan --auto` no longer combines one client's capabilities with another
   client's configuration when checking for cross-file flows. Files in a
   single directory scan or bundle are still evaluated together.

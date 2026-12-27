@@ -286,6 +286,9 @@ func TestScanOptionKeys(t *testing.T) {
 	}{
 		{js.Undefined(), scanOptions{}},
 		{js.Null(), scanOptions{}},
+		{js.ValueOf(map[string]any{"skillHelperLocations": "true"}), scanOptions{}},
+		{js.ValueOf(map[string]any{"skillHelperLocations": true, "patternSpans": true}),
+			scanOptions{skillHelperLocations: true, patternSpans: true}},
 		{js.ValueOf(map[string]any{"profile": "strict", "minSeverity": "info"}), scanOptions{}},
 		{js.ValueOf(map[string]any{"profile": "unknown", "minSeverity": "unknown"}), scanOptions{}},
 		{js.ValueOf(map[string]any{"minSeverity": "low"}), scanOptions{minSeverity: aguara.SeverityLow}},
@@ -298,6 +301,33 @@ func TestScanOptionKeys(t *testing.T) {
 		if got := parseOptions([]js.Value{tc.options}, 0); got != tc.want {
 			t.Errorf("scan options = %+v, want %+v", got, tc.want)
 		}
+	}
+}
+
+func TestSkillHelperLocationOptions(t *testing.T) {
+	on := js.ValueOf(map[string]any{"skillHelperLocations": true})
+	getter := js.FuncOf(func(js.Value, []js.Value) any {
+		t.Error("skillHelperLocations must not invoke accessors")
+		return true
+	})
+	defer getter.Release()
+	object := js.Global().Get("Object")
+	for _, v := range []js.Value{
+		object.Call("create", on),
+		object.Call("defineProperty", js.ValueOf(map[string]any{}), "skillHelperLocations", map[string]any{"get": getter}),
+	} {
+		if parseOptions([]js.Value{v}, 0).skillHelperLocations {
+			t.Fatal("untrusted option enabled locations")
+		}
+	}
+	var cache scannerCache
+	plain, err := cache.get(scanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined, err := cache.get(scanOptions{skillHelperLocations: true, patternSpans: true})
+	if err != nil || cache.scanner != plain || plain == combined {
+		t.Fatal("reporting options must share compiled rules, not the request")
 	}
 }
 

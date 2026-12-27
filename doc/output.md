@@ -298,6 +298,42 @@ scan can still correlate readable files.
   `unavailable` means the CLI could not load state. A comparison does not
   confirm the new state was saved. In-memory bundles never use history.
 
+### Locate unresolved Skill helpers
+
+In development builds after v0.32.0, enable `aguara.WithSkillHelperLocations()`
+on a scan or `NewScanner`. To enable it for one request only:
+
+```go
+report, err := scanner.WithSkillHelperLocations().ScanBundle(ctx, files)
+```
+
+After [handling errors](#incomplete-results), look for
+`report.Evaluation.CrossFile.UnresolvedSkillLocations`. For the manifest
+above, the first entry points to line 3 of `inventory/SKILL.md`. Match its
+`FileRef` against `aguara.EvidenceFileRef(file.Path)` in the original
+selection. Show the instruction to the reviewer. Do not fetch a helper or
+open a path based on what the instruction says.
+
+The optional `evaluation.cross_file.unresolved_skill_locations` object
+contains `instructions` (manifest `file_ref` and one-based `line`) and a
+`partial` flag. It includes neither the helper name nor the instruction
+text. For each unresolved pair Aguara keeps the earliest recognized line,
+then reports each line once in path and line order. The first 32 distinct
+lines fit in a report. `partial` means some locations could not be
+represented or did not fit, independent of `complete`. Two helpers on
+one line still count as two links.
+
+Read `unresolved_skill_helpers` even when the detail is absent. No detail
+is returned by default, for a scan without unresolved links or for inline
+content without an exact relative file name. An unresolved link is a reason
+to check the selection, not a finding. CLI reports include the count,
+not the optional locations.
+
+The count distinguishes a runtime version in prose from a script name.
+For example, a Python version requirement alone does not make an MCP
+Skill review partial. An explicit path to a script with a version number
+as its name still counts as a reference.
+
 ### Pattern evidence
 
 In development builds after v0.32.0, a trusted review UI can highlight

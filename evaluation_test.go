@@ -77,6 +77,43 @@ func TestEvaluationSkillInputs(t *testing.T) {
 	require.Equal(t, manifest, sc.Manifest())
 }
 
+func TestEvaluationHelperLocations(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithWorkers(1))
+	require.NoError(t, err)
+	detail := sc.WithSkillHelperLocations()
+	files := []aguara.BundleFile{
+		{Path: "a/SKILL.md", Content: reportSkill},
+		{Path: "b/SKILL.md", Content: "\n" + reportSkill},
+		{Path: "b/scripts/report.sh", Content: "summary"},
+	}
+	before, err := sc.ScanBundle(t.Context(), files)
+	require.NoError(t, err)
+	r := requireBundleParity(t, detail, files)
+	cross := evaluationJSON(t, r)["cross_file"].(map[string]any)
+	want := map[string]any{"partial": false, "instructions": []any{
+		map[string]any{"file_ref": aguara.EvidenceFileRef("a/SKILL.md"), "line": float64(3)},
+	}}
+	require.Equal(t, want, cross["unresolved_skill_locations"])
+	require.Equal(t, 1, r.Evaluation.CrossFile.SkillHelpers)
+	require.Equal(t, 1, r.Evaluation.CrossFile.UnresolvedSkillHelpers)
+	require.Equal(t, before.Findings, r.Findings)
+	require.Equal(t, before.Verdict, r.Verdict)
+	require.False(t, r.Incomplete)
+	delete(cross, "unresolved_skill_locations")
+	require.Equal(t, evaluationJSON(t, before)["cross_file"], cross)
+	require.Equal(t, sc.Manifest(), detail.Manifest())
+
+	inline, err := aguara.ScanContent(t.Context(), reportSkill, files[0].Path, aguara.WithSkillHelperLocations())
+	require.NoError(t, err)
+	require.Equal(t, want, evaluationJSON(t, inline)["cross_file"].(map[string]any)["unresolved_skill_locations"])
+	linked, err := detail.ScanBundle(t.Context(), files[1:])
+	require.NoError(t, err)
+	require.NotContains(t, evaluationJSON(t, linked)["cross_file"], "unresolved_skill_locations")
+	after, err := sc.ScanBundle(t.Context(), files)
+	require.NoError(t, err)
+	require.Equal(t, evaluationJSON(t, before), evaluationJSON(t, after))
+}
+
 func TestEvaluationHistory(t *testing.T) {
 	sc, err := aguara.NewScanner(aguara.WithWorkers(2), aguara.WithStateDir(t.TempDir()))
 	require.NoError(t, err)
@@ -103,6 +140,17 @@ func TestEvaluationHistory(t *testing.T) {
 	check(empty, "no_previous", 0, 1)
 }
 
+func TestEvaluationHelperLocationsRequireExactName(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithSkillHelperLocations())
+	require.NoError(t, err)
+	for _, name := range []string{"", "a/../SKILL.md", "a//SKILL.md", "./SKILL.md", "/tmp/SKILL.md"} {
+		r, err := sc.ScanContent(t.Context(), reportSkill, name)
+		require.NoError(t, err)
+		require.Equal(t, 1, r.Evaluation.CrossFile.UnresolvedSkillHelpers, name)
+		require.Nil(t, r.Evaluation.CrossFile.UnresolvedSkillLocations, name)
+	}
+}
+
 func TestEvaluationDisabledAndCanceled(t *testing.T) {
 	m, err := aguara.Manifest()
 	require.NoError(t, err)
@@ -124,7 +172,7 @@ func TestEvaluationDisabledAndCanceled(t *testing.T) {
 func TestEvaluationPartial(t *testing.T) {
 	sc, err := aguara.NewScanner(aguara.WithMaxFileSize(int64(len(reportSkill))), aguara.WithWorkers(1))
 	require.NoError(t, err)
-	r, err := sc.ScanBundle(t.Context(), []aguara.BundleFile{
+	r, err := sc.WithSkillHelperLocations().ScanBundle(t.Context(), []aguara.BundleFile{
 		{Path: "SKILL.md", Content: reportSkill},
 		{Path: "scripts/report.sh", Content: reportSkill + " "},
 		{Path: "notes.md", Content: "summary"},
@@ -137,6 +185,7 @@ func TestEvaluationPartial(t *testing.T) {
 	require.Equal(t, "evaluated", cross["status"])
 	require.Equal(t, float64(1), cross["unresolved_skill_helpers"])
 	require.Equal(t, float64(0), cross["skill_helpers"])
+	require.Contains(t, cross, "unresolved_skill_locations")
 }
 
 func TestEvaluationExcludedHelper(t *testing.T) {

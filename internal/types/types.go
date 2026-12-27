@@ -577,11 +577,19 @@ type EvaluationCoverage struct {
 // CrossFileCoverage counts eligible directories and distinct local links
 // per Skill, not rule matches. A single file can still name missing helpers.
 type CrossFileCoverage struct {
-	Status                 string `json:"status"`
-	FlowDirectories        int    `json:"flow_directories"`
-	SkippedFlowDirectories int    `json:"skipped_flow_directories"`
-	SkillHelpers           int    `json:"skill_helpers"`
-	UnresolvedSkillHelpers int    `json:"unresolved_skill_helpers"`
+	Status                   string                `json:"status"`
+	FlowDirectories          int                   `json:"flow_directories"`
+	SkippedFlowDirectories   int                   `json:"skipped_flow_directories"`
+	SkillHelpers             int                   `json:"skill_helpers"`
+	UnresolvedSkillHelpers   int                   `json:"unresolved_skill_helpers"`
+	UnresolvedSkillLocations *SkillHelperLocations `json:"unresolved_skill_locations,omitempty"`
+}
+
+// SkillHelperLocations lists distinct manifest lines for unresolved links.
+// Partial refers to the location list, not the scan or the link counts.
+type SkillHelperLocations struct {
+	Instructions []EvidenceLocation `json:"instructions"`
+	Partial      bool               `json:"partial"`
 }
 
 // HistoryCoverage counts non-empty targets checked against monitor state.
