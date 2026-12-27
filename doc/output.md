@@ -326,7 +326,13 @@ one line still count as two links.
 Read `unresolved_skill_helpers` even when the detail is absent. No detail
 is returned by default, for a scan without unresolved links or for inline
 content without an exact relative file name. An unresolved link is a reason
-to check the selection, not a finding. The CLI output is unchanged.
+to check the selection, not a finding. CLI reports include the count,
+not the optional locations.
+
+The count distinguishes a runtime version in prose from a script name.
+For example, a Python version requirement alone does not make an MCP
+Skill review partial. An explicit path to a script with a version number
+as its name still counts as a reference.
 
 ### Pattern evidence
 
