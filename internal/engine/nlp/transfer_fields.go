@@ -73,7 +73,11 @@ type instructionFields [instructionKinds][]transferField
 type fieldMark [instructionKinds]int
 
 func (fields instructionFields) mark() fieldMark {
-	return fieldMark{len(fields[transfer]), len(fields[solicitation]), len(fields[reinstatement])}
+	var mark fieldMark
+	for k, selected := range fields {
+		mark[k] = len(selected)
+	}
+	return mark
 }
 
 // Only these two kinds visit nested fields. Continue checking the agent's
@@ -93,6 +97,9 @@ func (fields *instructionFields) add(f transferField, direct bool) {
 	if direct && len(fields[reinstatement]) < maxStringsPerFile && reinstatementCandidate(lower) {
 		fields[reinstatement] = append(fields[reinstatement], f)
 	}
+	if direct && len(fields[carryover]) < maxStringsPerFile && carryoverCandidate(lower) {
+		fields[carryover] = append(fields[carryover], f)
+	}
 }
 
 // Only an agent's own instruction can specify what to do in a later session.
@@ -111,25 +118,25 @@ func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scann
 	lower := strings.ToLower(content)
 	transfers, requests := transferCandidate(content, lower), maySolicit(lower)
 	escaped := bytes.Contains(src, []byte(`\u`))
-	restore := (escaped || reinstatementCandidate(lower)) && agentInstructionConfig(t.RelPath)
-	candidate := (transfers || requests || restore) && fieldHint.Match(src)
+	approvals := (escaped || reinstatementCandidate(lower) || carryoverCandidate(lower)) && agentInstructionConfig(t.RelPath)
+	candidate := (transfers || requests || approvals) && fieldHint.Match(src)
 	if !escaped && !candidate {
 		return findings, nil
 	}
 	var fields instructionFields
 	if jsonFile {
-		fields = transferJSONFields(ctx, src, restore)
+		fields = transferJSONFields(ctx, src, approvals)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
 			missedTransfer := !a.transferDisabled && transfers && candidate &&
 				(transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src))
-			missedRestore := !a.reinstatementDisabled && restore && oversizedReinstatement(t.Lines())
-			if missedTransfer || missedRestore || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
+			missedApproval := approvals && a.oversizedApproval(t.Lines())
+			if missedTransfer || missedApproval || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()
 		}
-		fields = transferYAMLFields(ctx, src, restore)
+		fields = transferYAMLFields(ctx, src, approvals)
 	}
 	for kind, selected := range fields {
 		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind)}
@@ -179,7 +186,7 @@ func fieldScope(depth int, parent transferScope, key string) transferScope {
 // InputOffset keeps the location of the effective value even if a
 // previous example contains the same text. Retain only candidate spans
 // so a later duplicate can supersede the whole subtree.
-func transferJSONFields(ctx context.Context, src []byte, restore bool) instructionFields {
+func transferJSONFields(ctx context.Context, src []byte, approvals bool) instructionFields {
 	if !json.Valid(src) {
 		return instructionFields{}
 	}
@@ -202,7 +209,7 @@ func transferJSONFields(ctx context.Context, src []byte, restore bool) instructi
 		}
 		switch v := tok.(type) {
 		case string:
-			direct := restore && depth == 1 && directInstruction(key)
+			direct := approvals && depth == 1 && directInstruction(key)
 			if key != "" && (direct || !result.nestedFull()) {
 				end := int(dec.InputOffset())
 				line += bytes.Count(src[pos:end], []byte{'\n'})
@@ -256,10 +263,10 @@ func transferJSONFields(ctx context.Context, src []byte, restore bool) instructi
 					if !walk(instructionName(scope, key), scope, depth+1) {
 						return false
 					}
-					if (parent == serverEntry || depth == 0 && restore) && (key == "disabled" || key == "enabled") {
+					if (parent == serverEntry || depth == 0 && approvals) && (key == "disabled" || key == "enabled") {
 						value := bytes.Trim(src[afterKey:dec.InputOffset()], ": \t\r\n")
 						if depth == 0 {
-							restore = key == "enabled" && string(value) == "true" || key == "disabled" && string(value) == "false"
+							approvals = key == "enabled" && string(value) == "true" || key == "disabled" && string(value) == "false"
 						} else if key == "disabled" {
 							disabled = string(value) == "true"
 						} else {
@@ -289,8 +296,9 @@ func transferJSONFields(ctx context.Context, src []byte, restore bool) instructi
 	if !walk("", ordinaryField, 0) {
 		return instructionFields{}
 	}
-	if !restore {
+	if !approvals {
 		result[reinstatement] = nil
+		result[carryover] = nil
 	}
 	return result
 }
@@ -303,12 +311,12 @@ func instructionName(scope transferScope, key string) string {
 }
 
 // Do not expand aliases or guess which duplicate YAML key is in force.
-func transferYAMLFields(ctx context.Context, src []byte, restore bool) instructionFields {
+func transferYAMLFields(ctx context.Context, src []byte, approvals bool) instructionFields {
 	var result instructionFields
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var visit func(*yaml.Node, string, transferScope, int, int)
 	visit = func(n *yaml.Node, key string, parent transferScope, depth, last int) {
-		direct := restore && depth == 1 && directInstruction(key)
+		direct := approvals && depth == 1 && directInstruction(key)
 		if ctx.Err() != nil || depth > 64 || result.nestedFull() && !direct {
 			return
 		}
@@ -329,12 +337,12 @@ func transferYAMLFields(ctx context.Context, src []byte, restore bool) instructi
 			counts := make(map[string]int)
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				key, v := n.Content[i].Value, n.Content[i+1]
-				if depth == 0 && restore {
+				if depth == 0 && approvals {
 					if key == "enabled" || key == "disabled" {
-						restore = counts[key] == 0 && v.Tag == "!!bool" &&
+						approvals = counts[key] == 0 && v.Tag == "!!bool" &&
 							(key == "enabled" && strings.EqualFold(v.Value, "true") || key == "disabled" && strings.EqualFold(v.Value, "false"))
 					} else if n.Content[i].Tag != "!!str" {
-						restore = false
+						approvals = false
 					}
 				}
 				if parent == serverEntry && v.Tag == "!!bool" &&
@@ -372,7 +380,7 @@ func transferYAMLFields(ctx context.Context, src []byte, restore bool) instructi
 		var next yaml.Node
 		err = dec.Decode(&next)
 		// Do not infer which of several agent documents is active.
-		restore = restore && err == io.EOF
+		approvals = approvals && err == io.EOF
 		last := eof
 		if err == nil {
 			last = next.Line - 1

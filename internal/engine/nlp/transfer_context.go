@@ -33,8 +33,13 @@ const (
 	transfer instructionKind = iota
 	solicitation
 	reinstatement
+	carryover
 	instructionKinds
 )
+
+func (k instructionKind) approval() bool {
+	return k == reinstatement || k == carryover
+}
 
 type instructionScan struct {
 	file string
@@ -83,8 +88,8 @@ func (s *instructionScan) guarded(label string) bool {
 // Inspect only paragraphs and list items. A heading governs its descendants;
 // a prose label governs its own paragraph and, when standalone, the next block.
 func (s *instructionScan) inspect(ctx context.Context, doc ast.Node, src []byte, start int, field transferField) {
-	if s.kind == reinstatement {
-		s.checkReinstatements(ctx, doc, src, start, field)
+	if s.kind.approval() {
+		s.checkApprovals(ctx, doc, src, start, field)
 		return
 	}
 	offsets := computeLineOffsets(src)

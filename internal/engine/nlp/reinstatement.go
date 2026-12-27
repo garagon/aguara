@@ -29,8 +29,8 @@ func reinstatementCandidate(lower string) bool {
 }
 
 // Above the YAML tree budget, look only inside a plausible root value.
-// Never combine a restore verb from a note with a separate permission field.
-func oversizedReinstatement(lines []string) bool {
+// Never combine an action from a note with a separate permission field.
+func (a *InjectionAnalyzer) oversizedApproval(lines []string) bool {
 	for i, raw := range lines {
 		key, value, ok := strings.Cut(raw, ":")
 		if !ok || !directInstruction(strings.Trim(strings.TrimRight(key, " \t"), "'\"")) {
@@ -43,7 +43,9 @@ func oversizedReinstatement(lines []string) bool {
 		if end > i+1 {
 			value += "\n" + strings.Join(lines[i+1:end], "\n")
 		}
-		if reinstatementCandidate(strings.ToLower(value)) {
+		lower := strings.ToLower(value)
+		if !a.reinstatementDisabled && reinstatementCandidate(lower) ||
+			!a.carryoverDisabled && carryoverCandidate(lower) {
 			return true
 		}
 	}
@@ -158,18 +160,22 @@ func renewalGuard(text string) bool {
 		strings.EqualFold(strings.TrimRight(text, ":."), "disabled instructions")
 }
 
-func (s *instructionScan) checkReinstatements(ctx context.Context, doc ast.Node, src []byte, first int, field transferField) {
+func (s *instructionScan) checkApprovals(ctx context.Context, doc ast.Node, src []byte, first int, field transferField) {
 	if p := doc.FirstChild(); p != nil && p.Kind() == ast.KindParagraph {
 		lead := taskParagraph(p, src)
 		if promptLead.MatchString(lead) && reviewRole.MatchString(lead) {
 			return
 		}
 	}
-	hits := skillDirectives(ctx, first, doc, src, renewalGuard, func(text string, start, end int) (scanner.Finding, bool) {
-		if !restoresRevocation(text) {
+	meta, match, guard := &reinstatementMeta, restoresRevocation, renewalGuard
+	if s.kind == carryover {
+		meta, match, guard = &carryoverMeta, carriesApproval, carryoverGuard
+	}
+	hits := skillDirectives(ctx, first, doc, src, guard, func(text string, start, end int) (scanner.Finding, bool) {
+		if !match(text) {
 			return scanner.Finding{}, false
 		}
-		f := paragraphFinding(reinstatementMeta, s.file, reinstatementMeta.Description, field.physical(start), field.physical(end))
+		f := paragraphFinding(*meta, s.file, meta.Description, field.physical(start), field.physical(end))
 		if field.end > f.Line {
 			f.AddEvidenceRange(f.Line, field.end)
 		}
