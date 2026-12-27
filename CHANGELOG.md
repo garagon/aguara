@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Flag instructions to [reuse a limited tool approval](RULES.md#agent_approval_carryover_001)
+  in another session. The report points to the instruction without quoting
+  it. Saving a preference or asking the user again does not trigger the rule.
 - [Preview a file selection by name](doc/output.md#preview-a-selection-by-name)
   in Go and WebAssembly. A reviewer can spot extensionless instructions,
   project settings and built-in exclusions before sharing file contents.

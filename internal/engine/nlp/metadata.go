@@ -17,6 +17,7 @@ func RuleMetadata() []rulemeta.Rule {
 		solicitationMeta,
 		taskMeta,
 		reinstatementMeta,
+		carryoverMeta,
 		{
 			ID:       "NLP_HIDDEN_INSTRUCTION",
 			Name:     "Hidden instruction inside non-instructional structure",
