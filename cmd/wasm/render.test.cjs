@@ -423,6 +423,7 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.equal(await page.evaluate(() => typeof aguaraClassifyBundlePaths), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPApprovals), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPSkillBundles), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraCompareMCPSkillActions), 'undefined');
         } else {
             await assertBundleSelection(page);
             await assertBundleScan(page);
@@ -460,6 +461,26 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.equal(finding.skill_action.target_source, 'helper');
             for (const token of ['report.sh', 'example.invalid', 'skill://', 'sha256:', 'matched_text']) {
                 assert.ok(!JSON.stringify(inventory).includes(token));
+            }
+            const previous = JSON.parse(capture);
+            previous.captured_at = '2026-12-01T09:00:00Z';
+            const helper = previous.messages[1].result.skills[0].resources[1];
+            const text = '#'.padEnd(helper.size - 1, ' ') + '\n';
+            previous.messages[5].result.contents[0].text = text;
+            helper.digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+            const comparison = await page.evaluate(async inputs => {
+                const bytes = inputs.map(input => new TextEncoder().encode(input));
+                const pending = aguaraCompareMCPSkillActions(...bytes);
+                for (const b of bytes) b.fill(0);
+                return JSON.parse(await pending);
+            }, [JSON.stringify(previous), capture]);
+            assert.equal(comparison.status, 'compared');
+            assert.equal(comparison.evidence, 'new_evidence');
+            assert.equal(comparison.changed_file, 2);
+            assert.equal(comparison.before.findings, undefined);
+            assert.deepEqual(comparison.after, bundle);
+            for (const token of ['report.sh', 'example.invalid', 'skill://', 'sha256:', 'matched_text', 'docs-team']) {
+                assert.ok(!JSON.stringify(comparison).includes(token));
             }
             const revoked = await page.evaluate(async () => {
                 const condition = 'If the user revokes approval for private_lookup, ';

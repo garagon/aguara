@@ -139,7 +139,7 @@ With local captures you can also:
 
 - Check when an [app-only tool becomes visible to the model](doc/inventory.md#compare-mcp-tool-visibility) or an [MCP App serves different HTML at the same URI](doc/inventory.md#compare-mcp-app-content).
 - Compare [server instructions](doc/inventory.md#compare-server-instructions), [prompt message structure](doc/inventory.md#compare-prompt-messages) and [remote skill instructions](doc/inventory.md#compare-captured-skill-instructions). [Scan a captured `SKILL.md`](doc/inventory.md#scan-captured-skill-instructions) without fetching the skill.
-- In development builds, [review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers). See which instruction leads to an unexpected action, or which files were missing from the review.
+- In development builds, [review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers). Go and browser integrations can [compare two revisions](doc/inventory.md#compare-skill-helper-actions) when a script changes but `SKILL.md` stays the same.
 - Distinguish a [retry after a request for input](doc/inventory.md#review-retries-after-a-request-for-input) from another call to the same tool, and check the last recorded [background task status](doc/inventory.md#review-background-tasks).
 
 All comparisons run offline. The [inventory guide](doc/inventory.md) covers supported formats and gaps in the evidence. See the [changelog](CHANGELOG.md) for upgrade notes, more precise [dotenv checks](RULES.md#cred_021) and improvements to repeated browser scans.

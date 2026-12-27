@@ -29,6 +29,7 @@ func main() {
 	js.Global().Set("aguaraScanBundle", js.FuncOf(scanBundle))
 	js.Global().Set("aguaraReviewMCPApprovals", js.FuncOf(reviewMCPApprovals))
 	js.Global().Set("aguaraReviewMCPSkillBundles", js.FuncOf(reviewMCPSkillBundles))
+	js.Global().Set("aguaraCompareMCPSkillActions", js.FuncOf(compareMCPSkillActions))
 	js.Global().Set("aguaraListRules", js.FuncOf(listRules))
 	js.Global().Set("aguaraExplainRule", js.FuncOf(explainRule))
 	js.Global().Set("aguaraEngineManifest", js.FuncOf(engineManifest))

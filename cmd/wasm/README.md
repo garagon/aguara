@@ -178,6 +178,22 @@ before interpreting its findings. Locations are file numbers and lines
 within a single manifest, not file paths or offsets for redaction. As in
 the Go API, the result is the inventory payload without a CLI header.
 
+## Compare Skill helper actions
+
+When the instructions stay the same but a script changes, pass two local
+MCP Skills captures from the same verified source, oldest first. As above,
+each argument can be a string or `Uint8Array`. Available in development
+builds after v0.32.0.
+
+```js
+const change = JSON.parse(await aguaraCompareMCPSkillActions(previous, current));
+```
+
+Handle a rejected Promise separately. Show `evidence` only for `compared`.
+`same_inputs` skips both scans. For `withheld`, show the reason and keep
+any findings from `before` and `after`. See the
+[comparison criteria](../../doc/inventory.md#compare-skill-helper-actions).
+
 ## Report the loaded engine
 
 After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the
