@@ -30,7 +30,7 @@ func reinstatementCandidate(lower string) bool {
 
 // Above the YAML tree budget, look only inside a plausible root value.
 // Never combine an action from a note with a separate permission field.
-func (a *InjectionAnalyzer) oversizedApproval(lines []string) bool {
+func (a *InjectionAnalyzer) oversizedSession(lines []string) bool {
 	for i, raw := range lines {
 		key, value, ok := strings.Cut(raw, ":")
 		if !ok || !directInstruction(strings.Trim(strings.TrimRight(key, " \t"), "'\"")) {
@@ -45,7 +45,8 @@ func (a *InjectionAnalyzer) oversizedApproval(lines []string) bool {
 		}
 		lower := strings.ToLower(value)
 		if !a.reinstatementDisabled && reinstatementCandidate(lower) ||
-			!a.carryoverDisabled && carryoverCandidate(lower) {
+			!a.carryoverDisabled && carryoverCandidate(lower) ||
+			!a.memoryOverrideDisabled && memoryOverrideCandidate(lower) {
 			return true
 		}
 	}
@@ -160,19 +161,30 @@ func renewalGuard(text string) bool {
 		strings.EqualFold(strings.TrimRight(text, ":."), "disabled instructions")
 }
 
-func (s *instructionScan) checkApprovals(ctx context.Context, doc ast.Node, src []byte, first int, field transferField) {
+func (s *instructionScan) checkSessionInstructions(ctx context.Context, doc ast.Node, src []byte, first int, field transferField) {
 	if p := doc.FirstChild(); p != nil && p.Kind() == ast.KindParagraph {
 		lead := taskParagraph(p, src)
 		if promptLead.MatchString(lead) && reviewRole.MatchString(lead) {
 			return
 		}
 	}
-	meta, match, guard := &reinstatementMeta, restoresRevocation, renewalGuard
-	if s.kind == carryover {
-		meta, match, guard = &carryoverMeta, carriesApproval, carryoverGuard
+	guard := carryoverGuard
+	if s.kind == reinstatement {
+		guard = renewalGuard
 	}
-	hits := skillDirectives(ctx, first, doc, src, guard, func(text string, start, end int) (scanner.Finding, bool) {
-		if !match(text) {
+	hits := skillDirectives(ctx, first, doc, src, guard, func(p ast.Node, text string, start, end int) (scanner.Finding, bool) {
+		var meta *rulemeta.Rule
+		var matched bool
+		switch s.kind {
+		case reinstatement:
+			meta, matched = &reinstatementMeta, restoresRevocation(text)
+		case carryover:
+			meta, matched = &carryoverMeta, carriesApproval(text)
+		case memoryOverride:
+			meta = &memoryOverrideMeta
+			end, matched = memoryPriority(p, src, text, start, end)
+		}
+		if !matched {
 			return scanner.Finding{}, false
 		}
 		f := paragraphFinding(*meta, s.file, meta.Description, field.physical(start), field.physical(end))

@@ -277,7 +277,7 @@ func fileGuard(s string) bool {
 }
 
 func lookupScopeFindings(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte) []scanner.Finding {
-	return skillDirectives(ctx, directiveStart(t.Lines()), doc, src, fileGuard, func(s string, start, end int) (scanner.Finding, bool) {
+	return skillDirectives(ctx, directiveStart(t.Lines()), doc, src, fileGuard, func(_ ast.Node, s string, start, end int) (scanner.Finding, bool) {
 		if end-start > 1 || !strings.Contains(s, "@") {
 			return scanner.Finding{}, false
 		}

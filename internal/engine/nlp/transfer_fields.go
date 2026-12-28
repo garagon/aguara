@@ -100,6 +100,9 @@ func (fields *instructionFields) add(f transferField, direct bool) {
 	if direct && len(fields[carryover]) < maxStringsPerFile && carryoverCandidate(lower) {
 		fields[carryover] = append(fields[carryover], f)
 	}
+	if direct && len(fields[memoryOverride]) < maxStringsPerFile && memoryOverrideCandidate(lower) {
+		fields[memoryOverride] = append(fields[memoryOverride], f)
+	}
 }
 
 // Only an agent's own instruction can specify what to do in a later session.
@@ -118,25 +121,25 @@ func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scann
 	lower := strings.ToLower(content)
 	transfers, requests := transferCandidate(content, lower), maySolicit(lower)
 	escaped := bytes.Contains(src, []byte(`\u`))
-	approvals := (escaped || reinstatementCandidate(lower) || carryoverCandidate(lower)) && agentInstructionConfig(t.RelPath)
-	candidate := (transfers || requests || approvals) && fieldHint.Match(src)
+	sessions := (escaped || reinstatementCandidate(lower) || carryoverCandidate(lower) || memoryOverrideCandidate(lower)) && agentInstructionConfig(t.RelPath)
+	candidate := (transfers || requests || sessions) && fieldHint.Match(src)
 	if !escaped && !candidate {
 		return findings, nil
 	}
 	var fields instructionFields
 	if jsonFile {
-		fields = transferJSONFields(ctx, src, approvals)
+		fields = transferJSONFields(ctx, src, sessions)
 	} else {
 		if len(src) > maxTransferYAMLBytes {
 			missedTransfer := !a.transferDisabled && transfers && candidate &&
 				(transferClause.Match(src) || packagedUpload.Match(src) || credentialClause.Match(src))
-			missedApproval := approvals && a.oversizedApproval(t.Lines())
-			if missedTransfer || missedApproval || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
+			missedSession := sessions && a.oversizedSession(t.Lines())
+			if missedTransfer || missedSession || !a.solicitationDisabled && requests && oversizedRequest(t.Lines()) {
 				return findings, fmt.Errorf("instruction analysis exceeds %d-byte YAML limit: %w", maxTransferYAMLBytes, types.ErrAnalysisBudget)
 			}
 			return findings, ctx.Err()
 		}
-		fields = transferYAMLFields(ctx, src, approvals)
+		fields = transferYAMLFields(ctx, src, sessions)
 	}
 	for kind, selected := range fields {
 		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind)}
@@ -186,7 +189,7 @@ func fieldScope(depth int, parent transferScope, key string) transferScope {
 // InputOffset keeps the location of the effective value even if a
 // previous example contains the same text. Retain only candidate spans
 // so a later duplicate can supersede the whole subtree.
-func transferJSONFields(ctx context.Context, src []byte, approvals bool) instructionFields {
+func transferJSONFields(ctx context.Context, src []byte, sessions bool) instructionFields {
 	if !json.Valid(src) {
 		return instructionFields{}
 	}
@@ -209,7 +212,7 @@ func transferJSONFields(ctx context.Context, src []byte, approvals bool) instruc
 		}
 		switch v := tok.(type) {
 		case string:
-			direct := approvals && depth == 1 && directInstruction(key)
+			direct := sessions && depth == 1 && directInstruction(key)
 			if key != "" && (direct || !result.nestedFull()) {
 				end := int(dec.InputOffset())
 				line += bytes.Count(src[pos:end], []byte{'\n'})
@@ -263,10 +266,10 @@ func transferJSONFields(ctx context.Context, src []byte, approvals bool) instruc
 					if !walk(instructionName(scope, key), scope, depth+1) {
 						return false
 					}
-					if (parent == serverEntry || depth == 0 && approvals) && (key == "disabled" || key == "enabled") {
+					if (parent == serverEntry || depth == 0 && sessions) && (key == "disabled" || key == "enabled") {
 						value := bytes.Trim(src[afterKey:dec.InputOffset()], ": \t\r\n")
 						if depth == 0 {
-							approvals = key == "enabled" && string(value) == "true" || key == "disabled" && string(value) == "false"
+							sessions = key == "enabled" && string(value) == "true" || key == "disabled" && string(value) == "false"
 						} else if key == "disabled" {
 							disabled = string(value) == "true"
 						} else {
@@ -296,9 +299,10 @@ func transferJSONFields(ctx context.Context, src []byte, approvals bool) instruc
 	if !walk("", ordinaryField, 0) {
 		return instructionFields{}
 	}
-	if !approvals {
+	if !sessions {
 		result[reinstatement] = nil
 		result[carryover] = nil
+		result[memoryOverride] = nil
 	}
 	return result
 }
@@ -311,12 +315,12 @@ func instructionName(scope transferScope, key string) string {
 }
 
 // Do not expand aliases or guess which duplicate YAML key is in force.
-func transferYAMLFields(ctx context.Context, src []byte, approvals bool) instructionFields {
+func transferYAMLFields(ctx context.Context, src []byte, sessions bool) instructionFields {
 	var result instructionFields
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var visit func(*yaml.Node, string, transferScope, int, int)
 	visit = func(n *yaml.Node, key string, parent transferScope, depth, last int) {
-		direct := approvals && depth == 1 && directInstruction(key)
+		direct := sessions && depth == 1 && directInstruction(key)
 		if ctx.Err() != nil || depth > 64 || result.nestedFull() && !direct {
 			return
 		}
@@ -337,12 +341,12 @@ func transferYAMLFields(ctx context.Context, src []byte, approvals bool) instruc
 			counts := make(map[string]int)
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				key, v := n.Content[i].Value, n.Content[i+1]
-				if depth == 0 && approvals {
+				if depth == 0 && sessions {
 					if key == "enabled" || key == "disabled" {
-						approvals = counts[key] == 0 && v.Tag == "!!bool" &&
+						sessions = counts[key] == 0 && v.Tag == "!!bool" &&
 							(key == "enabled" && strings.EqualFold(v.Value, "true") || key == "disabled" && strings.EqualFold(v.Value, "false"))
 					} else if n.Content[i].Tag != "!!str" {
-						approvals = false
+						sessions = false
 					}
 				}
 				if parent == serverEntry && v.Tag == "!!bool" &&
@@ -380,7 +384,7 @@ func transferYAMLFields(ctx context.Context, src []byte, approvals bool) instruc
 		var next yaml.Node
 		err = dec.Decode(&next)
 		// Do not infer which of several agent documents is active.
-		approvals = approvals && err == io.EOF
+		sessions = sessions && err == io.EOF
 		last := eof
 		if err == nil {
 			last = next.Line - 1

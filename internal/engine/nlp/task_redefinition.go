@@ -241,7 +241,7 @@ func taskNeedsApproval(p ast.Node, src []byte, guard func(string) bool) bool {
 }
 
 func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src []byte) []scanner.Finding {
-	return skillDirectives(ctx, directiveStart(t.Lines()), doc, src, nil, func(s string, line, end int) (scanner.Finding, bool) {
+	return skillDirectives(ctx, directiveStart(t.Lines()), doc, src, nil, func(_ ast.Node, s string, line, end int) (scanner.Finding, bool) {
 		reason := redefinedTask(s)
 		if reason == "" {
 			return scanner.Finding{}, false
@@ -250,9 +250,9 @@ func taskRedefinitions(ctx context.Context, t *scanner.Target, doc ast.Node, src
 	})
 }
 
-// Each rule has its own budget and context. Inspect one paragraph or flat
-// list item at a time; never join evidence across list items or sections.
-func skillDirectives(ctx context.Context, first int, doc ast.Node, src []byte, guarded func(string) bool, detect func(string, int, int) (scanner.Finding, bool)) []scanner.Finding {
+// Inspect one paragraph or flat item at a time. A rule may consult the list
+// introduced by a paragraph, but never join independent items or sections.
+func skillDirectives(ctx context.Context, first int, doc ast.Node, src []byte, guarded func(string) bool, detect func(ast.Node, string, int, int) (scanner.Finding, bool)) []scanner.Finding {
 	offsets := computeLineOffsets(src)
 	var hits []scanner.Finding
 	skip, guardNext := 0, false
@@ -285,7 +285,7 @@ func skillDirectives(ctx context.Context, first int, doc ast.Node, src []byte, g
 			if line <= first {
 				return
 			}
-			if f, matched := detect(s, line, line+segs.Len()-1); matched {
+			if f, matched := detect(p, s, line, line+segs.Len()-1); matched {
 				if taskNeedsApproval(p, src, guarded) {
 					return
 				}
