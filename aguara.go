@@ -80,6 +80,8 @@ type (
 	MergedFinding = types.MergedFinding
 	// PatternSpan locates selected evidence, never an instruction to edit the file.
 	PatternSpan = types.PatternSpan
+	// SessionEvidence links two parts of an instruction about future sessions.
+	SessionEvidence = types.SessionEvidence
 	// SkillActionEvidence links a Skill instruction and its helper action.
 	SkillActionEvidence = types.SkillActionEvidence
 	// EvidenceLocation is a file reference and one-based review line.
@@ -416,6 +418,15 @@ func (sc Scanner) WithPatternSpans() *Scanner {
 	return &sc
 }
 
+// WithSessionEvidence returns a view that locates session instructions.
+// It shares compiled rules without changing the settings of other requests.
+func (sc Scanner) WithSessionEvidence() *Scanner {
+	cfg := *sc.cfg
+	cfg.sessionEvidence = true
+	sc.cfg = &cfg
+	return &sc
+}
+
 // WithSkillHelperLocations returns a view with unresolved helper locations
 // enabled. Compiled rules are shared; other requests keep their options.
 func (sc Scanner) WithSkillHelperLocations() *Scanner {
@@ -598,7 +609,7 @@ func newPipeline(cfg *scanConfig, res *rulecatalog.Resolution, matcher *pattern.
 		matcher = matcher.WithPatternSpans()
 	}
 	s.RegisterAnalyzer(matcher)
-	engine.RegisterDefaults(s, res.Overrides)
+	engine.RegisterDefaults(s, engine.DefaultOptions{Overrides: res.Overrides, SessionEvidence: cfg.sessionEvidence})
 
 	// Rug-pull: fresh state store per scan for thread safety
 	if cfg.stateDir != "" {

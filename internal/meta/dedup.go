@@ -3,6 +3,7 @@
 package meta
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -38,6 +39,7 @@ func Deduplicate(findings []types.Finding) []types.Finding {
 // correlator emits at most one action per manifest. Carry it separately
 // with its own rule ID, even when a different finding wins the line.
 // Pattern spans retain their contributing rule IDs and follow source order.
+// Session evidence retains one entry per matched rule in rule ID order.
 // The number of findings removed is len(findings) minus the length of the
 // result.
 func DeduplicateWithMode(findings []types.Finding, mode types.DeduplicateMode) []types.Finding {
@@ -99,6 +101,12 @@ func absorb(winner, other types.Finding) types.Finding {
 	winner.AlsoMatched = mergeAbsorbed(winner, other)
 	if winner.RuleID != other.RuleID && len(other.PatternSpans) > 0 {
 		winner.PatternSpans = slices.Concat(winner.PatternSpans, other.PatternSpans)
+	}
+	if winner.RuleID != other.RuleID && len(other.SessionEvidence) > 0 {
+		winner.SessionEvidence = slices.Concat(winner.SessionEvidence, other.SessionEvidence)
+		slices.SortFunc(winner.SessionEvidence, func(a, b types.SessionEvidence) int {
+			return cmp.Compare(a.RuleID, b.RuleID)
+		})
 	}
 	if winner.SkillAction == nil {
 		winner.SkillAction = other.SkillAction

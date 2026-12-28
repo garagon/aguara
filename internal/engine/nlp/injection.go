@@ -33,6 +33,7 @@ var (
 
 // InjectionAnalyzer implements the Analyzer interface for NL-based injection detection.
 type InjectionAnalyzer struct {
+	SessionEvidence        bool
 	transferDisabled       bool
 	solicitationDisabled   bool
 	reinstatementDisabled  bool
@@ -148,7 +149,7 @@ func (a *InjectionAnalyzer) analyzeMarkdown(ctx context.Context, target *scanner
 			if !enabled {
 				continue
 			}
-			scan := instructionScan{file: target.RelPath, kind: instructionKind(kind)}
+			scan := instructionScan{file: target.RelPath, kind: instructionKind(kind), sessionEvidence: a.SessionEvidence}
 			if scan.kind.sessionRule() {
 				scan.inspect(ctx, sessionDoc, sessionBody, directiveStart(lines), transferField{})
 			} else {

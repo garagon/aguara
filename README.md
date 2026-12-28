@@ -213,8 +213,9 @@ go install github.com/garagon/aguara/cmd/aguara@v0.32.0
 Building a review tool? In development builds, Go and WebAssembly can
 [identify candidate files by name](doc/output.md#preview-a-selection-by-name)
 before reading them, including extensionless rules such as `.cursorrules`.
-After a scan, [locate the fragments behind a redacted match](doc/output.md#pattern-evidence)
-without copying the matched text into the report.
+After a scan, [locate a redacted match](doc/output.md#pattern-evidence)
+or [show where a skill asks to reuse a one-time approval](doc/output.md#session-instruction-evidence)
+without copying the instructions into the report.
 
 ## Contributing
 
