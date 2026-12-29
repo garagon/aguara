@@ -65,7 +65,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   files to disk or running the helper.
 - [Reproduce the browser scanner](cmd/wasm/README.md#reproduce-a-browser-build)
   from a release tag and its commit. The local build pairs the module with
-  its Go runtime and includes checksums for both.
+  its Go runtime and includes checksums for both. CI now [builds and runs
+  the package](cmd/wasm/README.md#check-wasm-compatibility) with the pinned
+  Go version to catch incompatible dependency updates before merge.
 
 ### Fixed
 
