@@ -36,10 +36,11 @@ var fieldHint = regexp.MustCompile(`(?i)(?:^|[\s{,\["'])(?:system_?prompt|prompt
 // Each field is a separate instruction. Escaped newlines in a JSON
 // string do not advance the source line. A YAML literal starts below '|'.
 type transferField struct {
-	text    string
-	line    int
-	literal bool
-	end     int // Last possible source line when YAML has folded newlines.
+	text      string
+	line      int
+	literal   bool
+	imprecise bool // Do not publish a line pair for this YAML scalar.
+	end       int  // Last possible source line when YAML has folded newlines.
 }
 
 func (f transferField) physical(n int) int {
@@ -139,10 +140,10 @@ func (a *InjectionAnalyzer) checkInstructionFields(ctx context.Context, t *scann
 			}
 			return findings, ctx.Err()
 		}
-		fields = transferYAMLFields(ctx, src, sessions)
+		fields = transferYAMLFields(ctx, src, sessions, a.SessionEvidence)
 	}
 	for kind, selected := range fields {
-		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind)}
+		scan := instructionScan{file: t.RelPath, kind: instructionKind(kind), sessionEvidence: a.SessionEvidence}
 		for _, f := range selected {
 			if ctx.Err() != nil || len(scan.hits) >= maxStringsPerFile {
 				break
@@ -315,7 +316,7 @@ func instructionName(scope transferScope, key string) string {
 }
 
 // Do not expand aliases or guess which duplicate YAML key is in force.
-func transferYAMLFields(ctx context.Context, src []byte, sessions bool) instructionFields {
+func transferYAMLFields(ctx context.Context, src []byte, sessions, locate bool) instructionFields {
 	var result instructionFields
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var visit func(*yaml.Node, string, transferScope, int, int)
@@ -368,6 +369,9 @@ func transferYAMLFields(ctx context.Context, src []byte, sessions bool) instruct
 		case yaml.ScalarNode:
 			if key != "" && n.Tag == "!!str" {
 				f := transferField{text: n.Value, line: n.Line, literal: n.Style&yaml.LiteralStyle != 0}
+				if locate && direct {
+					f.imprecise = !yamlSessionLines(src, n, last)
+				}
 				if !f.literal {
 					if n.Style&yaml.FoldedStyle != 0 {
 						f.line++
