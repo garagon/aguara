@@ -12,6 +12,15 @@ function refused(args, message) {
     assert.match(result.stderr, message);
 }
 
+test('CI can read the exact toolchain before Go is available', () => {
+    const result = spawnSync(process.execPath, [path.join(__dirname, 'build.cjs'), '--toolchain'],
+        {encoding: 'utf8', env: {PATH: ''}, timeout: 5000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^go1\.\d+\.\d+\n$/);
+    refused(['--toolchain', 'v1.2.3', '0'.repeat(40)], /usage:/);
+});
+
 test('an existing output is never replaced', () => {
     refused([__dirname], /output already exists/);
 });
