@@ -57,6 +57,7 @@ type scanOptions struct {
 	minSeverity          aguara.Severity
 	profile              aguara.ScanProfile
 	patternSpans         bool
+	sessionEvidence      bool
 	skillHelperLocations bool
 }
 
@@ -76,6 +77,9 @@ func (c *scannerCache) get(opts scanOptions) (*aguara.Scanner, error) {
 	}
 	if opts.patternSpans {
 		sc = sc.WithPatternSpans()
+	}
+	if opts.sessionEvidence {
+		sc = sc.WithSessionEvidence()
 	}
 	if opts.skillHelperLocations {
 		sc = sc.WithSkillHelperLocations()
@@ -170,7 +174,7 @@ func version(this js.Value, args []js.Value) any {
 }
 
 // parseOptions extracts scan options from a JS object argument at the given index.
-// Supported fields: minSeverity and profile (strings), patternSpans and
+// Supported fields: minSeverity and profile (strings), patternSpans, sessionEvidence and
 // skillHelperLocations (own boolean values).
 func parseOptions(args []js.Value, idx int) scanOptions {
 	var opts scanOptions
@@ -181,6 +185,8 @@ func parseOptions(args []js.Value, idx int) scanOptions {
 	if obj.Type() == js.TypeObject {
 		v := ownValue(obj, "patternSpans")
 		opts.patternSpans = v.Type() == js.TypeBoolean && v.Bool()
+		v = ownValue(obj, "sessionEvidence")
+		opts.sessionEvidence = v.Type() == js.TypeBoolean && v.Bool()
 		v = ownValue(obj, "skillHelperLocations")
 		opts.skillHelperLocations = v.Type() == js.TypeBoolean && v.Bool()
 	}

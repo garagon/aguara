@@ -76,12 +76,25 @@ func defaultAnalyzers(flow *toxicflow.Analyzer) []scanner.Analyzer {
 	}
 }
 
+// DefaultOptions configures fresh analyzer instances for a single scan.
+type DefaultOptions struct {
+	Overrides       map[string]rules.RuleOverride
+	SessionEvidence bool
+}
+
 // RegisterDefaults registers the default analyzer set plus the
 // cross-file correlation accumulator on s. Callers register the pattern
 // matcher before this and the optional rug-pull analyzer after it.
-func RegisterDefaults(s *scanner.Scanner, overrides ...map[string]rules.RuleOverride) {
+func RegisterDefaults(s *scanner.Scanner, options ...DefaultOptions) {
+	var opts DefaultOptions
+	if len(options) != 0 {
+		opts = options[0]
+	}
 	flows := toxicflow.NewCrossFileAnalyzer()
 	for _, a := range defaultAnalyzers(flows.FileAnalyzer()) {
+		if analyzer, ok := a.(*nlp.InjectionAnalyzer); ok {
+			analyzer.SessionEvidence = opts.SessionEvidence
+		}
 		if analyzer, ok := a.(interface{ SetRuleFilter(func(string) bool) }); ok {
 			analyzer.SetRuleFilter(s.IsRuleDisabled)
 		}
@@ -92,8 +105,8 @@ func RegisterDefaults(s *scanner.Scanner, overrides ...map[string]rules.RuleOver
 		// inside the analyzer. Other analyzers' overrides are applied to
 		// their findings by the scanner (SetSeverityOverrides and the
 		// disabled-rule filter); the result for MCP_009 is the same.
-		if a.Name() == rulemeta.AnalyzerMCPCapability && len(overrides) > 0 && overrides[0] != nil {
-			a = mcpcapability.NewWithOverride(overrides[0][mcpcapability.RuleCapabilityEscalation])
+		if a.Name() == rulemeta.AnalyzerMCPCapability && opts.Overrides != nil {
+			a = mcpcapability.NewWithOverride(opts.Overrides[mcpcapability.RuleCapabilityEscalation])
 		}
 		s.RegisterAnalyzer(a)
 	}

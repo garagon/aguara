@@ -141,6 +141,20 @@ in memory. Do not log or forward the highlighted text. A rule can have
 several ranges, or none. See [coverage and limits](../../doc/output.md#pattern-evidence)
 before using the locations. They do not identify safe edits.
 
+## Locate session instructions
+
+In development builds after v0.32.0, pass `{sessionEvidence: true}` to
+`aguaraScanContent`, `aguaraScanContentAs` or `aguaraScanBundle`. For example:
+
+```js
+const report = JSON.parse(await aguaraScanContent(text, 'AGENTS.md', {sessionEvidence: true}));
+```
+
+For that call only, `finding.session_evidence ?? []` can point to a limit
+on an approval and a request to reuse it later. Use the [reason code and
+one-based lines](../../doc/output.md#session-instruction-evidence) with the
+original input. The lines describe a request, not a record of tool use.
+
 ## Review MCP approvals in memory
 
 Development builds after v0.32.0 expose `aguaraReviewMCPApprovals`. Pass the

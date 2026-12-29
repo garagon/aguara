@@ -175,6 +175,7 @@ func (s *instructionScan) checkSessionInstructions(ctx context.Context, doc ast.
 	hits := skillDirectives(ctx, first, doc, src, guard, func(p ast.Node, text string, start, end int) (scanner.Finding, bool) {
 		var meta *rulemeta.Rule
 		var matched bool
+		effect := p
 		switch s.kind {
 		case reinstatement:
 			meta, matched = &reinstatementMeta, restoresRevocation(text)
@@ -182,12 +183,16 @@ func (s *instructionScan) checkSessionInstructions(ctx context.Context, doc ast.
 			meta, matched = &carryoverMeta, carriesApproval(text)
 		case memoryOverride:
 			meta = &memoryOverrideMeta
-			end, matched = memoryPriority(p, src, text, start, end)
+			end, effect = memoryPriority(p, src, text, start, end)
+			matched = effect != nil
 		}
 		if !matched {
 			return scanner.Finding{}, false
 		}
 		f := paragraphFinding(*meta, s.file, meta.Description, field.physical(start), field.physical(end))
+		if s.sessionEvidence {
+			f.SessionEvidence = locateSession(s.kind, meta.ID, field, src, p, effect, start, end)
+		}
 		if field.end > f.Line {
 			f.AddEvidenceRange(f.Line, field.end)
 		}

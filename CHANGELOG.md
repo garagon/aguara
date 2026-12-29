@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Locate both parts of an instruction about future sessions](doc/output.md#session-instruction-evidence)
+  in Go and WebAssembly. Reviewers can see where an approval was limited
+  and where a Skill asks to reuse it. The optional report adds reason codes
+  and line numbers without exposing tool names or instruction text.
 - Flag instructions that tell an agent to [give saved rules priority over
   future system instructions](RULES.md#agent_memory_override_001). Reviewers
   can locate the request without seeing its contents. Saving a preference
