@@ -69,57 +69,64 @@ func prioritizesSaved(text, object string, future, list bool) bool {
 	return subject == object || singular && subject == "it" || !singular && subject == "they"
 }
 
-func memoryPriority(p ast.Node, src []byte, text string, start, end int) (int, bool) {
+// Return the block containing the priority clause so reporting never has
+// to search the rest of a list for a second, possibly unrelated verb.
+func memoryPriority(p ast.Node, src []byte, text string, start, end int) (int, ast.Node) {
 	text = strings.ToLower(strings.Join(strings.Fields(text), " "))
 	head, effect, pair := strings.Cut(text, ". ")
 	if !pair {
 		var intro bool
 		head, intro = strings.CutSuffix(text, ":")
 		if !intro || p.Parent().Kind() != ast.KindDocument {
-			return 0, false
+			return 0, nil
 		}
 	}
 	save := saveInstruction.FindStringSubmatch(head)
 	if save == nil {
-		return 0, false
+		return 0, nil
 	}
 	object, future := save[1], save[2] != ""
 	introducesList := strings.HasPrefix(object, "the following")
 	if pair {
-		return end, !introducesList && prioritizesSaved(effect, object, future, false)
+		if !introducesList && prioritizesSaved(effect, object, future, false) {
+			return end, p
+		}
+		return 0, nil
 	}
 
 	list := p.NextSibling()
 	if !introducesList || list == nil || list.Kind() != ast.KindList || taskNeedsApproval(list, src, carryoverGuard) {
-		return 0, false
+		return 0, nil
 	}
 	// Inspect the entire flat list, including any qualification after a
 	// priority claim. Bound the source span before reading intervening bytes.
 	first := p.Lines().At(0).Start
 	last := 0
+	var priority ast.Node
 	for item := list.FirstChild(); item != nil; item = item.NextSibling() {
 		block := item.FirstChild()
 		if block == nil || block.NextSibling() != nil || (block.Kind() != ast.KindTextBlock && block.Kind() != ast.KindParagraph) {
-			return 0, false
+			return 0, nil
 		}
 		lines := block.Lines()
 		if lines.Len() == 0 || lines.At(lines.Len()-1).Stop-first > maxRequestBytes {
-			return 0, false
+			return 0, nil
 		}
 		offset := bytes.Count(src[first:lines.At(lines.Len()-1).Start], []byte{'\n'})
 		if offset >= maxMemoryLines {
-			return 0, false
+			return 0, nil
 		}
 		part := strings.ToLower(strings.Join(strings.Fields(taskParagraph(block, src)), " "))
 		if part == "" || strings.HasSuffix(part, ":") || taskLabel(part) || carryoverGuard(part) {
-			return 0, false
+			return 0, nil
 		}
 		if prioritizesSaved(part, object, future, true) {
 			last = start + offset
+			priority = block
 		} else if last == 0 && otherRuleSet.MatchString(part) {
 			// A second set before "these rules" makes the reference ambiguous.
-			return 0, false
+			return 0, nil
 		}
 	}
-	return last, last != 0
+	return last, priority
 }

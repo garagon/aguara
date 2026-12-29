@@ -652,7 +652,7 @@ func buildScanner(res *rulecatalog.Resolution, cfg config.Config, minSev scanner
 	}
 
 	s.RegisterAnalyzer(pattern.NewMatcher(res.Compiled))
-	engine.RegisterDefaults(s, res.Overrides)
+	engine.RegisterDefaults(s, engine.DefaultOptions{Overrides: res.Overrides})
 
 	var store *state.Store
 	if flagMonitor {

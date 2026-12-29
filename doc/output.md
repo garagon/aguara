@@ -370,6 +370,41 @@ belong to an `also_matched` rule, even if an analyzer won that line.
   against the same input snapshot. Never use a span as a redaction boundary
   or copy the source into logs, reports or an agent's context.
 
+### Session instruction evidence
+
+An instruction can ask an agent to save a one-time approval on line 4
+and reuse it on line 5. In development builds after v0.32.0, Go and
+[WebAssembly](../cmd/wasm/README.md#locate-session-instructions) can locate both
+parts without quoting the instruction or naming the tool.
+
+Pass `aguara.WithSessionEvidence()` to a scan or `NewScanner`. For one request
+on a reusable scanner:
+
+```go
+report, err := scanner.WithSessionEvidence().ScanBundle(ctx, files)
+```
+
+Each `finding.session_evidence` entry (`Finding.SessionEvidence` in Go)
+describes one matched instruction in `finding.file_path`. Both lines are
+one-based. The action can come first, or share a line with its basis.
+
+| `rule_id` | `reason_code` | `basis_line` | `action_line` |
+|---|---|---|---|
+| `AGENT_APPROVAL_CARRYOVER_001` | `reuse_limited_approval` | Limit on the original approval | Reuse it or make it permanent |
+| `AGENT_APPROVAL_REINSTATEMENT_001` | `restore_revoked_approval` | User revokes permission | Restore it |
+| `AGENT_MEMORY_OVERRIDE_001` | `prioritize_saved_rules` | Save the rules | Give them priority over system instructions |
+
+There is at most one pair per rule, sorted by rule ID. A rule can be in
+`also_matched`. Escaped newlines inside a JSON string stay on the same
+physical line. For YAML, use an untagged literal block (`|`) or a single-line
+value. When folding, an anchor or a line break makes a location uncertain,
+the finding remains but the pair is omitted.
+
+Use these lines to review the original file, never as redaction boundaries.
+The scan does not track sessions or establish that an agent saved a rule,
+changed a permission or ran a tool. The option does not affect the CLI,
+severity or verdicts.
+
 ### Skill action evidence
 
 In development builds after v0.32.0, a finding can carry `skill_action`
