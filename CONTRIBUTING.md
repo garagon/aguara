@@ -18,8 +18,10 @@ make build
 make test
 ```
 
-**Requirements:** The minimum Go version is declared in `go.mod`. CI uses
-Go 1.27 and golangci-lint v2.15.0; use those versions to reproduce its checks.
+**Requirements:** The minimum Go version is declared in `go.mod`. Native CI uses
+Go 1.27 and golangci-lint v2.15.0. Before raising the Go minimum or updating
+dependencies, [check the pinned browser build](cmd/wasm/README.md#check-wasm-compatibility)
+with Node 24 or later. Its compiler can differ from the one used for the CLI.
 
 ### Makefile targets
 

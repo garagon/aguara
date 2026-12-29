@@ -27,6 +27,25 @@ reproducibility, repeat the build from the same commit with a fresh
 their `SHA256SUMS` files. A match confirms identical file contents, not
 publisher identity. These local builds are not signed release assets.
 
+## Check WASM compatibility
+
+A dependency can work with the Go version used for the CLI and Chromium
+tests but require a newer compiler than the one used to package the browser
+scanner. CI checks both. To reproduce the package check from the repository
+root, start with a clean checkout of the commit under review:
+
+```sh
+node cmd/wasm/build.cjs --toolchain
+node --test --test-concurrency=1 cmd/wasm/build.test.cjs cmd/wasm/build.integration.cjs
+```
+
+The first command prints the exact Go version without building anything.
+The integration test uses that version to resolve dependencies for `js/wasm`.
+This step can download the compiler and modules. The builder then packages
+committed HEAD offline. The test verifies the checksums, starts the module
+with the bundled runtime and checks the version and commit it reports.
+It needs neither npm packages nor a browser.
+
 ## Previewing a selection
 
 In development builds after v0.32.0, a file picker can identify instruction

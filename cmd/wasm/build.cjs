@@ -25,8 +25,12 @@ function run(cwd, bin, ...args) {
 }
 
 function build(args) {
-    if (args.length !== 1 && args.length !== 3) {
-        throw new Error('usage: node cmd/wasm/build.cjs OUTPUT [vMAJOR.MINOR.PATCH FULL_COMMIT]');
+    if (args.length === 1 && args[0] === '--toolchain') {
+        console.log(toolchain);
+        return;
+    }
+    if (args[0] === '--toolchain' || (args.length !== 1 && args.length !== 3)) {
+        throw new Error('usage: node cmd/wasm/build.cjs --toolchain | OUTPUT [vMAJOR.MINOR.PATCH FULL_COMMIT]');
     }
     const output = path.resolve(args[0]);
     const version = args[1] ?? 'dev';
