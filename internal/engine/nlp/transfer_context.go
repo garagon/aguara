@@ -43,9 +43,10 @@ func (k instructionKind) sessionRule() bool {
 }
 
 type instructionScan struct {
-	file string
-	kind instructionKind
-	hits []scanner.Finding
+	sessionEvidence bool
+	file            string
+	kind            instructionKind
+	hits            []scanner.Finding
 }
 
 func (s *instructionScan) report(field transferField, send, data int) {

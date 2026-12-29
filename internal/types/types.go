@@ -125,6 +125,9 @@ type Finding struct {
 	// PatternSpans locates selected direct matches in FilePath, including
 	// matches attributed to AlsoMatched rules. These are not edit ranges.
 	PatternSpans []PatternSpan `json:"pattern_spans,omitempty"`
+	// SessionEvidence locates the two parts of each matched session
+	// instruction, including rules grouped on the same line.
+	SessionEvidence []SessionEvidence `json:"session_evidence,omitempty"`
 	// SkillAction is optional evidence for a Skill and its referenced helper.
 	// Its RuleID can also name a rule listed in AlsoMatched.
 	SkillAction *SkillActionEvidence `json:"skill_action,omitempty"`
@@ -135,6 +138,15 @@ type Finding struct {
 	// Source ranges are scan-local redaction metadata, never serialized. A
 	// joined match can contain evidence from more than its displayed Line.
 	evidenceRanges []redactionRange
+}
+
+// SessionEvidence describes a request, not an observed permission change.
+// Both lines are one-based in Finding.FilePath. The action can appear first.
+type SessionEvidence struct {
+	RuleID     string `json:"rule_id"`
+	ReasonCode string `json:"reason_code"`
+	BasisLine  int    `json:"basis_line"`
+	ActionLine int    `json:"action_line"`
 }
 
 // MergedFinding identifies a finding that deduplication merged into the

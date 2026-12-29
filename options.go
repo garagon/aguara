@@ -24,6 +24,7 @@ type scanConfig struct {
 	profileEnforced   []string
 	deduplicateMode   DeduplicateMode
 	patternSpans      bool
+	sessionEvidence   bool
 	stateDir          string
 	redact            bool // scrub matched text from credential-leak findings
 	targetPolicy      *bool
@@ -264,6 +265,13 @@ func WithProfileEnforcedRules(ids ...string) Option {
 // Use only with trusted reviewers. Missing spans do not mean no match.
 func WithPatternSpans() Option {
 	return func(c *scanConfig) { c.patternSpans = true }
+}
+
+// WithSessionEvidence includes reason codes and one-based lines for matched
+// instructions about future sessions. Omitted when a line cannot be located.
+// It does not track sessions or change detection.
+func WithSessionEvidence() Option {
+	return func(c *scanConfig) { c.sessionEvidence = true }
 }
 
 // WithSkillHelperLocations includes up to 32 distinct instruction lines for
