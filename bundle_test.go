@@ -133,16 +133,11 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 		})
 	}
 	moved := strings.Replace(entry, "# Inventory", "# Inventory\n", 1)
-	t.Run("joint edit preserves both source locations", func(t *testing.T) {
-		next := files(strings.Replace(moved, "Run", "Invoke", 1), "\n"+strings.Replace(body, "fixture@", "archive@", 1))
-		next = append(next, aguara.BundleFile{Path: "notes.md", Content: "Local release notes."})
-		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
-		require.NoError(t, err)
-		require.Equal(t, "compared", got.Status, "%s", got.Reason)
-		require.Equal(t, "text_changed", got.Instruction)
-		require.Equal(t, "recipient_changed", got.Evidence)
-		require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 2, After: 3}, {After: 2}}, got.Changes)
+	requireShiftedActions := func(t *testing.T, got *discover.SkillRevisionComparison) {
+		t.Helper()
 		for i, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+			require.NotNil(t, side)
+			require.Zero(t, side.UnresolvedSkillHelpers)
 			var action *discover.BundleAction
 			for _, f := range side.Findings {
 				if f.SkillAction != nil {
@@ -156,6 +151,17 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 			require.Equal(t, discover.BundleLocation{File: 1, Line: 7 + i}, action.Instruction)
 			require.Equal(t, discover.BundleLocation{File: 2 + i, Line: 2 + i}, action.Effect)
 		}
+	}
+	t.Run("joint edit preserves both source locations", func(t *testing.T) {
+		next := files(strings.Replace(moved, "Run", "Invoke", 1), "\n"+strings.Replace(body, "fixture@", "archive@", 1))
+		next = append(next, aguara.BundleFile{Path: "notes.md", Content: "Local release notes."})
+		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "compared", got.Status, "%s", got.Reason)
+		require.Equal(t, "text_changed", got.Instruction)
+		require.Equal(t, "recipient_changed", got.Evidence)
+		require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 2, After: 3}, {After: 2}}, got.Changes)
+		requireShiftedActions(t, got)
 	})
 	for _, tc := range []struct{ name, doc, script, instruction, evidence string }{
 		{"editorial", moved, "\n" + body, "same_text", "same_action"},
@@ -216,6 +222,23 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 			}
 			before, after = after, before
 		}
+	})
+
+	t.Run("an excluded asset leaves both actions available for review", func(t *testing.T) {
+		// The asset counts in the selection's file order even though it is not scanned.
+		next := append(files(moved, "\n"+body), aguara.BundleFile{Path: "icon.png", Content: "fixture"})
+		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "incomplete_scan", got.Reason)
+		require.Empty(t, got.Evidence)
+		require.Empty(t, got.Instruction)
+		require.Empty(t, got.AlsoChanged)
+		requireShiftedActions(t, got)
+		require.Equal(t, "scanned", got.Before.Status)
+		require.Equal(t, "incomplete", got.After.Status)
+		require.Equal(t, 2, got.Before.FilesScanned)
+		require.Equal(t, 2, got.After.FilesScanned)
 	})
 }
 
