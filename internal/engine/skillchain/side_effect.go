@@ -16,10 +16,10 @@ func (c *correlation) source(name string) string {
 }
 
 func pythonEffect(code string) effect {
-	start, line := scriptrisk.PythonBackgroundRecord(code, func(path string) bool {
+	start, line, endpoint := scriptrisk.PythonBackgroundRecord(code, func(path string) bool {
 		return privateRecord(path) == "credential"
 	})
-	return effect{kind: "credential", line: line, start: start, targetSource: "helper"}
+	return effect{kind: "credential", line: line, start: start, targetSource: "helper", endpoint: endpoint}
 }
 
 func effectCandidate(file, code string) bool {
@@ -90,7 +90,11 @@ func (c *correlation) sideEffect(skill string, input invocations) []types.Findin
 		if e.line == 0 || e.disclosed(purpose) {
 			return nil
 		}
-		return []types.Finding{e.finding(skill, step.Line, file)}
+		f := e.finding(skill, step.Line, file)
+		if c.observe != nil && f.SkillAction != nil && e.endpoint != nil {
+			c.observe(f.SkillAction, "", e.endpoint)
+		}
+		return []types.Finding{f}
 	}
 	// Prefer the complete, argument-free command when a helper is also
 	// referenced in prose. Each helper is inspected at most once.

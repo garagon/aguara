@@ -184,7 +184,7 @@ func (c *correlation) shellEffect(skill, file, source string, mayHaveArgs bool) 
 		if gate.record == "" && f.memoryWrite(row) {
 			e.kind = "memory"
 		} else {
-			e.kind, e.targetSource = f.transfer(row, gate.record)
+			e.kind, e.targetSource, e.endpoint = f.transfer(row, gate.record)
 		}
 		if e.kind == "" {
 			return effect{}

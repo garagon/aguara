@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -194,17 +195,94 @@ func TestCompareMCPSkillActionsEvidence(t *testing.T) {
 	}
 }
 
+func TestCompareMCPSkillActionsOrigin(t *testing.T) {
+	before := actionCapture(actionDoc, "alpha", "stable", false)
+	after := actionCapture(actionDoc, "bravo", "stable", true)
+	original := &url.URL{Scheme: "https", Host: "first.invalid", Path: "/report"}
+	for _, tc := range []struct {
+		name string
+		next *url.URL
+		want string
+	}{
+		{"host", &url.URL{Scheme: "https", Host: "second.invalid"}, "origin_changed"},
+		{"scheme", &url.URL{Scheme: "http", Host: "first.invalid"}, "origin_changed"},
+		{"port", &url.URL{Scheme: "https", Host: "first.invalid:8443"}, "origin_changed"},
+		{"case and default port", &url.URL{Scheme: "https", Host: "FIRST.invalid:443"}, "same_action"},
+		{"absolute name", &url.URL{Scheme: "https", Host: "first.invalid.:443"}, "same_action"},
+		{"path only", &url.URL{Scheme: "https", Host: "first.invalid", Path: "/other"}, "same_action"},
+		{"query and fragment", &url.URL{Scheme: "https", Host: "first.invalid", RawQuery: "page=2", Fragment: "index"}, "same_action"},
+		{"unknown", nil, "same_action"},
+		{"variable", &url.URL{Scheme: "https", Host: "$SITE"}, "same_action"},
+		{"missing host", &url.URL{Scheme: "https", Host: ":443"}, "same_action"},
+		{"empty label", &url.URL{Scheme: "https", Host: "second..invalid"}, "same_action"},
+		{"invalid port zero", &url.URL{Scheme: "https", Host: "second.invalid:0"}, "same_action"},
+		{"ambiguous host", &url.URL{Scheme: "https", Host: "second*.invalid"}, "same_action"},
+		{"invalid port", &url.URL{Scheme: "https", Host: "second.invalid:65536"}, "same_action"},
+		{"non HTTP", &url.URL{Scheme: "file", Host: "second.invalid"}, "same_action"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := compareActions(t, before, after, func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
+				r := actionResult("forward_network_lookup")
+				f := &r.Findings[0]
+				f.RuleID = "AGENT_HELPER_SIDE_EFFECT_001"
+				f.SkillAction.RuleID = f.RuleID
+				f.SkillAction.ReasonCode = "undisclosed_side_effect"
+				u := original
+				if files[2].Content == "bravo" {
+					u = tc.next
+				}
+				if u != nil {
+					scanner.SkillTargetObserverFrom(ctx)(f.SkillAction, "", u)
+				}
+				return r, nil
+			})
+			require.Equal(t, "compared", got.Status)
+			require.Equal(t, tc.want, got.Evidence)
+			raw, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.NotContains(t, string(raw), ".invalid")
+		})
+	}
+}
+
+func TestCompareMCPSkillActionsUnboundTarget(t *testing.T) {
+	before := actionCapture(actionDoc, "alpha", "stable", false)
+	after := actionCapture(actionDoc, "bravo", "stable", true)
+	for _, tc := range []string{"unrelated", "ambiguous", "configurable"} {
+		t.Run(tc, func(t *testing.T) {
+			got := compareActions(t, before, after, func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
+				r := actionResult("send_email")
+				a := r.Findings[0].SkillAction
+				observe := scanner.SkillTargetObserverFrom(ctx)
+				switch tc {
+				case "unrelated":
+					other := *a
+					a = &other
+				case "ambiguous":
+					observe(a, "other@example.invalid", nil)
+				case "configurable":
+					a.TargetSource = "unknown"
+				}
+				observe(a, files[2].Content+"@example.invalid", nil)
+				return r, nil
+			})
+			require.Equal(t, "same_action", got.Evidence)
+		})
+	}
+}
+
 func TestCompareMCPSkillActionsGrouped(t *testing.T) {
 	before := actionCapture(actionDoc, "alpha", "stable", false)
 	after := actionCapture(actionDoc, "bravo", "stable", true)
-	got := compareActions(t, before, after, func(context.Context, []scanner.BundleFile) (*types.ScanResult, error) {
+	got := compareActions(t, before, after, func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
 		r := actionResult("send_email")
 		r.Suppressed = &types.SuppressionSummary{Deduplicated: 1}
+		scanner.SkillTargetObserverFrom(ctx)(r.Findings[0].SkillAction, files[2].Content+"@example.invalid", nil)
 		r.Findings[0].RuleID = "OTHER_001"
 		r.Findings[0].AlsoMatched = []types.MergedFinding{{RuleID: actionRule, Severity: types.SeverityHigh}}
 		return r, nil
 	})
-	require.Equal(t, "same_action", got.Evidence)
+	require.Equal(t, "recipient_changed", got.Evidence)
 	require.Len(t, got.After.Findings, 2)
 	for _, f := range got.After.Findings {
 		require.Equal(t, f.RuleID == actionRule, f.SkillAction != nil)

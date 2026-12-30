@@ -111,7 +111,7 @@ func TestForcedHelperRisk(t *testing.T) {
 			a := New()
 			a.Accumulate("SKILL.md", tt.skill)
 			a.Accumulate(tt.path, tt.helper)
-			findings, coverage := a.FinalizeWithCoverage(nil, nil, false)
+			findings, coverage := a.FinalizeWithCoverage(nil, nil, false, nil)
 			require.Equal(t, a.Finalize(), findings)
 			if tt.want {
 				require.Equal(t, 1, coverage.SkillHelpers)

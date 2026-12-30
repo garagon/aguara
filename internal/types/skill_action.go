@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
+	"net/url"
 	"strings"
 	"unicode"
 )
@@ -42,3 +43,8 @@ type SkillActionEvidence struct {
 	Condition    *EvidenceLocation `json:"condition,omitempty"`
 	LaunchLine   int               `json:"launch_line,omitempty"`
 }
+
+// SkillTargetObserver receives one fixed recipient or endpoint bound to the
+// reported action. Neither the destination nor a reusable identifier for it
+// belongs in a finding. Only revision comparisons install this observer.
+type SkillTargetObserver func(action *SkillActionEvidence, recipient string, endpoint *url.URL)

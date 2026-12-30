@@ -66,11 +66,16 @@ func (f effectFlow) reference(expr string) string {
 }
 
 func origin(endpoint string) string {
+	host, _ := transferTarget(endpoint)
+	return host
+}
+
+func transferTarget(endpoint string) (string, *url.URL) {
 	u, err := url.Parse(endpoint)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
-		return ""
+		return "", nil
 	}
-	return strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	return strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")), u
 }
 
 func (f effectFlow) fileBody(operand, guard string) string {

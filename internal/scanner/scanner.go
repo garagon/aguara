@@ -27,7 +27,7 @@ type CrossFileAccumulator interface {
 // CrossFileReporter may look up other loaded files during finalization.
 // The callbacks are local to this scan and must not be retained.
 type CrossFileReporter interface {
-	FinalizeWithCoverage(disabled, present func(string) bool, locateHelpers bool) ([]Finding, types.CrossFileCoverage)
+	FinalizeWithCoverage(disabled, present func(string) bool, locateHelpers bool, observe types.SkillTargetObserver) ([]Finding, types.CrossFileCoverage)
 	Reset()
 }
 
@@ -682,7 +682,8 @@ func (s *Scanner) scanTargets(ctx context.Context, targets []*Target, prior []*s
 	default:
 		var crossFileFindings []Finding
 		if reporter != nil {
-			crossFileFindings, evaluation.CrossFile = reporter.FinalizeWithCoverage(s.IsRuleDisabled, loadedPaths(targets), s.skillHelperLocations)
+			crossFileFindings, evaluation.CrossFile = reporter.FinalizeWithCoverage(
+				s.IsRuleDisabled, loadedPaths(targets), s.skillHelperLocations, SkillTargetObserverFrom(ctx))
 		} else {
 			crossFileFindings = s.crossFileAccumulator.Finalize()
 			evaluation.CrossFile.Status = "unknown"

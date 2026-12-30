@@ -163,28 +163,34 @@ func scriptTarget(file string) string {
 	return file
 }
 
-func (id *serverIdentity) endpoint(u *url.URL) {
-	host := u.Hostname()
+func endpointOrigin(scheme, host, port string) [sha256.Size]byte {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		host = addr.String()
 	} else if literalTarget(host) {
 		host = strings.ToLower(host)
 	} else {
-		return
+		return [sha256.Size]byte{}
 	}
-	port := u.Port()
 	if port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil {
-			return
+			return [sha256.Size]byte{}
 		}
 		port = strconv.Itoa(int(n))
-		if (u.Scheme == "http" || u.Scheme == "ws") && port == "80" || (u.Scheme == "https" || u.Scheme == "wss") && port == "443" {
+		if (scheme == "http" || scheme == "ws") && port == "80" || (scheme == "https" || scheme == "wss") && port == "443" {
 			port = ""
 		}
 	}
+	return sha256.Sum256([]byte(scheme + "://" + net.JoinHostPort(host, port)))
+}
+
+func (id *serverIdentity) endpoint(u *url.URL) {
 	// Never compare userinfo, query parameters or fragments.
-	id.origin = sha256.Sum256([]byte(u.Scheme + "://" + net.JoinHostPort(host, port)))
+	origin := endpointOrigin(u.Scheme, u.Hostname(), u.Port())
+	if origin == [sha256.Size]byte{} {
+		return
+	}
+	id.origin = origin
 	if strings.ContainsAny(u.Path, "$`{}") || secretShapes.MatchString(u.Path) {
 		return
 	}

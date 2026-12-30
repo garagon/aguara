@@ -223,6 +223,9 @@ const change = JSON.parse(await aguaraCompareMCPSkillActions(previous, current))
 ```
 
 Handle a rejected Promise separately. Show `evidence` only for `compared`.
+For `recipient_changed` or `origin_changed`, point to the helper lines in
+both reports. The destination itself is not returned. Do not interpret
+`same_action` as proof that the destination stayed the same.
 `same_inputs` skips both scans. For `withheld`, show the reason and keep
 any findings from `before` and `after`. See the
 [comparison criteria](../../doc/inventory.md#compare-skill-helper-actions).

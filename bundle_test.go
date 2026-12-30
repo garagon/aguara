@@ -121,6 +121,9 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 	}{
 		{blank, body, "new_evidence", 0, 2},
 		{body, shifted, "same_action", 2, 3},
+		{body, strings.Replace(body, "fixture@", "archive@", 1), "recipient_changed", 2, 2},
+		{body, strings.Replace(body, "example.invalid", "EXAMPLE.INVALID", 1), "same_action", 2, 2},
+		{body, strings.Replace(body, "body fixture", "body archive", 1), "same_action", 2, 2},
 		{body, blank, "no_longer_observed", 2, 0},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
@@ -130,6 +133,11 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 			require.Equal(t, "compared", report.Status)
 			require.Equal(t, tc.want, report.Evidence)
 			require.Equal(t, 2, report.ChangedFile)
+			raw, err := json.Marshal(report)
+			require.NoError(t, err)
+			for _, private := range []string{"fixture", "archive", "example.invalid", "sha256:", "report.sh"} {
+				require.NotContains(t, strings.ToLower(string(raw)), private)
+			}
 			for i, side := range []*discover.SkillBundleScan{report.Before, report.After} {
 				single, err := discover.ReviewMCPSkillBundles(t.Context(), [][]byte{a, b}[i], sc.ScanBundle)
 				require.NoError(t, err)
