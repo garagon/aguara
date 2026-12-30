@@ -19,8 +19,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   in Go and WebAssembly using two local file selections or two MCP captures.
   When instructions and scripts change together, follow the link from step
   to action in each version. A fixed email recipient or HTTP origin can
-  change even when the action stays the same. The report omits addresses
-  and explains when the evidence is inconclusive. The [single-file comparison](doc/inventory.md#compare-skill-helper-actions)
+  change even when the action stays the same. The report shows concurrent
+  changes without disclosing addresses and explains gaps in the evidence.
+  The [single-file comparison](doc/inventory.md#compare-skill-helper-actions)
   still requires unchanged instructions and one edited support file.
 - [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)
   in Go and WebAssembly. Reviewers can go straight to the step that

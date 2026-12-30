@@ -257,7 +257,9 @@ const remote = JSON.parse(await aguaraCompareMCPSkillRevisions(previous, current
 Handle a rejected Promise separately. Keep the two file lists: the same
 helper may have a different number in `before` and `after`. Show each
 finding next to its own version. For `compared`, distinguish the step text
-(`instruction`, when available) from the reported action (`evidence`).
+(`instruction`, when available) from the action. Show `evidence` and any
+`also_changed` entries together so a new condition does not hide a change
+of destination.
 For `withheld`, show `reason` and any available findings instead of an
 all-clear. `same_inputs` skips both scans. See the
 [revision report](../../doc/inventory.md#compare-complete-skill-revisions).

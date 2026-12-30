@@ -1152,6 +1152,14 @@ evidence, not execution or authorization. `instruction` appears only when
 each scan links one unambiguous step to the same helper path. Even with
 `no_action_evidence`, check independent findings in both reports.
 
+For the same action, read `also_changed` as well as `evidence`. For example,
+an update can introduce a condition and switch the HTTP origin. The result
+is `evidence: "condition_evidence_changed"` and `also_changed: ["origin_changed"]`.
+The list follows the same priority order and is omitted when there are no
+further verified differences. Its absence does not establish that a
+destination stayed fixed. Different classes of action are not paired for
+destination comparison.
+
 Some reasons a comparison can be `withheld`:
 
 | `reason` | What to check |

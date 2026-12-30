@@ -19,13 +19,15 @@ type SkillFileChange struct {
 // SkillRevisionComparison describes two independent static observations,
 // not which edit caused a change. Changes never includes unchanged files.
 // Instruction compares the text of the two observed invocations, if linked.
-// Evidence is absent for withheld and identical pairs.
+// Evidence gives the first difference, AlsoChanged any further differences
+// in the same action. Both are absent for withheld and identical pairs.
 type SkillRevisionComparison struct {
 	Status      string            `json:"status"`
 	Reason      string            `json:"reason,omitempty"`
 	Changes     []SkillFileChange `json:"changes,omitempty"`
 	Instruction string            `json:"instruction,omitempty"`
 	Evidence    string            `json:"evidence,omitempty"`
+	AlsoChanged []string          `json:"also_changed,omitempty"`
 	Before      *SkillBundleScan  `json:"before,omitempty"`
 	After       *SkillBundleScan  `json:"after,omitempty"`
 }
@@ -151,11 +153,11 @@ func (out *SkillRevisionComparison) compareLinks(old, now skillRevision) string 
 			return "unverified_condition"
 		}
 	}
-	evidence := compareSkillActions(old, now, differentCondition)
+	evidence, more := compareSkillActions(old, now, differentCondition)
 	if evidence == "same_action" && requiresTarget(a.Action) && (old.target == [sha256.Size]byte{} || now.target == [sha256.Size]byte{}) {
 		return "unverified_target"
 	}
-	out.Evidence = evidence
+	out.Evidence, out.AlsoChanged = evidence, more
 	return ""
 }
 

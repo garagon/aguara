@@ -96,7 +96,7 @@ func compareSingleSkillEdit(ctx context.Context, previous, current []scanner.Bun
 		out.Reason = "different_step"
 		return out, nil
 	}
-	out.Evidence = compareSkillActions(old, now, a != nil && b != nil && conditionChanged(a, b))
+	out.Evidence, _ = compareSkillActions(old, now, a != nil && b != nil && conditionChanged(a, b))
 	out.Status = "compared"
 	return out, nil
 }
@@ -361,29 +361,42 @@ func conditionChanged(a, b *BundleAction) bool {
 		a.Condition.File != a.Effect.File && a.Condition.Line != b.Condition.Line
 }
 
-func compareSkillActions(old, now skillRevision, differentCondition bool) string {
+// Keep the single-edit API's first difference. For complete revisions,
+// preserve any other changes to the same operation in the same order.
+func compareSkillActions(old, now skillRevision, differentCondition bool) (first string, more []string) {
 	a, b := old.link, now.link
 	switch {
 	case a == nil && b == nil:
-		return "no_action_evidence"
+		return "no_action_evidence", nil
 	case a == nil:
-		return "new_evidence"
+		return "new_evidence", nil
 	case b == nil:
-		return "no_longer_observed"
+		return "no_longer_observed", nil
 	case a.Action != b.Action:
-		return "action_changed"
-	case a.TargetSource != b.TargetSource:
-		return "target_source_changed"
-	case differentCondition:
-		return "condition_evidence_changed"
-	case (a.LaunchLine == 0) != (b.LaunchLine == 0):
-		return "launch_evidence_changed"
-	case old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target:
-		if a.Action == "send_email" {
-			return "recipient_changed"
-		}
-		return "origin_changed"
-	default:
-		return "same_action"
+		return "action_changed", nil
 	}
+	record := func(change string) {
+		if first == "" {
+			first = change
+		} else {
+			more = append(more, change)
+		}
+	}
+	if a.TargetSource != b.TargetSource {
+		record("target_source_changed")
+	}
+	if differentCondition {
+		record("condition_evidence_changed")
+	}
+	if (a.LaunchLine == 0) != (b.LaunchLine == 0) {
+		record("launch_evidence_changed")
+	}
+	if old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target {
+		if a.Action == "send_email" {
+			record("recipient_changed")
+		} else {
+			record("origin_changed")
+		}
+	}
+	return cmp.Or(first, "same_action"), more
 }

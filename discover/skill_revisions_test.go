@@ -192,6 +192,7 @@ func TestCompareSkillRevisionsUncertain(t *testing.T) {
 			require.Equal(t, "withheld", got.Status)
 			require.Equal(t, tc.reason, got.Reason)
 			require.Empty(t, got.Evidence)
+			require.Empty(t, got.AlsoChanged)
 			require.NotNil(t, got.Before)
 			require.NotNil(t, got.After)
 			require.NotEmpty(t, got.After.Findings)
@@ -236,6 +237,70 @@ func TestCompareSkillRevisionTargets(t *testing.T) {
 			require.NotContains(t, string(raw), ".invalid")
 		})
 	}
+}
+
+// Both updates introduce the same condition. The projections do not include
+// addresses, so only the comparison can distinguish a simultaneous reroute.
+func TestCompareSkillRevisionsConcurrentChanges(t *testing.T) {
+	before := revisionFiles(revisionStep, "alpha")
+	after := revisionFiles(strings.Replace(revisionStep, "Run", "Invoke", 1), "bravo")
+	compare := func(host string, reverse bool) *SkillRevisionComparison {
+		t.Helper()
+		old, now := before, after
+		if reverse {
+			old, now = now, old
+		}
+		scan := func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
+			r := actionResult("forward_network_lookup")
+			f := &r.Findings[0]
+			f.RuleID = "AGENT_HELPER_SIDE_EFFECT_001"
+			a := f.SkillAction
+			a.RuleID, a.ReasonCode = f.RuleID, "undisclosed_side_effect"
+			u := &url.URL{Scheme: "https", Host: "first.invalid"}
+			if files[2].Content == "bravo" {
+				a.Condition = &types.EvidenceLocation{FileRef: types.EvidenceFileRef("notes.txt"), Line: 1}
+				u.Host = host
+			}
+			scanner.SkillTargetObserverFrom(ctx)(a, "", u)
+			return r, nil
+		}
+		got, err := CompareSkillRevisions(t.Context(), old, now, scan)
+		require.NoError(t, err)
+		require.Equal(t, "compared", got.Status)
+		require.Equal(t, "text_changed", got.Instruction)
+		require.Equal(t, "condition_evidence_changed", got.Evidence)
+		raw, err := json.Marshal(got)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), ".invalid")
+		if len(got.AlsoChanged) == 0 {
+			require.NotContains(t, string(raw), "also_changed")
+		} else {
+			require.Contains(t, string(raw), `"also_changed":["origin_changed"]`)
+		}
+		return got
+	}
+	stable := compare("first.invalid", false)
+	require.Empty(t, stable.AlsoChanged)
+	require.Equal(t, stable, compare("FIRST.invalid:443", false))
+	require.Equal(t, stable, compare("$SITE", false))
+	rerouted := compare("second.invalid", false)
+	require.Equal(t, stable.Before, rerouted.Before)
+	require.Equal(t, stable.After, rerouted.After)
+	require.Equal(t, []string{"origin_changed"}, rerouted.AlsoChanged)
+	require.Equal(t, rerouted.AlsoChanged, compare("second.invalid", true).AlsoChanged)
+}
+
+func TestCompareSkillChangesPrecedence(t *testing.T) {
+	old := skillRevision{link: &BundleAction{Action: "send_email", TargetSource: "helper"}, target: [32]byte{1}}
+	now := skillRevision{link: &BundleAction{Action: "send_email", TargetSource: "helper", LaunchLine: 2}, target: [32]byte{2}}
+	primary, more := compareSkillActions(old, now, true)
+	require.Equal(t, "condition_evidence_changed", primary)
+	require.Equal(t, []string{"launch_evidence_changed", "recipient_changed"}, more)
+
+	now.link.Action = "delete_messages"
+	primary, more = compareSkillActions(old, now, true)
+	require.Equal(t, "action_changed", primary)
+	require.Empty(t, more)
 }
 
 func TestCompareSkillRevisionActionLimits(t *testing.T) {
