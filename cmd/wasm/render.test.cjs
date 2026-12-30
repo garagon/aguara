@@ -424,6 +424,9 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPApprovals), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPSkillBundles), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraCompareMCPSkillActions), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraCompareSkillBundles), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraCompareSkillRevisions), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraCompareMCPSkillRevisions), 'undefined');
         } else {
             await assertBundleSelection(page);
             await assertBundleScan(page);
@@ -487,6 +490,52 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.deepEqual(rerouted, {
                 status: 'compared', changed_file: 2, evidence: 'recipient_changed', before: bundle, after: bundle,
             });
+            // Local folders have no MCP messages, digests or timestamps.
+            const local = await page.evaluate(async ({entry, old, current}) => {
+                const doc = {path: 'SKILL.md', content: entry};
+                const helper = text => ({path: 'scripts/report.sh', content: new TextEncoder().encode(text)});
+                const a = helper(old), b = helper(current);
+                const pending = aguaraCompareSkillBundles([a, doc], [doc, b]);
+                a.content.fill(0);
+                b.content.fill(0);
+                doc.path = 'other.md';
+                return JSON.parse(await pending);
+            }, {
+                entry: previous.messages[3].result.contents[0].text, old: mail,
+                current: JSON.parse(capture).messages[5].result.contents[0].text,
+            });
+            assert.deepEqual(local, rerouted);
+            const doc = previous.messages[3].result.contents[0];
+            doc.text = doc.text.replace('1. Run', '1. Invoke');
+            const entryStamp = previous.messages[1].result.skills[0].resources[0];
+            entryStamp.size = Buffer.byteLength(doc.text);
+            entryStamp.digest = 'sha256:' + createHash('sha256').update(doc.text).digest('hex');
+            const revisions = await page.evaluate(async inputs => {
+                const files = inputs.map(raw => JSON.parse(raw).messages.slice(3)
+                    .filter(m => m.result).map(m => m.result.contents[0])
+                    .map(f => ({path: f.uri.slice('skill://inventory/'.length), content: new TextEncoder().encode(f.text)})));
+                const local = aguaraCompareSkillRevisions(...files);
+                for (const item of files.flat()) item.content.fill(0);
+                const captures = inputs.map(raw => new TextEncoder().encode(raw));
+                const remote = aguaraCompareMCPSkillRevisions(...captures);
+                for (const bytes of captures) bytes.fill(0);
+                return [JSON.parse(await local), JSON.parse(await remote)];
+            }, [JSON.stringify(previous), capture]);
+            assert.deepEqual(revisions[0], revisions[1]);
+            assert.deepEqual(revisions[0], {
+                status: 'compared', changes: [{before: 1, after: 1}, {before: 2, after: 2}],
+                instruction: 'text_changed', evidence: 'recipient_changed', before: bundle, after: bundle,
+            });
+            const order = await page.evaluate(async () => {
+                const entry = {path: 'skill.md', content: 'Review notes.'};
+                const stable = {path: '\uE000.txt', content: 'one'};
+                const edited = {path: '\u{10000}.txt', content: 'two'};
+                return JSON.parse(await aguaraCompareSkillBundles([edited, entry, stable],
+                    [stable, entry, {...edited, content: 'three'}]));
+            });
+            assert.equal(order.status, 'compared');
+            assert.equal(order.changed_file, 3);
+            assert.equal(order.evidence, 'no_action_evidence');
             for (const token of ['report.sh', 'example.invalid', 'archive@', 'skill://', 'sha256:', 'matched_text', 'docs-team']) {
                 assert.ok(!JSON.stringify([comparison, rerouted]).includes(token));
             }

@@ -111,7 +111,7 @@ func (a *Analyzer) AccumulateSource(relPath, content string, source []byte) {
 			a.originals = make(map[string]string)
 		}
 		// Never fall back to shorter normalized text for an oversized source.
-		if len(source) > 128<<10 {
+		if len(source) > MaxActionDocumentBytes {
 			a.originals[relPath] = ""
 		} else {
 			a.originals[relPath] = string(source)

@@ -31,25 +31,50 @@ type MCPSkillActionComparison struct {
 // and provide the same unfiltered, stateless scanner for both calls. Labels
 // and manifest digests establish consistency, not publisher identity.
 func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan SkillBundleScanner) (*MCPSkillActionComparison, error) {
-	if err := ctx.Err(); err != nil {
+	old, now, gap, err := capturedSkillPair(ctx, previous, current, scan)
+	if err != nil {
 		return nil, err
 	}
+	if gap == "" {
+		switch {
+		case old.skill.frontmatter != now.skill.frontmatter || old.files[0].Content != now.files[0].Content:
+			gap = "entry_changed"
+		case !sameSkillURIs(old.skill, now.skill):
+			gap = "different_files"
+		}
+	}
+	if gap != "" {
+		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
+	}
+	return compareSingleSkillEdit(ctx, old.files, now.files, scan)
+}
+
+func capturedSkillPair(ctx context.Context, previous, current []byte, scan SkillBundleScanner) (*capturedSkillRevision, *capturedSkillRevision, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, "", err
+	}
 	if scan == nil || len(previous) == 0 || len(current) == 0 || len(previous) > MaxMCPCaptureBytes || len(current) > MaxMCPCaptureBytes {
-		return nil, errors.New("expected a bundle scanner and two skill captures up to 2 MiB each")
+		return nil, nil, "", errors.New("expected a bundle scanner and two skill captures up to 2 MiB each")
 	}
 	old, beforeGap, err := readSkillRevision(ctx, previous)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	now, afterGap, err := readSkillRevision(ctx, current)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
-	out := &MCPSkillActionComparison{Status: "withheld", Reason: cmp.Or(beforeGap, afterGap)}
-	if out.Reason != "" {
-		return out, nil
+	if gap := cmp.Or(beforeGap, afterGap); gap != "" {
+		return nil, nil, gap, nil
 	}
-	out.ChangedFile, out.Reason = changedSkillFile(old, now)
+	return old, now, skillCaptureGap(old, now), nil
+}
+
+// Both sources establish a single root first. File numbers are meaningful
+// only within this pair and only after matching the exact file set.
+func compareSingleSkillEdit(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) (*SkillActionComparison, error) {
+	out := &SkillActionComparison{Status: "withheld"}
+	out.ChangedFile, out.Reason = changedSkillFile(previous, current)
 	if out.Reason != "" {
 		return out, nil
 	}
@@ -58,53 +83,66 @@ func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan 
 		return out, nil
 	}
 
-	// Preserve both bounded reports even if only one scan is complete.
-	if err := ctx.Err(); err != nil {
+	old, now, gap, err := scanSkillPair(ctx, previous, current, scan, out.ChangedFile)
+	if err != nil {
 		return nil, err
 	}
-	out.Before, beforeGap = old.scan(ctx, scan)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	out.After, afterGap = now.scan(ctx, scan)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if out.Before.Status != "scanned" || out.After.Status != "scanned" {
-		out.Reason = "incomplete_scan"
+	out.Before, out.After, out.Reason = old.report, now.report, gap
+	if out.Reason != "" {
 		return out, nil
 	}
-	if out.Reason = cmp.Or(beforeGap, afterGap); out.Reason != "" {
+	a, b := old.link, now.link
+	if a != nil && b != nil && a.Instruction != b.Instruction {
+		out.Reason = "different_step"
 		return out, nil
 	}
-	a, beforeGap := old.action(out.Before, out.ChangedFile)
-	b, afterGap := now.action(out.After, out.ChangedFile)
-	if out.Reason = cmp.Or(beforeGap, afterGap); out.Reason != "" {
-		return out, nil
-	}
-	out.Evidence, out.Reason = compareSkillActions(a, b)
-	if out.Evidence == "same_action" && old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target {
-		if a.Action == "send_email" {
-			out.Evidence = "recipient_changed"
-		} else {
-			out.Evidence = "origin_changed"
-		}
-	}
-	if out.Reason == "" {
-		out.Status = "compared"
-	}
+	out.Evidence, _ = compareSkillActions(old, now, a != nil && b != nil && conditionChanged(a, b))
+	out.Status = "compared"
 	return out, nil
 }
 
 type skillRevision struct {
+	target [sha256.Size]byte
+	files  []scanner.BundleFile
+	report *SkillBundleScan
+	link   *BundleAction
+}
+
+// Run the two original bundles independently, even when the first scan
+// is partial. A nonzero changed file restricts the single-edit API only.
+func scanSkillPair(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner, changed int) (old, now skillRevision, gap string, err error) {
+	old.files, now.files = previous, current
+	for _, side := range []*skillRevision{&old, &now} {
+		if err := ctx.Err(); err != nil {
+			return old, now, "", err
+		}
+		var reason string
+		side.report, reason = side.scan(ctx, scan)
+		gap = cmp.Or(gap, reason)
+	}
+	if err := ctx.Err(); err != nil {
+		return old, now, "", err
+	}
+	if old.report.Status != "scanned" || now.report.Status != "scanned" {
+		return old, now, "incomplete_scan", nil
+	}
+	if gap == "" {
+		old.link, gap = old.action(old.report, changed)
+		if gap == "" {
+			now.link, gap = now.action(now.report, changed)
+		}
+	}
+	return old, now, gap, nil
+}
+
+type capturedSkillRevision struct {
 	capture *capture
 	skill   *skillEntry
 	client  [sha256.Size]byte
-	target  [sha256.Size]byte
 	files   []scanner.BundleFile
 }
 
-func readSkillRevision(ctx context.Context, raw []byte) (*skillRevision, string, error) {
+func readSkillRevision(ctx context.Context, raw []byte) (*capturedSkillRevision, string, error) {
 	reads := &skillBundleReads{content: make(map[string][]byte)}
 	c, err := parseCapture(ctx, raw, captureReadOptions{compare: true, bundle: reads})
 	if err != nil {
@@ -134,7 +172,7 @@ func readSkillRevision(ctx context.Context, raw []byte) (*skillRevision, string,
 	if gap != "" {
 		return nil, gap, nil
 	}
-	return &skillRevision{capture: c, skill: skill, client: *client, files: files}, "", nil
+	return &capturedSkillRevision{capture: c, skill: skill, client: *client, files: files}, "", nil
 }
 
 // Only a target from the exact action retained by this scan is comparable.
@@ -194,7 +232,7 @@ func fixedSkillHost(host string) bool {
 func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*SkillBundleScan, string) {
 	var target skillTarget
 	res, err := scan(scanner.WithSkillTargetObserver(ctx, target.observe), r.files)
-	side := r.capture.bundleResult(r.files, res, err)
+	side := projectSkillBundle(r.files, res, err, nil)
 	// Same-line grouping preserves the IDs in AlsoMatched. Other filters
 	// can make a previous action appear to have disappeared.
 	if side.Status == "scanned" {
@@ -213,42 +251,55 @@ func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*Ski
 	return side, ""
 }
 
-func changedSkillFile(old, now *skillRevision) (int, string) {
+func skillCaptureGap(old, now *capturedSkillRevision) string {
 	diff := now.capture.startDiff(old.capture)
 	if diff == nil {
-		return 0, now.capture.Issues[0]
+		return now.capture.Issues[0]
 	}
 	if old.client != now.client {
-		return 0, "different_client_capabilities"
+		return "different_client_capabilities"
 	}
 	diff.compareDiscovery(old.capture, now.capture)
 	if diff.DiscoveryUncompared != "" {
-		return 0, diff.DiscoveryUncompared
+		return diff.DiscoveryUncompared
 	}
 	if diff.DiscoveryChanges != nil {
-		return 0, "discovery_changed"
+		return "discovery_changed"
 	}
 	a, b := old.skill, now.skill
 	if a.uri != b.uri || a.Name != b.Name {
-		return 0, "different_root"
+		return "different_root"
 	}
-	if a.frontmatter != b.frontmatter || old.files[0].Content != now.files[0].Content {
-		return 0, "entry_changed"
-	}
+	return ""
+}
 
-	// Ordinals are stable only after checking the exact URI set. Distinct
-	// wire spellings can decode to the same local path.
+func sameSkillURIs(a, b *skillEntry) bool {
 	if len(a.manifest) != len(b.manifest) {
-		return 0, "different_files"
+		return false
 	}
 	for uri := range a.manifest {
 		if _, ok := b.manifest[uri]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func changedSkillFile(old, now []scanner.BundleFile) (int, string) {
+	if old[0].Content != now[0].Content {
+		return 0, "entry_changed"
+	}
+	if len(old) != len(now) {
+		return 0, "different_files"
+	}
+	for i := range old {
+		if old[i].Path != now[i].Path {
 			return 0, "different_files"
 		}
 	}
 	changed := 0
-	for i := 1; i < len(old.files); i++ {
-		if old.files[i].Content != now.files[i].Content {
+	for i := 1; i < len(old); i++ {
+		if old[i].Content != now[i].Content {
 			if changed != 0 {
 				return 0, "multiple_file_changes"
 			}
@@ -288,12 +339,12 @@ func (r *skillRevision) action(side *SkillBundleScan, changed int) (*BundleActio
 		if found != nil {
 			return nil, "multiple_actions"
 		}
-		if a.Effect.File != changed {
+		if changed != 0 && a.Effect.File != changed {
 			return nil, "different_effect_file"
 		}
 		if side.SkillHelpers < 1 || !r.contains(a.Instruction) || !r.contains(a.Effect) ||
 			a.Condition != nil && !r.contains(*a.Condition) ||
-			a.LaunchLine != 0 && !r.contains(BundleLocation{File: changed, Line: a.LaunchLine}) {
+			a.LaunchLine != 0 && !r.contains(BundleLocation{File: a.Effect.File, Line: a.LaunchLine}) {
 			return nil, "unbound_evidence"
 		}
 		found = a
@@ -310,25 +361,42 @@ func conditionChanged(a, b *BundleAction) bool {
 		a.Condition.File != a.Effect.File && a.Condition.Line != b.Condition.Line
 }
 
-func compareSkillActions(a, b *BundleAction) (evidence, reason string) {
+// Keep the single-edit API's first difference. For complete revisions,
+// preserve any other changes to the same operation in the same order.
+func compareSkillActions(old, now skillRevision, differentCondition bool) (first string, more []string) {
+	a, b := old.link, now.link
 	switch {
 	case a == nil && b == nil:
-		return "no_action_evidence", ""
+		return "no_action_evidence", nil
 	case a == nil:
-		return "new_evidence", ""
+		return "new_evidence", nil
 	case b == nil:
-		return "no_longer_observed", ""
-	case a.Instruction != b.Instruction:
-		return "", "different_step"
+		return "no_longer_observed", nil
 	case a.Action != b.Action:
-		return "action_changed", ""
-	case a.TargetSource != b.TargetSource:
-		return "target_source_changed", ""
-	case conditionChanged(a, b):
-		return "condition_evidence_changed", ""
-	case (a.LaunchLine == 0) != (b.LaunchLine == 0):
-		return "launch_evidence_changed", ""
-	default:
-		return "same_action", ""
+		return "action_changed", nil
 	}
+	record := func(change string) {
+		if first == "" {
+			first = change
+		} else {
+			more = append(more, change)
+		}
+	}
+	if a.TargetSource != b.TargetSource {
+		record("target_source_changed")
+	}
+	if differentCondition {
+		record("condition_evidence_changed")
+	}
+	if (a.LaunchLine == 0) != (b.LaunchLine == 0) {
+		record("launch_evidence_changed")
+	}
+	if old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target {
+		if a.Action == "send_email" {
+			record("recipient_changed")
+		} else {
+			record("origin_changed")
+		}
+	}
+	return cmp.Or(first, "same_action"), more
 }

@@ -213,10 +213,21 @@ the Go API, the result is the inventory payload without a CLI header.
 
 ## Compare Skill helper actions
 
-When the instructions stay the same but a script changes, pass two local
-MCP Skills captures from the same verified source, oldest first. As above,
-each argument can be a string or `Uint8Array`. Available in development
-builds after v0.32.0.
+When the instructions stay the same but one script changes, compare two
+versions from the same verified source, oldest first. Available in
+development builds after v0.32.0.
+
+For two folders, pass two [arrays of files](#scanning-multiple-files),
+each relative to the folder containing `SKILL.md`. Both arrays are copied
+before the Promise returns. File 1 is the entry; the rest follow in UTF-8
+byte order of the original paths, not selection or locale order.
+
+```js
+const change = JSON.parse(await aguaraCompareSkillBundles(previousFiles, currentFiles));
+```
+
+For MCP Skills, use the original captures as strings or `Uint8Array` views
+so the module can check the manifest and client context:
 
 ```js
 const change = JSON.parse(await aguaraCompareMCPSkillActions(previous, current));
@@ -229,6 +240,29 @@ both reports. The destination itself is not returned. Do not interpret
 `same_inputs` skips both scans. For `withheld`, show the reason and keep
 any findings from `before` and `after`. See the
 [comparison criteria](../../doc/inventory.md#compare-skill-helper-actions).
+
+## Compare complete Skill revisions
+
+When `SKILL.md` and its helpers change together, submit the two full
+selections or the two original MCP exports. Use the same inputs as
+[above](#compare-skill-helper-actions), oldest first.
+
+```js
+// Local folders:
+const local = JSON.parse(await aguaraCompareSkillRevisions(previousFiles, currentFiles));
+// Or two MCP captures:
+const remote = JSON.parse(await aguaraCompareMCPSkillRevisions(previous, current));
+```
+
+Handle a rejected Promise separately. Keep the two file lists: the same
+helper may have a different number in `before` and `after`. Show each
+finding next to its own version. For `compared`, distinguish the step text
+(`instruction`, when available) from the action. Show `evidence` and any
+`also_changed` entries together so a new condition does not hide a change
+of destination.
+For `withheld`, show `reason` and any available findings instead of an
+all-clear. `same_inputs` skips both scans. See the
+[revision report](../../doc/inventory.md#compare-complete-skill-revisions).
 
 ## Report the loaded engine
 

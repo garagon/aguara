@@ -140,10 +140,15 @@ With local captures you can also:
 
 - Check when an [app-only tool becomes visible to the model](doc/inventory.md#compare-mcp-tool-visibility) or an [MCP App serves different HTML at the same URI](doc/inventory.md#compare-mcp-app-content).
 - Compare [server instructions](doc/inventory.md#compare-server-instructions), [prompt message structure](doc/inventory.md#compare-prompt-messages) and [remote skill instructions](doc/inventory.md#compare-captured-skill-instructions). [Scan a captured `SKILL.md`](doc/inventory.md#scan-captured-skill-instructions) without fetching the skill.
-- In development builds, [review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers). A script can start sending the same report to someone else without a change to `SKILL.md`. [Compare two revisions in Go or the browser](doc/inventory.md#compare-skill-helper-actions) to spot a change of recipient or HTTP origin without revealing either address.
 - Distinguish a [retry after a request for input](doc/inventory.md#review-retries-after-a-request-for-input) from another call to the same tool, and check the last recorded [background task status](doc/inventory.md#review-background-tasks).
 
 All comparisons run offline. The [inventory guide](doc/inventory.md) covers supported formats and gaps in the evidence. See the [changelog](CHANGELOG.md) for upgrade notes, more precise [dotenv checks](RULES.md#cred_021) and improvements to repeated browser scans.
+
+## In development: reviewing Skill updates
+
+A Skill still promises a disk usage report. Its instructions and script both changed. Does the report now go to someone else?
+
+[Review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers) or [compare two complete versions](doc/inventory.md#compare-complete-skill-revisions) in Go or WebAssembly. Aguara points to the step and operation in each version. It can flag a change of fixed email recipient or HTTP origin without revealing either address. If a script is missing or the link is ambiguous, the report explains what prevented comparison.
 
 ## CI and automation
 

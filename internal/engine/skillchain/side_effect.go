@@ -23,7 +23,7 @@ func pythonEffect(code string) effect {
 }
 
 func effectCandidate(file, code string) bool {
-	if len(code) > 64<<10 || strings.ContainsRune(code, 0) {
+	if len(code) > MaxActionHelperBytes || strings.ContainsRune(code, 0) {
 		return false
 	}
 	switch helperLanguage(file, code) {

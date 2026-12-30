@@ -15,12 +15,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   future system instructions](RULES.md#agent_memory_override_001). Reviewers
   can locate the request without seeing its contents. Saving a preference
   alone does not trigger this check.
-- [Compare two revisions of an MCP Skill](doc/inventory.md#compare-skill-helper-actions)
-  in Go and WebAssembly. If a script changes but the instructions do not,
-  reviewers can see which action each version links to the same step.
-  When both versions specify a fixed destination, the comparison can
-  flag a change of email recipient or HTTP origin without disclosing
-  either address. Scan findings, CLI output and approvals are unchanged.
+- [Compare complete Skill revisions](doc/inventory.md#compare-complete-skill-revisions)
+  in Go and WebAssembly using two local file selections or two MCP captures.
+  When instructions and scripts change together, follow the link from step
+  to action in each version. A fixed email recipient or HTTP origin can
+  change even when the action stays the same. The report shows concurrent
+  changes without disclosing addresses and explains gaps in the evidence.
+  The [single-file comparison](doc/inventory.md#compare-skill-helper-actions)
+  still requires unchanged instructions and one edited support file.
 - [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)
   in Go and WebAssembly. Reviewers can go straight to the step that
   refers to a script Aguara could not review. The optional locations

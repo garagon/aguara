@@ -24,8 +24,8 @@ type skillBundleReads struct {
 	client  listingContext
 }
 
-// SkillBundleScan separates manifest integrity from actual scan coverage.
-// "scanned" covers the supplied static manifest, not execution or approval.
+// SkillBundleScan describes coverage of the supplied files. "scanned" does
+// not establish completeness of a local selection, execution or approval.
 type SkillBundleScan struct {
 	Status                 string               `json:"status"`
 	FilesScanned           int                  `json:"files_scanned"`
@@ -89,7 +89,7 @@ func ReviewMCPSkillBundles(ctx context.Context, data []byte, scan SkillBundleSca
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		s.Bundle = c.bundleResult(files, result, err)
+		s.Bundle = projectSkillBundle(files, result, err, c.issue)
 	}
 	return c.report(), nil
 }
@@ -99,6 +99,18 @@ func ReviewMCPSkillBundles(ctx context.Context, data []byte, scan SkillBundleSca
 func bundleDirectoryKey(uri string) string {
 	dir, _ := url.PathUnescape(strings.TrimSuffix(uri, "/SKILL.md"))
 	return cases.Fold().String(norm.NFC.String(dir))
+}
+
+// File numbers follow exact URI byte order after the entry, independent
+// of read order or how the paths sort after percent decoding.
+func (s *skillEntry) bundleURIs() []string {
+	uris := []string{s.uri}
+	for _, uri := range sortedKeys(s.manifest) {
+		if uri != s.uri {
+			uris = append(uris, uri)
+		}
+	}
+	return uris
 }
 
 func (r *instructionReader) bundleFiles(s *skillEntry, remaining int, roots map[string]bool) ([]scanner.BundleFile, int, string) {
@@ -112,14 +124,8 @@ func (r *instructionReader) bundleFiles(s *skillEntry, remaining int, roots map[
 		return nil, 0, "missing_reads"
 	}
 
-	// Keep the entry first, then exact URI byte order, independent of read
-	// order. Validate the decoded paths together before copying content.
-	uris := []string{s.uri}
-	for _, uri := range sortedKeys(s.manifest) {
-		if uri != s.uri {
-			uris = append(uris, uri)
-		}
-	}
+	// Validate the decoded paths together before copying content.
+	uris := s.bundleURIs()
 	files := make([]scanner.BundleFile, len(uris))
 	base := strings.TrimSuffix(s.uri, "SKILL.md")
 	root := bundleDirectoryKey(s.uri)

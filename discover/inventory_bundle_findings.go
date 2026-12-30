@@ -11,8 +11,8 @@ import (
 	"github.com/garagon/aguara/internal/types"
 )
 
-// SkillBundleFinding refers to one manifest. File 1 is SKILL.md; remaining
-// files follow in exact URI byte order, not order of receipt.
+// SkillBundleFinding numbers SKILL.md first, then the remaining files in
+// byte order of the exact MCP URI or, for local selections, relative path.
 type SkillBundleFinding struct {
 	SkillFinding
 	File           int           `json:"file"`
@@ -77,11 +77,13 @@ func (out *SkillBundleScan) retainFinding(f SkillBundleFinding) (truncated bool)
 	return full
 }
 
-func (c *capture) bundleResult(files []scanner.BundleFile, res *types.ScanResult, err error) *SkillBundleScan {
+func projectSkillBundle(files []scanner.BundleFile, res *types.ScanResult, err error, issue func(string)) *SkillBundleScan {
 	out := &SkillBundleScan{Status: "scanned"}
 	incomplete := func() {
 		out.Status = "incomplete"
-		c.issue("skill_bundle_incomplete")
+		if issue != nil {
+			issue("skill_bundle_incomplete")
+		}
 	}
 	var partial *scanner.IncompleteError
 	if errors.As(err, &partial) {
@@ -148,7 +150,9 @@ func (c *capture) bundleResult(files []scanner.BundleFile, res *types.ScanResult
 		}
 	}
 	if truncated {
-		c.issue("skill_findings_limit")
+		if issue != nil {
+			issue("skill_findings_limit")
+		}
 		out.Status = "incomplete"
 	}
 	return out

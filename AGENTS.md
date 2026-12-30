@@ -110,6 +110,12 @@ Check [`result.Evaluation`](doc/output.md#evaluation-coverage) for unresolved
 helper links and actual monitor comparisons. A completed scan can lack either
 input. Older results have no such field; treat that as unknown.
 
+For [Skill updates](doc/inventory.md#compare-complete-skill-revisions),
+pass two complete selections to `discover.CompareSkillRevisions`, or both
+original captures to `discover.CompareMCPSkillRevisions`. Verify the common
+source separately. Preserve both reports if the comparison is withheld;
+do not interpret a missing link as a removed action or a renewed approval.
+
 Important options:
 
 - `WithDisabledRules(ids...)` and `WithRuleOverrides(...)`: caller-owned catalog

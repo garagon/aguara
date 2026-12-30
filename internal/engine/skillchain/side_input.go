@@ -57,16 +57,15 @@ func (a *Analyzer) indexInput(file, normalized string, source []byte) {
 	default:
 		return
 	}
-	const maxInput = 32 << 10
 	if source != nil {
-		if len(source) > maxInput {
+		if len(source) > MaxActionInputBytes {
 			normalized = ""
 		} else if string(source) != normalized {
 			normalized = string(source)
 		}
 	}
 	var idx selectorIndex
-	if len(normalized) <= maxInput && strings.ContainsAny(normalized, "=[") && !strings.ContainsRune(normalized, 0) {
+	if len(normalized) <= MaxActionInputBytes && strings.ContainsAny(normalized, "=[") && !strings.ContainsRune(normalized, 0) {
 		idx = selectors(normalized)
 	}
 	a.mu.Lock()

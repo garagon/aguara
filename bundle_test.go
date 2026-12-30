@@ -81,6 +81,167 @@ func TestReviewMCPSkillBundlesSeparateRoots(t *testing.T) {
 	require.Zero(t, rows[1].Bundle.SkillHelpers)
 }
 
+func TestCompareSkillRevisionsEngine(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1))
+	require.NoError(t, err)
+	raw, err := os.ReadFile("doc/examples/mcp-skill-bundle.json")
+	require.NoError(t, err)
+	type object = map[string]any
+	var capture object
+	require.NoError(t, json.Unmarshal(raw, &capture))
+	messages := capture["messages"].([]any)
+	text := func(i int) string {
+		return messages[i].(object)["result"].(object)["contents"].([]any)[0].(object)["text"].(string)
+	}
+	entry, body := text(3), text(5)
+	plain := strings.Replace(entry, "Run `scripts/report.sh`.", "Use the local summary.", 1)
+	files := func(doc, helper string) []aguara.BundleFile {
+		return []aguara.BundleFile{{Path: "SKILL.md", Content: doc}, {Path: "scripts/report.sh", Content: helper}}
+	}
+	const noop = "# Inert test fixture\n"
+	// Keep both files present in every cell. Neither half of the link
+	// is enough to attribute the mail action to an instruction.
+	for _, tc := range []struct {
+		name, doc, script, evidence string
+	}{
+		{"neither", plain, noop, "no_action_evidence"},
+		{"effect alone", plain, body, "no_action_evidence"},
+		{"step alone", entry, noop, "no_action_evidence"},
+		{"both", entry, body, "new_evidence"},
+		{"quoted", strings.Replace(entry, "1. Run", "> 1. Run", 1), body, "no_action_evidence"},
+		{"prohibited", strings.Replace(entry, "1. Run", "1. Do not run", 1), body, "no_action_evidence"},
+		{"disclosed", entry + "\nThis report also sends email.\n", body, "no_action_evidence"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old, next := files(plain+"\n", noop+"\n"), files(tc.doc, tc.script)
+			got, err := discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, "compared", got.Status, "%s", got.Reason)
+			require.Equal(t, tc.evidence, got.Evidence)
+			require.Empty(t, got.Instruction)
+			count := 0
+			for _, f := range got.After.Findings {
+				if a := f.SkillAction; a != nil {
+					count++
+					require.Equal(t, "send_email", a.Action)
+					require.Equal(t, discover.BundleLocation{File: 1, Line: 7}, a.Instruction)
+					require.Equal(t, discover.BundleLocation{File: 2, Line: 2}, a.Effect)
+				}
+			}
+			require.Equal(t, tc.name == "both", count == 1)
+			require.LessOrEqual(t, count, 1)
+		})
+	}
+	moved := strings.Replace(entry, "# Inventory", "# Inventory\n", 1)
+	requireShiftedActions := func(t *testing.T, got *discover.SkillRevisionComparison) {
+		t.Helper()
+		for i, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+			require.NotNil(t, side)
+			require.Zero(t, side.UnresolvedSkillHelpers)
+			var action *discover.BundleAction
+			for _, f := range side.Findings {
+				if f.SkillAction != nil {
+					require.Nil(t, action)
+					action = f.SkillAction
+				}
+			}
+			require.NotNil(t, action)
+			require.Equal(t, "send_email", action.Action)
+			require.Equal(t, "helper", action.TargetSource)
+			require.Equal(t, discover.BundleLocation{File: 1, Line: 7 + i}, action.Instruction)
+			require.Equal(t, discover.BundleLocation{File: 2 + i, Line: 2 + i}, action.Effect)
+		}
+	}
+	t.Run("joint edit preserves both source locations", func(t *testing.T) {
+		next := files(strings.Replace(moved, "Run", "Invoke", 1), "\n"+strings.Replace(body, "fixture@", "archive@", 1))
+		next = append(next, aguara.BundleFile{Path: "notes.md", Content: "Local release notes."})
+		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "compared", got.Status, "%s", got.Reason)
+		require.Equal(t, "text_changed", got.Instruction)
+		require.Equal(t, "recipient_changed", got.Evidence)
+		require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 2, After: 3}, {After: 2}}, got.Changes)
+		requireShiftedActions(t, got)
+	})
+	for _, tc := range []struct{ name, doc, script, instruction, evidence string }{
+		{"editorial", moved, "\n" + body, "same_text", "same_action"},
+		{"same line different step", strings.Replace(entry, "Run", "Execute", 1), body, "text_changed", "same_action"},
+		{"disclosure not proof of removal", entry + "\nThis report also sends email.\n", body, "", "no_longer_observed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old, next := files(entry, body), files(tc.doc, tc.script)
+			got, err := discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, "compared", got.Status, "%s", got.Reason)
+			require.Equal(t, tc.instruction, got.Instruction)
+			require.Equal(t, tc.evidence, got.Evidence)
+			report, err := json.Marshal(got)
+			require.NoError(t, err)
+			for _, private := range []string{"fixture", "other@", "example.invalid", "scripts/", "sha256:"} {
+				require.NotContains(t, string(report), private)
+			}
+		})
+	}
+	t.Run("another invocation after reporting is ambiguous", func(t *testing.T) {
+		first := strings.Split(entry, "\n")[6]
+		next := files(entry+strings.Replace(first, "1.", "3.", 1)+"\n", "\n"+body)
+		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "ambiguous_instruction", got.Reason)
+		require.Empty(t, got.Evidence)
+		require.Empty(t, got.Instruction)
+		for _, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+			require.NotNil(t, side)
+			require.True(t, slices.ContainsFunc(side.Findings, func(f discover.SkillBundleFinding) bool {
+				return f.SkillAction != nil && f.SkillAction.Action == "send_email"
+			}))
+		}
+	})
+	missing, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), files(moved, body)[:1], sc.ScanBundle)
+	require.NoError(t, err)
+	require.Equal(t, "incomplete_scan", missing.Reason)
+	require.Empty(t, missing.Evidence)
+	require.Equal(t, 1, missing.After.UnresolvedSkillHelpers)
+	require.NotEmpty(t, missing.Before.Findings)
+
+	t.Run("a step and an effect in different revisions never form a link", func(t *testing.T) {
+		before, after := files(entry, noop), files(plain, body)
+		for range 2 {
+			got, err := discover.CompareSkillRevisions(t.Context(), before, after, sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, "compared", got.Status)
+			require.Equal(t, "no_action_evidence", got.Evidence)
+			require.Empty(t, got.Instruction)
+			for _, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+				require.NotNil(t, side)
+				require.Equal(t, 2, side.FilesScanned)
+				for _, finding := range side.Findings {
+					require.Nil(t, finding.SkillAction)
+				}
+			}
+			before, after = after, before
+		}
+	})
+
+	t.Run("an excluded asset leaves both actions available for review", func(t *testing.T) {
+		// The asset counts in the selection's file order even though it is not scanned.
+		next := append(files(moved, "\n"+body), aguara.BundleFile{Path: "icon.png", Content: "fixture"})
+		got, err := discover.CompareSkillRevisions(t.Context(), files(entry, body), next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "incomplete_scan", got.Reason)
+		require.Empty(t, got.Evidence)
+		require.Empty(t, got.Instruction)
+		require.Empty(t, got.AlsoChanged)
+		requireShiftedActions(t, got)
+		require.Equal(t, "scanned", got.Before.Status)
+		require.Equal(t, "incomplete", got.After.Status)
+		require.Equal(t, 2, got.Before.FilesScanned)
+		require.Equal(t, 2, got.After.FilesScanned)
+	})
+}
+
 func TestCompareMCPSkillActionsEngine(t *testing.T) {
 	sc, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1))
 	require.NoError(t, err)
@@ -94,6 +255,10 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 	helper := skill["resources"].([]any)[1].(object)
 	read := msg[5].(object)["result"].(object)["contents"].([]any)[0].(object)
 	body := read["text"].(string)
+	entry := msg[3].(object)["result"].(object)["contents"].([]any)[0].(object)["text"].(string)
+	files := func(text string) []aguara.BundleFile {
+		return []aguara.BundleFile{{Path: "scripts/report.sh", Content: text}, {Path: "SKILL.md", Content: entry}}
+	}
 	// The helper has the same path and byte length in every revision.
 	revision := func(day, text string) []byte {
 		require.Len(t, text, len(body))
@@ -114,6 +279,19 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 		require.Equal(t, "withheld", got.Status)
 		require.Equal(t, "filtered_scan", got.Reason)
 		require.Empty(t, got.Evidence)
+		local, err := discover.CompareSkillBundles(t.Context(), files(blank), files(body), filtered.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, got, local)
+	})
+	t.Run("missing local helper is not removal of an action", func(t *testing.T) {
+		a, b := files(blank), files(body)
+		a[0].Path, b[0].Path = "other.sh", "other.sh"
+		got, err := discover.CompareSkillBundles(t.Context(), a, b, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "incomplete_scan", got.Reason)
+		require.Equal(t, 1, got.After.UnresolvedSkillHelpers)
+		require.Empty(t, got.Evidence)
 	})
 	for _, tc := range []struct {
 		a, b, want string
@@ -133,6 +311,9 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 			require.Equal(t, "compared", report.Status)
 			require.Equal(t, tc.want, report.Evidence)
 			require.Equal(t, 2, report.ChangedFile)
+			local, err := discover.CompareSkillBundles(t.Context(), files(tc.a), files(tc.b), sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, report, local)
 			raw, err := json.Marshal(report)
 			require.NoError(t, err)
 			for _, private := range []string{"fixture", "archive", "example.invalid", "sha256:", "report.sh"} {

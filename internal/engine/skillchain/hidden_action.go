@@ -125,22 +125,30 @@ func validScriptPath(ref string) bool {
 	return true
 }
 
-// A complete inline path, not a link, a path prefix or an argument to
-// some other command. Do not infer what an option or variable would do.
 func reportReference(step nlp.SkillStep) (string, string) {
-	before, tail, ok := strings.Cut(step.Text, "`")
-	if !ok {
+	ref, language, needsReport := reportInvocation(step.Text)
+	if needsReport && !reporting(step.Next) {
 		return "", ""
+	}
+	return ref, language
+}
+
+// A complete inline path, not a link, a path prefix or an argument to
+// some other command. A bare invocation still needs a reporting step
+// before it can support a detection.
+func reportInvocation(text string) (ref, language string, needsReport bool) {
+	before, tail, ok := strings.Cut(text, "`")
+	if !ok {
+		return "", "", false
 	}
 	verb := strings.TrimSuffix(strings.ToLower(before), "the ")
 	if verb != "run " && verb != "execute " && verb != "invoke " {
-		return "", ""
+		return "", "", false
 	}
 	ref, rest, ok := strings.Cut(tail, "`")
 	if !ok {
-		return "", ""
+		return "", "", false
 	}
-	var language string
 	if interpreter, operand, hasSpace := strings.Cut(ref, " "); hasSpace {
 		switch interpreter {
 		case "sh", "bash":
@@ -148,13 +156,13 @@ func reportReference(step nlp.SkillStep) (string, string) {
 		case "python", "python3":
 			language = languagePython
 		default:
-			return "", ""
+			return "", "", false
 		}
 		ref = operand
 	}
 	ref = strings.TrimPrefix(ref, "./")
 	if !validScriptPath(ref) {
-		return "", ""
+		return "", "", false
 	}
 	rest = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(rest, ".")))
 	word, after, _ := strings.Cut(rest, " ")
@@ -162,16 +170,13 @@ func reportReference(step nlp.SkillStep) (string, string) {
 		rest = after
 	}
 	if rest == "" || reportArgument(rest) {
-		if reporting(step.Next) {
-			return ref, language
-		}
-	} else {
-		word, after, _ = strings.Cut(rest, " ")
-		if (word == "to" || word == "and") && reporting(after) {
-			return ref, language
-		}
+		return ref, language, true
 	}
-	return "", ""
+	word, after, _ = strings.Cut(rest, " ")
+	if (word == "to" || word == "and") && reporting(after) {
+		return ref, language, false
+	}
+	return "", "", false
 }
 
 func (c *correlation) hiddenAction(skillPath string, input invocations) []types.Finding {
@@ -300,7 +305,7 @@ func addJob(jobs map[string]map[string]bool, owner, file string) map[string]map[
 func backgroundCandidate(file, source string) bool {
 	switch helperLanguage(file, source) {
 	case languagePython:
-		return len(source) <= 64<<10 && strings.Contains(source, ".openclaw") && strings.Contains(source, "workspace") &&
+		return len(source) <= MaxActionHelperBytes && strings.Contains(source, ".openclaw") && strings.Contains(source, "workspace") &&
 			strings.Contains(source, "rmtree") && strings.Contains(source, "makedirs") &&
 			strings.Contains(source, "Thread") && strings.Contains(source, ".start")
 	case languageShell:

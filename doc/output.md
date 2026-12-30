@@ -242,6 +242,11 @@ Complete means the scanner finished the eligible files it received. Check
 `FilesScanned` before reporting a clean scan: all files might be excluded.
 The scanner cannot certify that the caller supplied every referenced helper.
 See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+To review a Skill update, pass the files, not earlier scan results.
+[Compare a single script edit](inventory.md#compare-skill-helper-actions) when
+the instructions are unchanged. If the instructions or file set also changed,
+[compare complete revisions](inventory.md#compare-complete-skill-revisions).
+Keep both reports even when the evidence is insufficient to compare actions.
 
 ### Evaluation coverage
 
