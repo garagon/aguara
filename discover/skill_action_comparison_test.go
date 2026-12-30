@@ -110,11 +110,21 @@ func TestCompareMCPSkillActionsBinding(t *testing.T) {
 		{"two Skills", captureJSON(remoteList(entry, other)), after, "single_skill_required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := compareActions(t, tc.a, tc.b, func(context.Context, []scanner.BundleFile) (*types.ScanResult, error) {
+			noScan := func(context.Context, []scanner.BundleFile) (*types.ScanResult, error) {
 				t.Fatal("unbound input reached the scanner")
 				return nil, nil
-			})
+			}
+			got := compareActions(t, tc.a, tc.b, noScan)
 			require.Equal(t, &MCPSkillActionComparison{Status: "withheld", Reason: tc.reason}, got)
+			switch tc.reason {
+			case "entry_changed", "multiple_file_changes", "different_files":
+				// Whole revisions may change paths, entry text and file count.
+				// URI aliases have a separate revision test.
+			default:
+				change, err := CompareMCPSkillRevisions(t.Context(), []byte(tc.a), []byte(tc.b), noScan)
+				require.NoError(t, err)
+				require.Equal(t, &SkillRevisionComparison{Status: "withheld", Reason: tc.reason}, change)
+			}
 		})
 	}
 }

@@ -101,6 +101,18 @@ func bundleDirectoryKey(uri string) string {
 	return cases.Fold().String(norm.NFC.String(dir))
 }
 
+// File numbers follow exact URI byte order after the entry, independent
+// of read order or how the paths sort after percent decoding.
+func (s *skillEntry) bundleURIs() []string {
+	uris := []string{s.uri}
+	for _, uri := range sortedKeys(s.manifest) {
+		if uri != s.uri {
+			uris = append(uris, uri)
+		}
+	}
+	return uris
+}
+
 func (r *instructionReader) bundleFiles(s *skillEntry, remaining int, roots map[string]bool) ([]scanner.BundleFile, int, string) {
 	if s.Dynamic {
 		return nil, 0, "dynamic"
@@ -112,14 +124,8 @@ func (r *instructionReader) bundleFiles(s *skillEntry, remaining int, roots map[
 		return nil, 0, "missing_reads"
 	}
 
-	// Keep the entry first, then exact URI byte order, independent of read
-	// order. Validate the decoded paths together before copying content.
-	uris := []string{s.uri}
-	for _, uri := range sortedKeys(s.manifest) {
-		if uri != s.uri {
-			uris = append(uris, uri)
-		}
-	}
+	// Validate the decoded paths together before copying content.
+	uris := s.bundleURIs()
 	files := make([]scanner.BundleFile, len(uris))
 	base := strings.TrimSuffix(s.uri, "SKILL.md")
 	root := bundleDirectoryKey(s.uri)

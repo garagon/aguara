@@ -19,23 +19,30 @@ type SkillActionComparison = MCPSkillActionComparison
 // method. The caller establishes the common source, order and completeness;
 // use CompareMCPSkillActions for captures that require MCP binding checks.
 func CompareSkillBundles(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) (*SkillActionComparison, error) {
-	if err := ctx.Err(); err != nil {
+	a, b, err := localSkillPair(ctx, previous, current, scan)
+	if err != nil {
 		return nil, err
 	}
-	if scan == nil {
-		return nil, errors.New("expected a bundle scanner")
-	}
-	if err := scanner.ValidateBundle(previous); err != nil {
-		return nil, err
-	}
-	if err := scanner.ValidateBundle(current); err != nil {
-		return nil, err
-	}
-	a, b := orderedSkillFiles(previous), orderedSkillFiles(current)
 	if a == nil || b == nil {
 		return &SkillActionComparison{Status: "withheld", Reason: "single_skill_required"}, nil
 	}
-	return compareSkillRevisions(ctx, a, b, scan)
+	return compareSingleSkillEdit(ctx, a, b, scan)
+}
+
+func localSkillPair(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) ([]scanner.BundleFile, []scanner.BundleFile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if scan == nil {
+		return nil, nil, errors.New("expected a bundle scanner")
+	}
+	if err := scanner.ValidateBundle(previous); err != nil {
+		return nil, nil, err
+	}
+	if err := scanner.ValidateBundle(current); err != nil {
+		return nil, nil, err
+	}
+	return orderedSkillFiles(previous), orderedSkillFiles(current), nil
 }
 
 // Keep caller order intact. A nested entry would introduce another root

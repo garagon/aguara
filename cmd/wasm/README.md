@@ -241,6 +241,27 @@ both reports. The destination itself is not returned. Do not interpret
 any findings from `before` and `after`. See the
 [comparison criteria](../../doc/inventory.md#compare-skill-helper-actions).
 
+## Compare complete Skill revisions
+
+When `SKILL.md` and its helpers change together, submit the two full
+selections or the two original MCP exports. Use the same inputs as
+[above](#compare-skill-helper-actions), oldest first.
+
+```js
+// Local folders:
+const local = JSON.parse(await aguaraCompareSkillRevisions(previousFiles, currentFiles));
+// Or two MCP captures:
+const remote = JSON.parse(await aguaraCompareMCPSkillRevisions(previous, current));
+```
+
+Handle a rejected Promise separately. Keep the two file lists: the same
+helper may have a different number in `before` and `after`. Show each
+finding next to its own version. For `compared`, distinguish the step text
+(`instruction`, when available) from the reported action (`evidence`).
+For `withheld`, show `reason` and any available findings instead of an
+all-clear. `same_inputs` skips both scans. See the
+[revision report](../../doc/inventory.md#compare-complete-skill-revisions).
+
 ## Report the loaded engine
 
 After the module starts, `JSON.parse(aguaraEngineManifest())` gives you the

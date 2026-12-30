@@ -1093,6 +1093,76 @@ one scan. `no_action_evidence` means neither scan linked an action.
 None of these outcomes establishes that a script ran, that it is safe,
 or that a previous approval still applies.
 
+### Compare complete Skill revisions
+
+An update rewrites the reporting step, moves it to a different line and
+changes the script that sends the report. Did the recipient change too?
+In development builds after v0.32.0, use the Go or
+[browser API](../cmd/wasm/README.md#compare-complete-skill-revisions)
+to review both versions without running the scripts.
+
+```go
+// Choose one input format. Pass the older version first.
+local, err := discover.CompareSkillRevisions(ctx, previousFiles, currentFiles, scanner.ScanBundle)
+// For MCP, keep the original exports so Aguara can verify the reads.
+remote, err := discover.CompareMCPSkillRevisions(ctx, previous, current, scanner.ScanBundle)
+```
+
+Use the [same scanner, source checks and size limits](#compare-skill-helper-actions)
+as for a single edit. Each side must represent one complete Skill. For
+local files, verify the source, order and completeness yourself. For MCP,
+the root URI, Skill name and capture context must match. Each revision
+must match its own manifest. A resource kept at the same decoded path
+must retain its exact URI. Aguara never fills gaps from the other version.
+
+Check the error first, then `status`:
+
+- `same_inputs`: identical file paths and bytes. No scan ran. Git metadata
+  and executable bits are not part of the supplied files.
+- `withheld`: check `reason`. A source or capture mismatch prevents scanning.
+  If scans ran, keep both reports, including findings from partial scans.
+  Do not infer that an earlier risk went away.
+- `compared`: read `evidence` alongside `before` and `after`. Each is an
+  independent scan. No edit is singled out as the cause.
+
+For example, the [joint edit test](../bundle_test.go) updates the
+[disk report Skill](examples/mcp-skill-bundle.json) and adds a notes file:
+
+| Evidence | Before | After |
+| --- | --- | --- |
+| `skill_action.instruction` | File 1, line 7 | File 1, line 8 |
+| `skill_action.effect` | File 2, line 2 | File 3, line 3 |
+| `action` and `target_source` | `send_email`, `helper` | `send_email`, `helper` |
+
+The report says `instruction: "text_changed"` and `evidence: "recipient_changed"`.
+The helper still chooses the recipient, but the fixed address changed. The
+report omits text, addresses and hashes. Moving a step without editing it
+keeps `same_text`. The comparison covers the recognized invocation and any
+following step needed to identify it, not the meaning of the entire document.
+
+`changes` lists edited, added and removed files by one-based position.
+In this example `{"before":2,"after":3}` identifies the edited helper and
+`{"after":2}` identifies the new note. A missing `after` means removed.
+Renames appear as removal and addition. Use each revision's
+own file order: entry first, then byte order of local paths or original MCP
+URIs. Unchanged files still participate in both scans.
+
+The [action labels](#compare-skill-helper-actions) describe reported
+evidence, not execution or authorization. `instruction` appears only when
+each scan links one unambiguous step to the same helper path. Even with
+`no_action_evidence`, check independent findings in both reports.
+
+Some reasons a comparison can be `withheld`:
+
+| `reason` | What to check |
+| --- | --- |
+| `ambiguous_instruction` | More than one step invokes the same helper. Do not select one by line number. |
+| `multiple_helpers`, `multiple_actions`, `different_effect_file` | Inspect each version separately. There is no single pair of operations to compare at the same path. |
+| `unverified_condition` | A packaged input must match a unique line in the same file. Matching lines do not prove equivalent branch logic. |
+| `unverified_target` | The action otherwise looks unchanged, but a fixed recipient or HTTP origin could not be verified on both sides. |
+| `action_limit` | Check the entry (128 KiB), linked helper (64 KiB) or linked input (32 KiB). The tighter MCP capture limits still apply. |
+| `incomplete_scan`, `filtered_scan` | Check coverage, unresolved helpers and scanner settings before interpreting a missing finding. |
+
 ## Review recorded requests
 
 The server lists `publish`. Did the client ask it to publish anything?

@@ -26,6 +26,15 @@ func reviewMCPSkillBundles(_ js.Value, args []js.Value) any {
 
 // aguaraCompareMCPSkillActions(previous, current) -> Promise<JSON>
 func compareMCPSkillActions(_ js.Value, args []js.Value) any {
+	return compareCaptures(args, discover.CompareMCPSkillActions)
+}
+
+// aguaraCompareMCPSkillRevisions(previous, current) -> Promise<JSON>
+func compareMCPSkillRevisions(_ js.Value, args []js.Value) any {
+	return compareCaptures(args, discover.CompareMCPSkillRevisions)
+}
+
+func compareCaptures[T any](args []js.Value, compare func(context.Context, []byte, []byte, discover.SkillBundleScanner) (*T, error)) any {
 	if len(args) != 2 {
 		return js.Global().Get("Promise").Call("reject", jsError("expected two MCP skill captures"))
 	}
@@ -38,12 +47,21 @@ func compareMCPSkillActions(_ js.Value, args []js.Value) any {
 		inputs[i] = raw
 	}
 	return newPromise(func() (any, error) {
-		return discover.CompareMCPSkillActions(context.Background(), []byte(inputs[0]), []byte(inputs[1]), skillBundleScanner())
+		return compare(context.Background(), []byte(inputs[0]), []byte(inputs[1]), skillBundleScanner())
 	})
 }
 
 // aguaraCompareSkillBundles(previousFiles, currentFiles) -> Promise<JSON>
 func compareSkillBundles(_ js.Value, args []js.Value) any {
+	return compareSelections(args, discover.CompareSkillBundles)
+}
+
+// aguaraCompareSkillRevisions(previousFiles, currentFiles) -> Promise<JSON>
+func compareSkillRevisions(_ js.Value, args []js.Value) any {
+	return compareSelections(args, discover.CompareSkillRevisions)
+}
+
+func compareSelections[T any](args []js.Value, compare func(context.Context, []aguara.BundleFile, []aguara.BundleFile, discover.SkillBundleScanner) (*T, error)) any {
 	if len(args) != 2 {
 		return js.Global().Get("Promise").Call("reject", jsError("expected two skill bundles"))
 	}
@@ -57,7 +75,7 @@ func compareSkillBundles(_ js.Value, args []js.Value) any {
 		inputs[i] = files
 	}
 	return newPromise(func() (any, error) {
-		return discover.CompareSkillBundles(context.Background(), inputs[0], inputs[1], skillBundleScanner())
+		return compare(context.Background(), inputs[0], inputs[1], skillBundleScanner())
 	})
 }
 

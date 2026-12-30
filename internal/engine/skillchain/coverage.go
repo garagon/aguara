@@ -31,6 +31,14 @@ func (links helperLinks) record(path string, line int, resolved bool) {
 
 const maxHelperLocations = 32
 
+// Action evidence has narrower budgets than bundle admission. Comparisons
+// must not turn crossing one of these limits into evidence of removal.
+const (
+	MaxActionDocumentBytes = 128 << 10
+	MaxActionHelperBytes   = 64 << 10
+	MaxActionInputBytes    = 32 << 10
+)
+
 func (s *helperScope) countLinks(skill string, links helperLinks) {
 	// Skills arrive in path order, but the map is unordered. Keep only
 	// the earliest distinct lines that fit in the remaining report.
@@ -119,7 +127,7 @@ func (r helperReference) literalOperand(line string) bool {
 }
 
 func (s helperScope) canReference(doc string) bool {
-	checkSteps := (s.side || s.hidden) && len(doc) <= 128<<10 && strings.Contains(doc, "`")
+	checkSteps := (s.side || s.hidden) && len(doc) <= MaxActionDocumentBytes && strings.Contains(doc, "`")
 	checkForced := s.forced && (s.present != nil || strings.ContainsAny(doc, "./"))
 	if doc == "" || (!checkSteps && !checkForced) {
 		return false
@@ -148,7 +156,7 @@ type invocations struct {
 }
 
 func parseInvocations(doc string, lines []string, candidate bool) invocations {
-	if len(doc) > 128<<10 || !strings.Contains(doc, "`") {
+	if len(doc) > MaxActionDocumentBytes || !strings.Contains(doc, "`") {
 		return invocations{}
 	}
 	// Only gate extra coverage work. Detection candidates always take

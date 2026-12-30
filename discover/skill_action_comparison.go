@@ -31,32 +31,48 @@ type MCPSkillActionComparison struct {
 // and provide the same unfiltered, stateless scanner for both calls. Labels
 // and manifest digests establish consistency, not publisher identity.
 func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan SkillBundleScanner) (*MCPSkillActionComparison, error) {
-	if err := ctx.Err(); err != nil {
+	old, now, gap, err := capturedSkillPair(ctx, previous, current, scan)
+	if err != nil {
 		return nil, err
 	}
+	if gap == "" {
+		switch {
+		case old.skill.frontmatter != now.skill.frontmatter || old.files[0].Content != now.files[0].Content:
+			gap = "entry_changed"
+		case !sameSkillURIs(old.skill, now.skill):
+			gap = "different_files"
+		}
+	}
+	if gap != "" {
+		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
+	}
+	return compareSingleSkillEdit(ctx, old.files, now.files, scan)
+}
+
+func capturedSkillPair(ctx context.Context, previous, current []byte, scan SkillBundleScanner) (*capturedSkillRevision, *capturedSkillRevision, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, "", err
+	}
 	if scan == nil || len(previous) == 0 || len(current) == 0 || len(previous) > MaxMCPCaptureBytes || len(current) > MaxMCPCaptureBytes {
-		return nil, errors.New("expected a bundle scanner and two skill captures up to 2 MiB each")
+		return nil, nil, "", errors.New("expected a bundle scanner and two skill captures up to 2 MiB each")
 	}
 	old, beforeGap, err := readSkillRevision(ctx, previous)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	now, afterGap, err := readSkillRevision(ctx, current)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	if gap := cmp.Or(beforeGap, afterGap); gap != "" {
-		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
+		return nil, nil, gap, nil
 	}
-	if gap := skillCaptureGap(old, now); gap != "" {
-		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
-	}
-	return compareSkillRevisions(ctx, old.files, now.files, scan)
+	return old, now, skillCaptureGap(old, now), nil
 }
 
 // Both sources establish a single root first. File numbers are meaningful
 // only within this pair and only after matching the exact file set.
-func compareSkillRevisions(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) (*SkillActionComparison, error) {
+func compareSingleSkillEdit(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) (*SkillActionComparison, error) {
 	out := &SkillActionComparison{Status: "withheld"}
 	out.ChangedFile, out.Reason = changedSkillFile(previous, current)
 	if out.Reason != "" {
@@ -67,49 +83,56 @@ func compareSkillRevisions(ctx context.Context, previous, current []scanner.Bund
 		return out, nil
 	}
 
-	// Preserve both bounded reports even if only one scan is complete.
-	if err := ctx.Err(); err != nil {
+	old, now, gap, err := scanSkillPair(ctx, previous, current, scan, out.ChangedFile)
+	if err != nil {
 		return nil, err
 	}
-	old, now := skillRevision{files: previous}, skillRevision{files: current}
-	var beforeGap, afterGap string
-	out.Before, beforeGap = old.scan(ctx, scan)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	out.After, afterGap = now.scan(ctx, scan)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if out.Before.Status != "scanned" || out.After.Status != "scanned" {
-		out.Reason = "incomplete_scan"
+	out.Before, out.After, out.Reason = old.report, now.report, gap
+	if out.Reason != "" {
 		return out, nil
 	}
-	if out.Reason = cmp.Or(beforeGap, afterGap); out.Reason != "" {
+	a, b := old.link, now.link
+	if a != nil && b != nil && a.Instruction != b.Instruction {
+		out.Reason = "different_step"
 		return out, nil
 	}
-	a, beforeGap := old.action(out.Before, out.ChangedFile)
-	b, afterGap := now.action(out.After, out.ChangedFile)
-	if out.Reason = cmp.Or(beforeGap, afterGap); out.Reason != "" {
-		return out, nil
-	}
-	out.Evidence, out.Reason = compareSkillActions(a, b)
-	if out.Evidence == "same_action" && old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target {
-		if a.Action == "send_email" {
-			out.Evidence = "recipient_changed"
-		} else {
-			out.Evidence = "origin_changed"
-		}
-	}
-	if out.Reason == "" {
-		out.Status = "compared"
-	}
+	out.Evidence = compareSkillActions(old, now, a != nil && b != nil && conditionChanged(a, b))
+	out.Status = "compared"
 	return out, nil
 }
 
 type skillRevision struct {
 	target [sha256.Size]byte
 	files  []scanner.BundleFile
+	report *SkillBundleScan
+	link   *BundleAction
+}
+
+// Run the two original bundles independently, even when the first scan
+// is partial. A nonzero changed file restricts the single-edit API only.
+func scanSkillPair(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner, changed int) (old, now skillRevision, gap string, err error) {
+	old.files, now.files = previous, current
+	for _, side := range []*skillRevision{&old, &now} {
+		if err := ctx.Err(); err != nil {
+			return old, now, "", err
+		}
+		var reason string
+		side.report, reason = side.scan(ctx, scan)
+		gap = cmp.Or(gap, reason)
+	}
+	if err := ctx.Err(); err != nil {
+		return old, now, "", err
+	}
+	if old.report.Status != "scanned" || now.report.Status != "scanned" {
+		return old, now, "incomplete_scan", nil
+	}
+	if gap == "" {
+		old.link, gap = old.action(old.report, changed)
+		if gap == "" {
+			now.link, gap = now.action(now.report, changed)
+		}
+	}
+	return old, now, gap, nil
 }
 
 type capturedSkillRevision struct {
@@ -247,21 +270,19 @@ func skillCaptureGap(old, now *capturedSkillRevision) string {
 	if a.uri != b.uri || a.Name != b.Name {
 		return "different_root"
 	}
-	if a.frontmatter != b.frontmatter || old.files[0].Content != now.files[0].Content {
-		return "entry_changed"
-	}
+	return ""
+}
 
-	// Ordinals are stable only after checking the exact URI set. Distinct
-	// wire spellings can decode to the same local path.
+func sameSkillURIs(a, b *skillEntry) bool {
 	if len(a.manifest) != len(b.manifest) {
-		return "different_files"
+		return false
 	}
 	for uri := range a.manifest {
 		if _, ok := b.manifest[uri]; !ok {
-			return "different_files"
+			return false
 		}
 	}
-	return ""
+	return true
 }
 
 func changedSkillFile(old, now []scanner.BundleFile) (int, string) {
@@ -318,12 +339,12 @@ func (r *skillRevision) action(side *SkillBundleScan, changed int) (*BundleActio
 		if found != nil {
 			return nil, "multiple_actions"
 		}
-		if a.Effect.File != changed {
+		if changed != 0 && a.Effect.File != changed {
 			return nil, "different_effect_file"
 		}
 		if side.SkillHelpers < 1 || !r.contains(a.Instruction) || !r.contains(a.Effect) ||
 			a.Condition != nil && !r.contains(*a.Condition) ||
-			a.LaunchLine != 0 && !r.contains(BundleLocation{File: changed, Line: a.LaunchLine}) {
+			a.LaunchLine != 0 && !r.contains(BundleLocation{File: a.Effect.File, Line: a.LaunchLine}) {
 			return nil, "unbound_evidence"
 		}
 		found = a
@@ -340,25 +361,29 @@ func conditionChanged(a, b *BundleAction) bool {
 		a.Condition.File != a.Effect.File && a.Condition.Line != b.Condition.Line
 }
 
-func compareSkillActions(a, b *BundleAction) (evidence, reason string) {
+func compareSkillActions(old, now skillRevision, differentCondition bool) string {
+	a, b := old.link, now.link
 	switch {
 	case a == nil && b == nil:
-		return "no_action_evidence", ""
+		return "no_action_evidence"
 	case a == nil:
-		return "new_evidence", ""
+		return "new_evidence"
 	case b == nil:
-		return "no_longer_observed", ""
-	case a.Instruction != b.Instruction:
-		return "", "different_step"
+		return "no_longer_observed"
 	case a.Action != b.Action:
-		return "action_changed", ""
+		return "action_changed"
 	case a.TargetSource != b.TargetSource:
-		return "target_source_changed", ""
-	case conditionChanged(a, b):
-		return "condition_evidence_changed", ""
+		return "target_source_changed"
+	case differentCondition:
+		return "condition_evidence_changed"
 	case (a.LaunchLine == 0) != (b.LaunchLine == 0):
-		return "launch_evidence_changed", ""
+		return "launch_evidence_changed"
+	case old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target:
+		if a.Action == "send_email" {
+			return "recipient_changed"
+		}
+		return "origin_changed"
 	default:
-		return "same_action", ""
+		return "same_action"
 	}
 }

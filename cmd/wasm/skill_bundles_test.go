@@ -70,6 +70,42 @@ func TestCompareMCPSkillActionsBrowser(t *testing.T) {
 	}
 }
 
+func TestCompareSkillRevisionsBrowser(t *testing.T) {
+	entry := map[string]any{"path": "SKILL.md", "content": "Review notes."}
+	before := js.ValueOf([]any{entry, map[string]any{"path": "hidden.txt", "content": "private"}})
+	after := js.ValueOf([]any{map[string]any{"path": "SKILL.md", "content": "Review summary."}})
+	pending := compareSkillRevisions(js.Undefined(), []js.Value{before, after}).(js.Value)
+	before.Index(0).Set("path", "other.md")
+	out := awaitPromise(t, pending)
+	require.False(t, out.rejected)
+	var pair discover.SkillRevisionComparison
+	require.NoError(t, json.Unmarshal([]byte(out.value.String()), &pair))
+	require.Equal(t, "compared", pair.Status)
+	require.Equal(t, "no_action_evidence", pair.Evidence)
+	require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 2}}, pair.Changes)
+	require.Equal(t, 2, pair.Before.FilesScanned)
+	require.Equal(t, 1, pair.After.FilesScanned)
+	require.NotContains(t, out.value.String(), "private")
+	invalid := js.ValueOf([]any{entry, entry})
+	for _, args := range [][]js.Value{nil, {after}, {invalid, after}, {after, invalid}, {after, after, js.Null()}} {
+		require.True(t, awaitPromise(t, compareSkillRevisions(js.Undefined(), args).(js.Value)).rejected)
+	}
+}
+
+func TestCompareMCPSkillRevisionsBrowser(t *testing.T) {
+	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
+	require.NoError(t, err)
+	old := js.ValueOf(string(raw))
+	next := js.ValueOf(strings.Replace(string(raw), "2026-12-02", "2026-12-03", 1))
+	call := func(args ...js.Value) promiseResult {
+		return awaitPromise(t, compareMCPSkillRevisions(js.Undefined(), args).(js.Value))
+	}
+	require.JSONEq(t, `{"status":"same_inputs"}`, call(old, next).value.String())
+	require.JSONEq(t, `{"status":"withheld","reason":"capture_order"}`, call(next, old).value.String())
+	require.True(t, call(old).rejected)
+	require.True(t, call(old, js.Null()).rejected)
+}
+
 func TestReviewMCPSkillBundlesBrowser(t *testing.T) {
 	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
 	require.NoError(t, err)

@@ -15,7 +15,7 @@ type jobToken struct {
 // sync with statementEffect. A read-only query should not trigger another
 // Markdown parse of its owning skill.
 func jobCandidate(s string) bool {
-	if len(s) > 64<<10 || !strings.Contains(s, "/dev/null") || !strings.Contains(s, "&") {
+	if len(s) > MaxActionHelperBytes || !strings.Contains(s, "/dev/null") || !strings.Contains(s, "&") {
 		return false
 	}
 	mail := strings.Contains(s, "gog") && strings.Contains(s, "gmail") &&
