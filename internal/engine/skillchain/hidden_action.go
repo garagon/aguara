@@ -22,7 +22,7 @@ const (
 	workspaceReset
 )
 
-// The recipient is used only to check for disclosure, never printed.
+// The recipient is used for disclosure and revision checks, never printed.
 type helperAction struct {
 	kind      actionKind
 	line      int
@@ -207,7 +207,7 @@ func (c *correlation) hiddenAction(skillPath string, input invocations) []types.
 		delete(candidates, p)
 		var line, launch int
 		var kind actionKind
-		var detail string
+		var detail, recipient string
 		if lang == languagePython {
 			if resetDisclosed {
 				continue
@@ -221,19 +221,26 @@ func (c *correlation) hiddenAction(skillPath string, input invocations) []types.
 		} else {
 			action := backgroundAction(source)
 			line, kind, detail = action.line, action.kind, action.undisclosed(purpose, d)
+			recipient = action.recipient
 		}
 		if detail == "" {
 			continue
 		}
 		meta := ruleInfo[RuleHiddenHelperAction]
-		return []types.Finding{{
+		f := types.Finding{
 			RuleID: meta.ID, RuleName: meta.Name, Severity: meta.SeverityLevel(), Category: meta.Category,
 			Description: fmt.Sprintf("%s %s:%d %s", meta.Description, ref, line, detail),
 			FilePath:    skillPath, Line: step.Line, MatchedText: types.RedactedPlaceholder, Sensitive: true,
 			Confidence: 0.95, Remediation: meta.Remediation, Analyzer: AnalyzerName,
 			SkillAction: actionEvidence(meta.ID, "undisclosed_background_action", kind.actionName(), "helper",
 				sourceLine{skillPath, step.Line}, sourceLine{p, line}, sourceLine{}, launch),
-		}}
+		}
+		// Detection uses normalized text. Only attribute a literal recipient
+		// when the original agrees and there is a single recipient option.
+		if c.observe != nil && f.SkillAction != nil && recipient != "" && c.source(p) == source && strings.Count(source, "--to") == 1 {
+			c.observe(f.SkillAction, recipient, nil)
+		}
+		return []types.Finding{f}
 	}
 	return nil
 }

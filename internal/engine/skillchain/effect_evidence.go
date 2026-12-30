@@ -2,6 +2,7 @@ package skillchain
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/garagon/aguara/internal/types"
@@ -45,6 +46,7 @@ func actionEvidence(rule, reason, action, source string, instruction, effect, co
 // Preserve the location of each decision, not the values it contains.
 type effect struct {
 	kind, targetSource string
+	endpoint           *url.URL
 	line, start        int
 	input              sourceLine
 }

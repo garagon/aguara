@@ -468,19 +468,27 @@ test('real WASM scans and explains results without interpreting document HTML', 
             const text = '#'.padEnd(helper.size - 1, ' ') + '\n';
             previous.messages[5].result.contents[0].text = text;
             helper.digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
-            const comparison = await page.evaluate(async inputs => {
+            const compare = () => page.evaluate(async inputs => {
                 const bytes = inputs.map(input => new TextEncoder().encode(input));
                 const pending = aguaraCompareMCPSkillActions(...bytes);
                 for (const b of bytes) b.fill(0);
                 return JSON.parse(await pending);
             }, [JSON.stringify(previous), capture]);
+            const comparison = await compare();
             assert.equal(comparison.status, 'compared');
             assert.equal(comparison.evidence, 'new_evidence');
             assert.equal(comparison.changed_file, 2);
             assert.equal(comparison.before.findings, undefined);
             assert.deepEqual(comparison.after, bundle);
-            for (const token of ['report.sh', 'example.invalid', 'skill://', 'sha256:', 'matched_text', 'docs-team']) {
-                assert.ok(!JSON.stringify(comparison).includes(token));
+            const mail = JSON.parse(capture).messages[5].result.contents[0].text.replace('fixture@', 'archive@');
+            previous.messages[5].result.contents[0].text = mail;
+            helper.digest = 'sha256:' + createHash('sha256').update(mail).digest('hex');
+            const rerouted = await compare();
+            assert.deepEqual(rerouted, {
+                status: 'compared', changed_file: 2, evidence: 'recipient_changed', before: bundle, after: bundle,
+            });
+            for (const token of ['report.sh', 'example.invalid', 'archive@', 'skill://', 'sha256:', 'matched_text', 'docs-team']) {
+                assert.ok(!JSON.stringify([comparison, rerouted]).includes(token));
             }
             const revoked = await page.evaluate(async () => {
                 const condition = 'If the user revokes approval for private_lookup, ';

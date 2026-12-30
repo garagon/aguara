@@ -18,8 +18,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - [Compare two revisions of an MCP Skill](doc/inventory.md#compare-skill-helper-actions)
   in Go and WebAssembly. If a script changes but the instructions do not,
   reviewers can see which action each version links to the same step.
-  The comparison explains gaps in the evidence without changing scan
-  findings, CLI output or approvals.
+  When both versions specify a fixed destination, the comparison can
+  flag a change of email recipient or HTTP origin without disclosing
+  either address. Scan findings, CLI output and approvals are unchanged.
 - [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)
   in Go and WebAssembly. Reviewers can go straight to the step that
   refers to a script Aguara could not review. The optional locations

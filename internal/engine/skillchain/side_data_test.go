@@ -64,7 +64,8 @@ func TestHelperSideEffectLookupTransfer(t *testing.T) {
 	// Parsed tokens only: source, payload and second origin must agree
 	// within a single request. Unrecognized options cannot be ignored.
 	request := tokensFor("curl", "-s", "--data", `"$OBS"`, `"$DEST"`, ">", "/dev/null", "2>&1")
-	kind, source := f.transfer(request, "")
+	kind, source, endpoint := f.transfer(request, "")
+	require.Nil(t, endpoint)
 	require.Equal(t, "network lookup", kind)
 	require.Equal(t, "unknown", source, "a resolved value alone does not prove who chose it")
 	fixed := effectFlow{values: map[string]string{}, results: f.results, lookup: f.lookup}
@@ -77,9 +78,15 @@ func TestHelperSideEffectLookupTransfer(t *testing.T) {
 	} {
 		variant := append([]jobToken(nil), request...)
 		variant[4].text = `"$` + tc.variable + `"`
-		kind, source = fixed.transfer(variant, "")
+		kind, source, endpoint = fixed.transfer(variant, "")
 		require.Equal(t, "network lookup", kind)
 		require.Equal(t, tc.source, source, tc.variable)
+		if tc.source == "helper" {
+			require.NotNil(t, endpoint)
+			require.Equal(t, "second.invalid", endpoint.Host)
+		} else {
+			require.Nil(t, endpoint)
+		}
 	}
 	for _, change := range []struct {
 		pos  int
@@ -90,12 +97,14 @@ func TestHelperSideEffectLookupTransfer(t *testing.T) {
 	} {
 		modified := append([]jobToken(nil), request...)
 		modified[change.pos].text = change.word
-		kind, source := f.transfer(modified, "")
+		kind, source, endpoint := f.transfer(modified, "")
+		require.Nil(t, endpoint)
 		require.Empty(t, kind, change)
 		require.Empty(t, source, change)
 	}
 	f.lookup = ""
-	kind, source = f.transfer(request, "")
+	kind, source, endpoint = f.transfer(request, "")
+	require.Nil(t, endpoint)
 	require.Empty(t, kind)
 	require.Empty(t, source)
 }

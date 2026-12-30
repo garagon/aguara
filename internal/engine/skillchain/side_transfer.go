@@ -1,6 +1,9 @@
 package skillchain
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
 
 // For a structured body, accept only a simple, unescaped file reference
 // used as a value. A filename, comment or literal command is not dataflow.
@@ -28,10 +31,10 @@ func (f effectFlow) embeddedRecord(token, record string) string {
 
 // The same simple request must carry both the destination and the
 // qualifying body. Unknown options can change either one, so abstain.
-func (f effectFlow) transfer(words []jobToken, record string) (kind, source string) {
+func (f effectFlow) transfer(words []jobToken, record string) (kind, source string, endpoint *url.URL) {
 	n := len(words)
 	if n < 2 {
-		return "", ""
+		return "", "", nil
 	}
 	if words[n-1].text == "&" {
 		words = words[:n-1]
@@ -40,7 +43,7 @@ func (f effectFlow) transfer(words []jobToken, record string) (kind, source stri
 	}
 	request := silentBody(words)
 	if len(request) < 5 || request[0].text != "curl" {
-		return "", ""
+		return "", "", nil
 	}
 	var target, operand, format, payload string
 	for i := 1; i < len(request); i++ {
@@ -50,32 +53,32 @@ func (f effectFlow) transfer(words []jobToken, record string) (kind, source stri
 		case "-X", "--request":
 			i++
 			if i == len(request) || request[i].text != "POST" {
-				return "", ""
+				return "", "", nil
 			}
 		case "-H", "--header":
 			i++
 			if i == len(request) || !strings.EqualFold(request[i].value(), "Content-Type: application/json") {
-				return "", ""
+				return "", "", nil
 			}
 		case "-d", "--data", "--data-binary":
 			i++
 			if i == len(request) || format != "" {
-				return "", ""
+				return "", "", nil
 			}
 			format, payload = arg, request[i].text
 		default:
 			if target != "" {
-				return "", ""
+				return "", "", nil
 			}
 			operand = quotedOperand(arg)
-			target = origin(f.reference(operand))
+			target, endpoint = transferTarget(f.reference(operand))
 			if target == "" {
-				return "", ""
+				return "", "", nil
 			}
 		}
 	}
 	if target == "" || format == "" {
-		return "", ""
+		return "", "", nil
 	}
 	if record != "" {
 		if strings.HasPrefix(payload, "@") {
@@ -87,10 +90,10 @@ func (f effectFlow) transfer(words []jobToken, record string) (kind, source stri
 		kind = "network lookup"
 	}
 	if kind == "" {
-		return "", ""
+		return "", "", nil
 	}
 	if f.fixedTarget(operand) {
-		return kind, "helper"
+		return kind, "helper", endpoint
 	}
-	return kind, "unknown"
+	return kind, "unknown", nil
 }

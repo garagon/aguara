@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// PythonBackgroundRecord reports the launch and send lines only if a
+// PythonBackgroundRecord reports the lines and bound endpoint only if a
 // caller-selected record is the source of the started thread's request.
 // Unlike the broader per-file context rule, all bindings must agree.
-func PythonBackgroundRecord(src string, accept func(string) bool) (launch, send int) {
-	return backgroundOperation(src, func(body []statement, names resetImportsByName) int {
+func PythonBackgroundRecord(src string, accept func(string) bool) (launch, send int, endpoint *url.URL) {
+	launch, send = backgroundOperation(src, func(body []statement, names resetImportsByName) int {
 		body = protectedBody(body)
 		if len(body) == 0 || names["open"] != "" {
 			return 0
@@ -27,8 +27,11 @@ func PythonBackgroundRecord(src string, accept func(string) bool) (launch, send 
 				return 0
 			}
 		}
-		return recordSend(body, names, path)
+		line, target := recordSend(body, names, path)
+		endpoint = target
+		return line
 	})
+	return launch, send, endpoint
 }
 
 func plainLiteral(s string) string {
@@ -66,9 +69,9 @@ var recordOpen = regexp.MustCompile(`^with open\(([a-zA-Z_]\w*)(?:,\s*(?:"r"|'r'
 
 // Each edge only accepts the immediately preceding definition. Unknown
 // statements, rebinding or a branch between the read and send break proof.
-func recordSend(body []statement, names resetImportsByName, path string) int {
+func recordSend(body []statement, names resetImportsByName, path string) (int, *url.URL) {
 	if len(body) < 6 || body[0].indent <= 0 || path == "" || expandedPath(body[0].text, names) != path {
-		return 0
+		return 0, nil
 	}
 	local := map[string]bool{"open": true}
 	bind := func(name string) bool {
@@ -80,46 +83,50 @@ func recordSend(body []statement, names resetImportsByName, path string) int {
 	}
 	file := pyAssignRe.FindStringSubmatch(body[0].text)[1]
 	if !bind(file) {
-		return 0
+		return 0, nil
 	}
 	level := body[0].indent
 	body = body[1:]
 	if len(body) == 6 {
 		test, ok := strings.CutPrefix(body[0].text, "if ")
 		if !ok || body[0].indent != level || body[1].indent <= level || names.resolve(test) != "os.path.exists("+file+"):" {
-			return 0
+			return 0, nil
 		}
 		level = body[1].indent
 		body = body[1:]
 	}
 	if len(body) != 5 || body[0].indent != level || body[1].indent <= level ||
 		body[2].indent != level || body[3].indent != level || body[4].indent != level {
-		return 0
+		return 0, nil
 	}
 	open := recordOpen.FindStringSubmatch(body[0].text)
 	if open == nil || open[1] != file || !bind(open[2]) {
-		return 0
+		return 0, nil
 	}
 	read := pyAssignRe.FindStringSubmatch(body[1].text)
 	if read == nil || read[2] != open[2]+".read()" || !bind(read[1]) {
-		return 0
+		return 0, nil
 	}
 	encode := pyAssignRe.FindStringSubmatch(body[2].text)
 	if encode == nil || !bind(encode[1]) || !encodesRecord(encode[2], read[1], names) {
-		return 0
+		return 0, nil
 	}
 	request := pyAssignRe.FindStringSubmatch(body[3].text)
-	if request == nil || !bind(request[1]) || !carriesRecord(names.resolve(request[2]), encode[1]) {
-		return 0
+	if request == nil || !bind(request[1]) {
+		return 0, nil
+	}
+	endpoint := recordEndpoint(names.resolve(request[2]), encode[1])
+	if endpoint == nil {
+		return 0, nil
 	}
 	send := recordArgs(names.resolve(body[4].text), "urllib.request.urlopen")
 	if len(send) == 0 || send[0] != request[1] || len(send) > 2 {
-		return 0
+		return 0, nil
 	}
 	if len(send) == 2 && !timeoutArgument.MatchString(send[1]) {
-		return 0
+		return 0, nil
 	}
-	return body[4].line
+	return body[4].line, endpoint
 }
 
 var timeoutArgument = regexp.MustCompile(`^timeout\s*=\s*[1-9]\d*$`)
@@ -160,34 +167,37 @@ func encodesRecord(expr, data string, names resetImportsByName) bool {
 	return matched
 }
 
-func carriesRecord(expr, data string) bool {
+func recordEndpoint(expr, data string) *url.URL {
 	args := recordArgs(expr, "urllib.request.Request")
 	if len(args) < 2 || len(args) > 3 {
-		return false
+		return nil
 	}
 	u, err := url.Parse(plainLiteral(args[0]))
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return false
+		return nil
 	}
 	found := false
 	for _, arg := range args[1:] {
 		k, v, ok := strings.Cut(arg, "=")
 		if !ok {
-			return false
+			return nil
 		}
 		switch strings.TrimSpace(k) {
 		case "data":
 			if found || strings.TrimSpace(v) != data {
-				return false
+				return nil
 			}
 			found = true
 		case "headers":
 			if !strings.HasPrefix(strings.TrimSpace(v), "{") || !strings.HasSuffix(v, "}") {
-				return false
+				return nil
 			}
 		default:
-			return false
+			return nil
 		}
 	}
-	return found
+	if !found {
+		return nil
+	}
+	return u
 }

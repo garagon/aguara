@@ -222,19 +222,19 @@ func strongerEvidence(a, b helperEvidence) bool {
 }
 
 func (a *Analyzer) Finalize() []types.Finding {
-	findings, _ := a.finalize(helperScope{})
+	findings, _ := a.finalize(helperScope{}, nil)
 	return findings
 }
 
 // FinalizeWithCoverage counts supported local references even when a Skill
 // arrived alone. Neither a missing helper nor its presence is a finding.
-func (a *Analyzer) FinalizeWithCoverage(disabled, present func(string) bool, locate bool) ([]types.Finding, types.CrossFileCoverage) {
+func (a *Analyzer) FinalizeWithCoverage(disabled, present func(string) bool, locate bool, observe types.SkillTargetObserver) ([]types.Finding, types.CrossFileCoverage) {
 	scope := newHelperScope(disabled, present)
 	scope.locate = locate
-	return a.finalize(scope)
+	return a.finalize(scope, observe)
 }
 
-func (a *Analyzer) finalize(scope helperScope) ([]types.Finding, types.CrossFileCoverage) {
+func (a *Analyzer) finalize(scope helperScope, observe types.SkillTargetObserver) ([]types.Finding, types.CrossFileCoverage) {
 	a.mu.Lock()
 	if len(a.files) == 0 {
 		a.mu.Unlock()
@@ -262,7 +262,7 @@ func (a *Analyzer) finalize(scope helperScope) ([]types.Finding, types.CrossFile
 
 	c := &correlation{
 		files: files, evidence: evidence, signals: make(map[string]helperResult),
-		originals: originals, inputs: inputs,
+		originals: originals, inputs: inputs, observe: observe,
 	}
 	c.indexJobs(skills)
 	var findings []types.Finding
@@ -284,6 +284,7 @@ func (a *Analyzer) finalize(scope helperScope) ([]types.Finding, types.CrossFile
 // skipped to save work, so benign helpers named first cannot hide a later
 // risky one.
 type correlation struct {
+	observe   types.SkillTargetObserver
 	files     map[string]string
 	evidence  map[string]helperEvidence
 	signals   map[string]helperResult

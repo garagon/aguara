@@ -22,6 +22,19 @@ const (
 
 var ErrInvalidBundle = errors.New("invalid scan bundle")
 
+type skillTargetKey struct{}
+
+// WithSkillTargetObserver scopes comparison evidence to one call through
+// the caller-supplied bundle scanner. Never store it on a reusable scanner.
+func WithSkillTargetObserver(ctx context.Context, observe types.SkillTargetObserver) context.Context {
+	return context.WithValue(ctx, skillTargetKey{}, observe)
+}
+
+func SkillTargetObserverFrom(ctx context.Context) types.SkillTargetObserver {
+	observe, _ := ctx.Value(skillTargetKey{}).(types.SkillTargetObserver)
+	return observe
+}
+
 // InSkippedDirectory reports a built-in directory exclusion for a file.
 func InSkippedDirectory(name string) bool {
 	return alwaysSkippedParent(name, false) != ""

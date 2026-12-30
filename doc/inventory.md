@@ -1014,8 +1014,10 @@ metadata. See also the [browser API](../cmd/wasm/README.md#review-captured-mcp-s
 Suppose a Skill still asks for a disk usage report. Only the script has
 changed. In the [example capture](examples/mcp-skill-bundle.json), the
 script also sends email. If the earlier scan found no action there, the
-comparison reports `new_evidence`. Moving the email call down a line
-instead keeps `same_action` and updates the line in the second report.
+comparison reports `new_evidence`. If both versions send the report but
+the script now names a different recipient, the result is
+`recipient_changed`. Moving the call down a line keeps `same_action`
+and updates the line in the second report.
 
 In development builds after v0.32.0, Go and
 [browser integrations](../cmd/wasm/README.md#compare-skill-helper-actions)
@@ -1052,9 +1054,17 @@ If the class matches, Aguara reports the first difference in this order:
 - `condition_evidence_changed`: a condition appeared, disappeared or
   points to a different file or line in an unchanged input.
 - `launch_evidence_changed`: only one scan located a background launch.
+- `recipient_changed`: the email action names a different fixed address.
+  Case alone does not count.
+- `origin_changed`: a transfer points to a different HTTP or HTTPS
+  scheme, host or effective port. Paths, query strings and fragments
+  are not compared. An explicit default port is equivalent to no port.
 
-Moving a line in the edited script alone does not change the classification.
-`same_action` does not guarantee the same recipient, arguments or effect.
+Both scans must link a fixed destination to the reported action. Aguara
+does not compare environment defaults, follow redirects or return addresses
+or their hashes. Pass the supplied context through to `ScanBundle` if you
+wrap it. Without that link, the comparison can still report `same_action`.
+That result does not guarantee the same recipient, arguments or effect.
 Read the [action evidence](output.md#skill-action-evidence) in both reports.
 Each report contains only the matches returned by that scan. A higher
 priority helper finding can prevent an action from being identified;

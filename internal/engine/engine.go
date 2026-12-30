@@ -162,9 +162,9 @@ func (g crossFileGroup) Finalize() []types.Finding {
 
 // FinalizeWithCoverage reports input scopes before finding suppression.
 // A disabled rule still follows the usual post-processing path.
-func (g crossFileGroup) FinalizeWithCoverage(disabled, present func(string) bool, locateHelpers bool) ([]types.Finding, types.CrossFileCoverage) {
+func (g crossFileGroup) FinalizeWithCoverage(disabled, present func(string) bool, locateHelpers bool, observe types.SkillTargetObserver) ([]types.Finding, types.CrossFileCoverage) {
 	flows := g.flows.Finalize()
-	helpers, coverage := g.Analyzer.FinalizeWithCoverage(disabled, present, locateHelpers)
+	helpers, coverage := g.Analyzer.FinalizeWithCoverage(disabled, present, locateHelpers, observe)
 	if g.flows.Enabled(disabled) {
 		coverage.FlowDirectories, coverage.SkippedFlowDirectories = g.flows.DirectoryCounts()
 		if coverage.Status == "disabled" {

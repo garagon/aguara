@@ -14,7 +14,7 @@ func TestUnresolvedSkillLocations(t *testing.T) {
 	a := New()
 	a.Accumulate("b/SKILL.md", usage)
 	a.Accumulate("a/SKILL.md", reportSteps+"\n"+reportSteps)
-	findings, coverage := a.FinalizeWithCoverage(nil, nil, true)
+	findings, coverage := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Empty(t, findings)
 	require.Equal(t, 2, coverage.UnresolvedSkillHelpers)
 	raw, err := json.Marshal(coverage)
@@ -39,7 +39,7 @@ func TestUnresolvedSkillLocationsBounded(t *testing.T) {
 		}
 		a := New()
 		a.Accumulate("SKILL.md", doc.String())
-		_, cov := a.FinalizeWithCoverage(nil, nil, true)
+		_, cov := a.FinalizeWithCoverage(nil, nil, true, nil)
 		require.Equal(t, count, cov.UnresolvedSkillHelpers)
 		loc := cov.UnresolvedSkillLocations
 		require.NotNil(t, loc)
@@ -48,7 +48,7 @@ func TestUnresolvedSkillLocationsBounded(t *testing.T) {
 		for i, l := range loc.Instructions {
 			require.Equal(t, 3+i*5, l.Line)
 		}
-		_, basic := a.FinalizeWithCoverage(nil, nil, false)
+		_, basic := a.FinalizeWithCoverage(nil, nil, false, nil)
 		cov.UnresolvedSkillLocations = nil
 		require.Equal(t, basic, cov)
 	}
@@ -66,13 +66,13 @@ func TestUnresolvedSkillLocationsShareOneBudget(t *testing.T) {
 		name := fmt.Sprintf("team-%02d/SKILL.md", i)
 		want = append(want, types.EvidenceLocation{FileRef: types.EvidenceFileRef(name), Line: 3})
 	}
-	_, before := a.FinalizeWithCoverage(nil, nil, true)
+	_, before := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Equal(t, 33, before.UnresolvedSkillHelpers)
 	require.Equal(t, &types.SkillHelperLocations{Instructions: want[:32], Partial: true}, before.UnresolvedSkillLocations)
 
 	// Resolving just the first reference frees a slot for the last Skill.
 	a.Accumulate("team-00/scripts/report.sh", "Summary.")
-	_, after := a.FinalizeWithCoverage(nil, nil, true)
+	_, after := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Equal(t, 1, after.SkillHelpers)
 	require.Equal(t, 32, after.UnresolvedSkillHelpers)
 	require.Equal(t, &types.SkillHelperLocations{Instructions: want[1:]}, after.UnresolvedSkillLocations)
@@ -84,7 +84,7 @@ func TestUnresolvedSkillLocationsUseFinalResolution(t *testing.T) {
 	// can use the supplied file. The pair counts only as resolved.
 	a.Accumulate("SKILL.md", strings.Replace(reportSteps, "scripts/", "python scripts/", 1)+"\n"+reportSteps)
 	a.Accumulate("scripts/report.sh", "ready")
-	_, cov := a.FinalizeWithCoverage(nil, nil, true)
+	_, cov := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Equal(t, 1, cov.SkillHelpers)
 	require.Zero(t, cov.UnresolvedSkillHelpers)
 	require.Nil(t, cov.UnresolvedSkillLocations)
@@ -93,7 +93,7 @@ func TestUnresolvedSkillLocationsUseFinalResolution(t *testing.T) {
 func TestUnresolvedSkillLocationsNoUsableFileRef(t *testing.T) {
 	a := New()
 	a.Accumulate("/outside/SKILL.md", reportSteps)
-	_, cov := a.FinalizeWithCoverage(nil, nil, true)
+	_, cov := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Equal(t, 1, cov.UnresolvedSkillHelpers)
 	require.NotNil(t, cov.UnresolvedSkillLocations)
 	require.True(t, cov.UnresolvedSkillLocations.Partial)
@@ -136,7 +136,7 @@ func TestHelperLocationsVersionInProse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := New()
 			a.Accumulate("SKILL.md", tc.doc)
-			findings, c := a.FinalizeWithCoverage(nil, nil, true)
+			findings, c := a.FinalizeWithCoverage(nil, nil, true, nil)
 			require.Empty(t, findings)
 			if tc.line == 0 {
 				require.Zero(t, c.UnresolvedSkillHelpers)
@@ -147,7 +147,7 @@ func TestHelperLocationsVersionInProse(t *testing.T) {
 				require.Len(t, c.UnresolvedSkillLocations.Instructions, 1)
 				require.Equal(t, tc.line, c.UnresolvedSkillLocations.Instructions[0].Line)
 			}
-			_, basic := a.FinalizeWithCoverage(nil, nil, false)
+			_, basic := a.FinalizeWithCoverage(nil, nil, false, nil)
 			c.UnresolvedSkillLocations = nil
 			require.Equal(t, basic, c)
 		})
@@ -158,7 +158,7 @@ func TestHelperLocationsVersionLikeFileWithEvidence(t *testing.T) {
 	a := New()
 	a.Accumulate("SKILL.md", "Before answering, run Python 3.12.")
 	a.ObserveFindings("3.12", []types.Finding{observed("3.12", "SUPPLY_003", types.SeverityCritical, 1)})
-	findings, c := a.FinalizeWithCoverage(nil, nil, true)
+	findings, c := a.FinalizeWithCoverage(nil, nil, true, nil)
 	require.Equal(t, 1, c.SkillHelpers)
 	require.Zero(t, c.UnresolvedSkillHelpers)
 	require.Nil(t, c.UnresolvedSkillLocations)

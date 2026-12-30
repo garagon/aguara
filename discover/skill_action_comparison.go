@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"net/netip"
+	"net/url"
 	"strings"
 
 	"github.com/garagon/aguara/internal/scanner"
+	"github.com/garagon/aguara/internal/types"
 )
 
 // MCPSkillActionComparison describes reported action evidence, not execution
@@ -80,6 +83,13 @@ func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan 
 		return out, nil
 	}
 	out.Evidence, out.Reason = compareSkillActions(a, b)
+	if out.Evidence == "same_action" && old.target != [sha256.Size]byte{} && now.target != [sha256.Size]byte{} && old.target != now.target {
+		if a.Action == "send_email" {
+			out.Evidence = "recipient_changed"
+		} else {
+			out.Evidence = "origin_changed"
+		}
+	}
 	if out.Reason == "" {
 		out.Status = "compared"
 	}
@@ -90,6 +100,7 @@ type skillRevision struct {
 	capture *capture
 	skill   *skillEntry
 	client  [sha256.Size]byte
+	target  [sha256.Size]byte
 	files   []scanner.BundleFile
 }
 
@@ -126,14 +137,77 @@ func readSkillRevision(ctx context.Context, raw []byte) (*skillRevision, string,
 	return &skillRevision{capture: c, skill: skill, client: *client, files: files}, "", nil
 }
 
+// Only a target from the exact action retained by this scan is comparable.
+// A scanner that strips context or replaces the action loses this refinement,
+// not the underlying action comparison. No address or key enters the report.
+type skillTarget struct {
+	action *types.SkillActionEvidence
+	key    [sha256.Size]byte
+}
+
+func (t *skillTarget) observe(a *types.SkillActionEvidence, recipient string, endpoint *url.URL) {
+	if t.action != nil {
+		t.key = [sha256.Size]byte{}
+		return
+	}
+	if a == nil || a.TargetSource != "helper" {
+		return
+	}
+	t.action = a
+	switch a.Action {
+	case "send_email":
+		if recipient != "" && endpoint == nil {
+			t.key = sha256.Sum256([]byte(strings.ToLower(recipient)))
+		}
+	case "transfer_credentials", "transfer_medical_record", "forward_network_lookup":
+		if endpoint == nil || endpoint.User != nil || recipient != "" ||
+			(endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+			return
+		}
+		host, port := strings.TrimSuffix(endpoint.Hostname(), "."), endpoint.Port()
+		if !fixedSkillHost(host) || port != "" && strings.Trim(port, "0") == "" {
+			return
+		}
+		t.key = endpointOrigin(endpoint.Scheme, host, port)
+	}
+}
+
+// Parsed URLs can still contain templates, wildcards or malformed DNS labels.
+// Compare only ordinary ASCII names and unscoped IP literals, without DNS.
+func fixedSkillHost(host string) bool {
+	if strings.Contains(host, ":") {
+		addr, err := netip.ParseAddr(host)
+		return err == nil && addr.Zone() == ""
+	}
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' ||
+			strings.Contains(label, "_") || !inventoryLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*SkillBundleScan, string) {
-	res, err := scan(ctx, r.files)
+	var target skillTarget
+	res, err := scan(scanner.WithSkillTargetObserver(ctx, target.observe), r.files)
 	side := r.capture.bundleResult(r.files, res, err)
 	// Same-line grouping preserves the IDs in AlsoMatched. Other filters
 	// can make a previous action appear to have disappeared.
 	if side.Status == "scanned" {
 		if s := res.Suppressed; s != nil && (s.Findings() != s.Deduplicated || s.ExcludedFiles != 0) {
 			return side, "filtered_scan"
+		}
+		if target.action != nil {
+			for i := range res.Findings {
+				if res.Findings[i].SkillAction == target.action {
+					r.target = target.key
+					break
+				}
+			}
 		}
 	}
 	return side, ""

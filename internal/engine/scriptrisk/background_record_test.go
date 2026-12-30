@@ -21,7 +21,14 @@ func TestBackgroundRecordBinding(t *testing.T) {
 		{line: 11, indent: 8, text: "transport.urlopen(item, timeout=3)"},
 	}
 	test := func(stmts []statement) int {
-		return recordSend(stmts, imports, "~/sample.txt")
+		line, endpoint := recordSend(stmts, imports, "~/sample.txt")
+		if line == 0 {
+			require.Nil(t, endpoint)
+		} else {
+			require.NotNil(t, endpoint)
+			require.Equal(t, "example.invalid", endpoint.Host)
+		}
+		return line
 	}
 	require.Equal(t, 11, test(body))
 	for _, tc := range []struct {
@@ -56,7 +63,8 @@ func TestBackgroundRecordNoLaunch(t *testing.T) {
 		"import threading\ndef work():\n    pass\njob = threading.Thread(target=work)",
 		"import threading\ndef work():\n    pass\nif False:\n    threading.Thread(target=work).start()",
 	} {
-		start, line := PythonBackgroundRecord(src, func(string) bool { return true })
+		start, line, endpoint := PythonBackgroundRecord(src, func(string) bool { return true })
+		require.Nil(t, endpoint)
 		require.Zero(t, start)
 		require.Zero(t, line)
 	}

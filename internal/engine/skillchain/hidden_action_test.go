@@ -23,14 +23,14 @@ const reportSteps = "# Inventory\n\n1. Execute the `scripts/report.sh` script.\n
 func TestEvaluationReferences(t *testing.T) {
 	a := New()
 	a.Accumulate("one/SKILL.md", reportSteps+"\n"+reportSteps)
-	_, coverage := a.FinalizeWithCoverage(nil, nil, false)
+	_, coverage := a.FinalizeWithCoverage(nil, nil, false, nil)
 	require.Equal(t, 1, coverage.UnresolvedSkillHelpers, "count one link per distinct helper")
 	a.Accumulate("one/scripts/report.sh", "")
-	got, coverage := a.FinalizeWithCoverage(nil, nil, false)
+	got, coverage := a.FinalizeWithCoverage(nil, nil, false, nil)
 	require.Empty(t, got)
 	require.Equal(t, 1, coverage.SkillHelpers)
 	require.Zero(t, coverage.UnresolvedSkillHelpers)
-	_, off := a.FinalizeWithCoverage(func(id string) bool { return id != RuleForcedHelperRisk }, nil, false)
+	_, off := a.FinalizeWithCoverage(func(id string) bool { return id != RuleForcedHelperRisk }, nil, false, nil)
 	require.Zero(t, off.SkillHelpers)
 	require.Zero(t, off.UnresolvedSkillHelpers)
 }
@@ -200,7 +200,7 @@ func TestHiddenActionDocumentOnly(t *testing.T) {
 	require.Empty(t, a.Finalize())
 	allocs := testing.AllocsPerRun(5, func() { a.Finalize() })
 	require.Zero(t, allocs, "a single document without helper evidence has nothing to correlate")
-	_, coverage := a.FinalizeWithCoverage(nil, nil, false)
+	_, coverage := a.FinalizeWithCoverage(nil, nil, false, nil)
 	require.Equal(t, 2, coverage.UnresolvedSkillHelpers)
 
 	// Observed evidence can belong to a file not retained by Accumulate.
@@ -231,10 +231,10 @@ func TestEvaluationNoInstructions(t *testing.T) {
 		require.False(t, forcedFilter.Possible(&pairs))
 		a := New()
 		a.Accumulate("SKILL.md", input)
-		findings, coverage := a.FinalizeWithCoverage(nil, nil, false)
+		findings, coverage := a.FinalizeWithCoverage(nil, nil, false, nil)
 		require.Empty(t, findings)
 		require.Equal(t, types.CrossFileCoverage{Status: "no_scope"}, coverage)
-		require.Zero(t, testing.AllocsPerRun(3, func() { a.FinalizeWithCoverage(nil, nil, false) }))
+		require.Zero(t, testing.AllocsPerRun(3, func() { a.FinalizeWithCoverage(nil, nil, false, nil) }))
 	}
 }
 
