@@ -198,6 +198,25 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 	require.Empty(t, missing.Evidence)
 	require.Equal(t, 1, missing.After.UnresolvedSkillHelpers)
 	require.NotEmpty(t, missing.Before.Findings)
+
+	t.Run("a step and an effect in different revisions never form a link", func(t *testing.T) {
+		before, after := files(entry, noop), files(plain, body)
+		for range 2 {
+			got, err := discover.CompareSkillRevisions(t.Context(), before, after, sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, "compared", got.Status)
+			require.Equal(t, "no_action_evidence", got.Evidence)
+			require.Empty(t, got.Instruction)
+			for _, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+				require.NotNil(t, side)
+				require.Equal(t, 2, side.FilesScanned)
+				for _, finding := range side.Findings {
+					require.Nil(t, finding.SkillAction)
+				}
+			}
+			before, after = after, before
+		}
+	})
 }
 
 func TestCompareMCPSkillActionsEngine(t *testing.T) {
