@@ -242,6 +242,8 @@ Complete means the scanner finished the eligible files it received. Check
 `FilesScanned` before reporting a clean scan: all files might be excluded.
 The scanner cannot certify that the caller supplied every referenced helper.
 See the [browser API](../cmd/wasm/README.md#scanning-multiple-files).
+To review a changed script, [compare two selections](inventory.md#compare-skill-helper-actions)
+from the same Skill. Pass the files, not the results of earlier scans.
 
 ### Evaluation coverage
 

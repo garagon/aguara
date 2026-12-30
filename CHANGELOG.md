@@ -15,8 +15,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   future system instructions](RULES.md#agent_memory_override_001). Reviewers
   can locate the request without seeing its contents. Saving a preference
   alone does not trigger this check.
-- [Compare two revisions of an MCP Skill](doc/inventory.md#compare-skill-helper-actions)
-  in Go and WebAssembly. If a script changes but the instructions do not,
+- [Compare two revisions of a Skill](doc/inventory.md#compare-skill-helper-actions)
+  in Go and WebAssembly using files from two folders or two MCP captures.
+  If a script changes but the instructions do not,
   reviewers can see which action each version links to the same step.
   When both versions specify a fixed destination, the comparison can
   flag a change of email recipient or HTTP origin without disclosing

@@ -221,7 +221,7 @@ func TestCompareMCPSkillActionsOrigin(t *testing.T) {
 		{"non HTTP", &url.URL{Scheme: "file", Host: "second.invalid"}, "same_action"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := compareActions(t, before, after, func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
+			scan := func(ctx context.Context, files []scanner.BundleFile) (*types.ScanResult, error) {
 				r := actionResult("forward_network_lookup")
 				f := &r.Findings[0]
 				f.RuleID = "AGENT_HELPER_SIDE_EFFECT_001"
@@ -235,9 +235,17 @@ func TestCompareMCPSkillActionsOrigin(t *testing.T) {
 					scanner.SkillTargetObserverFrom(ctx)(f.SkillAction, "", u)
 				}
 				return r, nil
-			})
+			}
+			got := compareActions(t, before, after, scan)
 			require.Equal(t, "compared", got.Status)
 			require.Equal(t, tc.want, got.Evidence)
+			files := func(body string) []scanner.BundleFile {
+				return []scanner.BundleFile{{Path: "notes.txt", Content: "stable"},
+					{Path: "scripts/check.sh", Content: body}, {Path: "SKILL.md", Content: actionDoc}}
+			}
+			local, err := CompareSkillBundles(t.Context(), files("alpha"), files("bravo"), scan)
+			require.NoError(t, err)
+			require.Equal(t, got, local)
 			raw, err := json.Marshal(got)
 			require.NoError(t, err)
 			require.NotContains(t, string(raw), ".invalid")

@@ -95,19 +95,28 @@ func ValidateBundlePaths(files []BundleFile) error {
 	return nil
 }
 
-// ScanBundle applies the directory walk's selection rules without resolving
-// paths, loading project policy, or opening files. Visit shared parents once
-// so ignore-pattern counts agree with a real directory walk.
-func (s *Scanner) ScanBundle(ctx context.Context, files []BundleFile) (*ScanResult, error) {
+// ValidateBundle checks both path and content limits before any exclusions.
+// Comparisons also need these checks when no scan will run.
+func ValidateBundle(files []BundleFile) error {
 	if err := ValidateBundlePaths(files); err != nil {
-		return nil, err
+		return err
 	}
 	remaining := MaxBundleBytes
 	for i, f := range files {
 		if len(f.Content) > MaxBundleFileBytes || len(f.Content) > remaining {
-			return nil, fmt.Errorf("%w: content exceeds byte limit at index %d", ErrInvalidBundle, i)
+			return fmt.Errorf("%w: content exceeds byte limit at index %d", ErrInvalidBundle, i)
 		}
 		remaining -= len(f.Content)
+	}
+	return nil
+}
+
+// ScanBundle applies the directory walk's selection rules without resolving
+// paths, loading project policy, or opening files. Visit shared parents once
+// so ignore-pattern counts agree with a real directory walk.
+func (s *Scanner) ScanBundle(ctx context.Context, files []BundleFile) (*ScanResult, error) {
+	if err := ValidateBundle(files); err != nil {
+		return nil, err
 	}
 	td := &TargetDiscovery{IgnorePatterns: s.ignorePatterns, MaxFileSize: s.maxFileSize, IgnoreProjectFile: true}
 	// Report unused caller patterns even if every entry is skipped by type.

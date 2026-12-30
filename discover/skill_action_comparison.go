@@ -45,11 +45,20 @@ func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan 
 	if err != nil {
 		return nil, err
 	}
-	out := &MCPSkillActionComparison{Status: "withheld", Reason: cmp.Or(beforeGap, afterGap)}
-	if out.Reason != "" {
-		return out, nil
+	if gap := cmp.Or(beforeGap, afterGap); gap != "" {
+		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
 	}
-	out.ChangedFile, out.Reason = changedSkillFile(old, now)
+	if gap := skillCaptureGap(old, now); gap != "" {
+		return &MCPSkillActionComparison{Status: "withheld", Reason: gap}, nil
+	}
+	return compareSkillRevisions(ctx, old.files, now.files, scan)
+}
+
+// Both sources establish a single root first. File numbers are meaningful
+// only within this pair and only after matching the exact file set.
+func compareSkillRevisions(ctx context.Context, previous, current []scanner.BundleFile, scan SkillBundleScanner) (*SkillActionComparison, error) {
+	out := &SkillActionComparison{Status: "withheld"}
+	out.ChangedFile, out.Reason = changedSkillFile(previous, current)
 	if out.Reason != "" {
 		return out, nil
 	}
@@ -62,6 +71,8 @@ func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	old, now := skillRevision{files: previous}, skillRevision{files: current}
+	var beforeGap, afterGap string
 	out.Before, beforeGap = old.scan(ctx, scan)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -97,14 +108,18 @@ func CompareMCPSkillActions(ctx context.Context, previous, current []byte, scan 
 }
 
 type skillRevision struct {
+	target [sha256.Size]byte
+	files  []scanner.BundleFile
+}
+
+type capturedSkillRevision struct {
 	capture *capture
 	skill   *skillEntry
 	client  [sha256.Size]byte
-	target  [sha256.Size]byte
 	files   []scanner.BundleFile
 }
 
-func readSkillRevision(ctx context.Context, raw []byte) (*skillRevision, string, error) {
+func readSkillRevision(ctx context.Context, raw []byte) (*capturedSkillRevision, string, error) {
 	reads := &skillBundleReads{content: make(map[string][]byte)}
 	c, err := parseCapture(ctx, raw, captureReadOptions{compare: true, bundle: reads})
 	if err != nil {
@@ -134,7 +149,7 @@ func readSkillRevision(ctx context.Context, raw []byte) (*skillRevision, string,
 	if gap != "" {
 		return nil, gap, nil
 	}
-	return &skillRevision{capture: c, skill: skill, client: *client, files: files}, "", nil
+	return &capturedSkillRevision{capture: c, skill: skill, client: *client, files: files}, "", nil
 }
 
 // Only a target from the exact action retained by this scan is comparable.
@@ -194,7 +209,7 @@ func fixedSkillHost(host string) bool {
 func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*SkillBundleScan, string) {
 	var target skillTarget
 	res, err := scan(scanner.WithSkillTargetObserver(ctx, target.observe), r.files)
-	side := r.capture.bundleResult(r.files, res, err)
+	side := projectSkillBundle(r.files, res, err, nil)
 	// Same-line grouping preserves the IDs in AlsoMatched. Other filters
 	// can make a previous action appear to have disappeared.
 	if side.Status == "scanned" {
@@ -213,42 +228,57 @@ func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*Ski
 	return side, ""
 }
 
-func changedSkillFile(old, now *skillRevision) (int, string) {
+func skillCaptureGap(old, now *capturedSkillRevision) string {
 	diff := now.capture.startDiff(old.capture)
 	if diff == nil {
-		return 0, now.capture.Issues[0]
+		return now.capture.Issues[0]
 	}
 	if old.client != now.client {
-		return 0, "different_client_capabilities"
+		return "different_client_capabilities"
 	}
 	diff.compareDiscovery(old.capture, now.capture)
 	if diff.DiscoveryUncompared != "" {
-		return 0, diff.DiscoveryUncompared
+		return diff.DiscoveryUncompared
 	}
 	if diff.DiscoveryChanges != nil {
-		return 0, "discovery_changed"
+		return "discovery_changed"
 	}
 	a, b := old.skill, now.skill
 	if a.uri != b.uri || a.Name != b.Name {
-		return 0, "different_root"
+		return "different_root"
 	}
 	if a.frontmatter != b.frontmatter || old.files[0].Content != now.files[0].Content {
-		return 0, "entry_changed"
+		return "entry_changed"
 	}
 
 	// Ordinals are stable only after checking the exact URI set. Distinct
 	// wire spellings can decode to the same local path.
 	if len(a.manifest) != len(b.manifest) {
-		return 0, "different_files"
+		return "different_files"
 	}
 	for uri := range a.manifest {
 		if _, ok := b.manifest[uri]; !ok {
+			return "different_files"
+		}
+	}
+	return ""
+}
+
+func changedSkillFile(old, now []scanner.BundleFile) (int, string) {
+	if old[0].Content != now[0].Content {
+		return 0, "entry_changed"
+	}
+	if len(old) != len(now) {
+		return 0, "different_files"
+	}
+	for i := range old {
+		if old[i].Path != now[i].Path {
 			return 0, "different_files"
 		}
 	}
 	changed := 0
-	for i := 1; i < len(old.files); i++ {
-		if old.files[i].Content != now.files[i].Content {
+	for i := 1; i < len(old); i++ {
+		if old[i].Content != now[i].Content {
 			if changed != 0 {
 				return 0, "multiple_file_changes"
 			}

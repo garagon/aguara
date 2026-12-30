@@ -94,6 +94,10 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 	helper := skill["resources"].([]any)[1].(object)
 	read := msg[5].(object)["result"].(object)["contents"].([]any)[0].(object)
 	body := read["text"].(string)
+	entry := msg[3].(object)["result"].(object)["contents"].([]any)[0].(object)["text"].(string)
+	files := func(text string) []aguara.BundleFile {
+		return []aguara.BundleFile{{Path: "scripts/report.sh", Content: text}, {Path: "SKILL.md", Content: entry}}
+	}
 	// The helper has the same path and byte length in every revision.
 	revision := func(day, text string) []byte {
 		require.Len(t, text, len(body))
@@ -114,6 +118,19 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 		require.Equal(t, "withheld", got.Status)
 		require.Equal(t, "filtered_scan", got.Reason)
 		require.Empty(t, got.Evidence)
+		local, err := discover.CompareSkillBundles(t.Context(), files(blank), files(body), filtered.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, got, local)
+	})
+	t.Run("missing local helper is not removal of an action", func(t *testing.T) {
+		a, b := files(blank), files(body)
+		a[0].Path, b[0].Path = "other.sh", "other.sh"
+		got, err := discover.CompareSkillBundles(t.Context(), a, b, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "incomplete_scan", got.Reason)
+		require.Equal(t, 1, got.After.UnresolvedSkillHelpers)
+		require.Empty(t, got.Evidence)
 	})
 	for _, tc := range []struct {
 		a, b, want string
@@ -133,6 +150,9 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 			require.Equal(t, "compared", report.Status)
 			require.Equal(t, tc.want, report.Evidence)
 			require.Equal(t, 2, report.ChangedFile)
+			local, err := discover.CompareSkillBundles(t.Context(), files(tc.a), files(tc.b), sc.ScanBundle)
+			require.NoError(t, err)
+			require.Equal(t, report, local)
 			raw, err := json.Marshal(report)
 			require.NoError(t, err)
 			for _, private := range []string{"fixture", "archive", "example.invalid", "sha256:", "report.sh"} {

@@ -24,8 +24,8 @@ type skillBundleReads struct {
 	client  listingContext
 }
 
-// SkillBundleScan separates manifest integrity from actual scan coverage.
-// "scanned" covers the supplied static manifest, not execution or approval.
+// SkillBundleScan describes coverage of the supplied files. "scanned" does
+// not establish completeness of a local selection, execution or approval.
 type SkillBundleScan struct {
 	Status                 string               `json:"status"`
 	FilesScanned           int                  `json:"files_scanned"`
@@ -89,7 +89,7 @@ func ReviewMCPSkillBundles(ctx context.Context, data []byte, scan SkillBundleSca
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		s.Bundle = c.bundleResult(files, result, err)
+		s.Bundle = projectSkillBundle(files, result, err, c.issue)
 	}
 	return c.report(), nil
 }

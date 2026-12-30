@@ -14,6 +14,39 @@ import (
 	"github.com/garagon/aguara/discover"
 )
 
+func TestCompareSkillBundlesBrowser(t *testing.T) {
+	call := func(args ...js.Value) promiseResult {
+		return awaitPromise(t, compareSkillBundles(js.Undefined(), args).(js.Value))
+	}
+	entry := map[string]any{"path": "SKILL.md", "content": "Read the summary."}
+	valid := js.ValueOf([]any{entry})
+	unchanged := call(valid, valid)
+	require.False(t, unchanged.rejected)
+	require.JSONEq(t, `{"status":"same_inputs"}`, unchanged.value.String())
+	extra := js.ValueOf([]any{entry, map[string]any{"path": "private", "content": ""}})
+	withheld := call(valid, extra)
+	require.False(t, withheld.rejected)
+	require.JSONEq(t, `{"status":"withheld","reason":"different_files"}`, withheld.value.String())
+
+	read := false
+	getter := js.FuncOf(func(js.Value, []js.Value) any {
+		read = true
+		return "private"
+	})
+	defer getter.Release()
+	accessor := js.Global().Get("Object").Call("defineProperty", map[string]any{"path": "SKILL.md"}, "content", map[string]any{"get": getter})
+	for _, args := range [][]js.Value{
+		nil, {valid}, {valid, valid, js.Null()}, {js.Null(), valid}, {valid, js.ValueOf("private")},
+		{js.ValueOf([]any{accessor}), valid}, {valid, js.ValueOf([]any{accessor})},
+		{valid, js.ValueOf([]any{entry, entry})},
+	} {
+		got := call(args...)
+		require.True(t, got.rejected)
+		require.NotContains(t, got.value.String(), "private")
+	}
+	require.False(t, read)
+}
+
 func TestCompareMCPSkillActionsBrowser(t *testing.T) {
 	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
 	require.NoError(t, err)

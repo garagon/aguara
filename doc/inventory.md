@@ -1021,10 +1021,28 @@ and updates the line in the second report.
 
 In development builds after v0.32.0, Go and
 [browser integrations](../cmd/wasm/README.md#compare-skill-helper-actions)
-can compare **two original local exports**, oldest first. Establish that
-they came from the same source before calling Aguara. Matching labels and
-file digests cannot establish that for you. Use one unfiltered scanner
-with trusted rules, untrusted target policy and no history:
+can compare two revisions from the same source, oldest first. Verify the
+source independently. Use one unfiltered scanner with trusted rules,
+untrusted target policy and no history.
+
+**Two local folders.** Pass two `[]aguara.BundleFile` selections with
+paths relative to each Skill root. Each selection must contain one root
+`SKILL.md` (any letter case) and no nested Skill. Both must have identical
+relative paths, including case, and byte-identical entry contents.
+
+```go
+change, err := discover.CompareSkillBundles(ctx, previousFiles, currentFiles, scanner.ScanBundle)
+```
+
+The [selection limits](output.md#scan-related-files-in-memory) apply to
+each version, even if no scan runs. Invalid input returns an error.
+Aguara numbers the entry as file 1, then the other files in UTF-8 byte
+order of their relative paths, regardless of input order. It does not
+read either folder. The caller is responsible for providing all files
+and establishing which revision came first.
+
+**Two MCP captures.** Pass the original exports, not files extracted
+from them. This keeps the protocol and manifest checks in place.
 
 ```go
 change, err := discover.CompareMCPSkillActions(ctx, previous, current, scanner.ScanBundle)
@@ -1040,7 +1058,7 @@ resource URIs must stay fixed.
 
 | `status` | How to read the result |
 | --- | --- |
-| `same_inputs` | All verified files are byte-identical. Neither copy was scanned. |
+| `same_inputs` | All supplied files are byte-identical. Neither copy was scanned. |
 | `withheld` | Check `reason`. A missing read, a second modified file or ambiguous evidence prevents attribution. Keep `before` and `after` findings if the scans ran. |
 | `compared` | Exactly one support file changed. `changed_file` identifies it in both reports. Read `evidence` alongside the original findings. |
 

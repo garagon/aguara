@@ -42,7 +42,26 @@ func compareMCPSkillActions(_ js.Value, args []js.Value) any {
 	})
 }
 
-// Resolve the scanner only after capture validation. Keep it for the
+// aguaraCompareSkillBundles(previousFiles, currentFiles) -> Promise<JSON>
+func compareSkillBundles(_ js.Value, args []js.Value) any {
+	if len(args) != 2 {
+		return js.Global().Get("Promise").Call("reject", jsError("expected two skill bundles"))
+	}
+	// Copy both selections before returning control to the caller.
+	var inputs [2][]aguara.BundleFile
+	for i, arg := range args {
+		files, ok := bundleFiles(arg)
+		if !ok {
+			return js.Global().Get("Promise").Call("reject", jsError(aguara.ErrInvalidBundle.Error()))
+		}
+		inputs[i] = files
+	}
+	return newPromise(func() (any, error) {
+		return discover.CompareSkillBundles(context.Background(), inputs[0], inputs[1], skillBundleScanner())
+	})
+}
+
+// Resolve the scanner only after input validation. Keep it for the
 // duration of this request even if another caller changes the cache.
 func skillBundleScanner() discover.SkillBundleScanner {
 	var sc *aguara.Scanner
