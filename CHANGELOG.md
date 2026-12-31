@@ -21,6 +21,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   to action in each version. A fixed email recipient or HTTP origin can
   change even when the action stays the same. The report shows concurrent
   changes without disclosing addresses and explains gaps in the evidence.
+  If the only gap is unchanged files skipped by extension, the report
+  lists their positions and compares the scanned files separately.
+  The overall comparison remains incomplete.
   The [single-file comparison](doc/inventory.md#compare-skill-helper-actions)
   still requires unchanged instructions and one edited support file.
 - [Locate instructions that refer to unresolved Skill helpers](doc/output.md#locate-unresolved-skill-helpers)

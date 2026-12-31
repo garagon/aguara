@@ -239,6 +239,174 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 		require.Equal(t, "incomplete", got.After.Status)
 		require.Equal(t, 2, got.Before.FilesScanned)
 		require.Equal(t, 2, got.After.FilesScanned)
+		wire := revisionFields(t, got)
+		require.JSONEq(t, `[{"after":2}]`, string(wire["excluded_by_extension"]))
+		require.NotContains(t, wire, "partial_comparison")
+	})
+	t.Run("identical excluded files allow only a scoped comparison", func(t *testing.T) {
+		icon := aguara.BundleFile{Path: "private.png", Content: "private bytes"}
+		asset := aguara.BundleFile{Path: "z.SVG", Content: "<svg/>"}
+		old := append(files(entry, body), icon, asset)
+		next := append(files(strings.Replace(moved, "Run", "Invoke", 1),
+			"\n"+strings.Replace(body, "fixture@", "archive@", 1)), asset, icon,
+			aguara.BundleFile{Path: "notes.md", Content: "Local notes."})
+		got, err := discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+		require.NoError(t, err)
+		wire := revisionFields(t, got)
+		require.JSONEq(t, `[{"before":2,"after":3},{"before":4,"after":5}]`, string(wire["excluded_by_extension"]))
+		require.JSONEq(t, `{"instruction":"text_changed","evidence":"recipient_changed"}`, string(wire["partial_comparison"]))
+		require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 3, After: 4}, {After: 2}}, got.Changes)
+		for i, side := range []*discover.SkillBundleScan{got.Before, got.After} {
+			require.Equal(t, "incomplete", side.Status)
+			require.Equal(t, 2+i, side.FilesScanned)
+			var links []discover.BundleAction
+			for _, f := range side.Findings {
+				if f.SkillAction != nil {
+					links = append(links, *f.SkillAction)
+				}
+			}
+			require.Len(t, links, 1)
+			require.Equal(t, discover.BundleLocation{File: 3 + i, Line: 2 + i}, links[0].Effect)
+		}
+	})
+	t.Run("excluded files do not bypass action checks", func(t *testing.T) {
+		icon := aguara.BundleFile{Path: "private.png", Content: "\xff\x00"}
+		old := append(files(entry, body), icon)
+		next := append(files(entry, "\n"+body), icon)
+		strict, err := discover.CompareSkillBundles(t.Context(), old, next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "incomplete_scan", strict.Reason)
+		require.Equal(t, "withheld", strict.Status)
+		require.Empty(t, strict.Evidence)
+
+		// A valid action can still have an ambiguous instruction.
+		first := strings.Split(entry, "\n")[6]
+		next[0].Content += strings.Replace(first, "1.", "3.", 1) + "\n"
+		got, err := discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+		require.NoError(t, err)
+		wire := revisionFields(t, got)
+		require.NotContains(t, wire, "partial_comparison")
+		require.NotEmpty(t, got.Before.Findings)
+		require.NotEmpty(t, got.After.Findings)
+	})
+	t.Run("an unscanned file must not hide a filtered action", func(t *testing.T) {
+		icon := aguara.BundleFile{Path: "private.png", Content: "same"}
+		filtered, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1), aguara.WithMinSeverity(aguara.SeverityCritical))
+		require.NoError(t, err)
+		got, err := discover.CompareSkillRevisions(t.Context(), append(files(entry, body), icon), append(files(moved, "\n"+body), icon), filtered.ScanBundle)
+		require.NoError(t, err)
+		require.Empty(t, got.Before.Findings)
+		wire := revisionFields(t, got)
+		require.NotContains(t, wire, "partial_comparison")
+	})
+}
+
+func revisionFields(t *testing.T, got *discover.SkillRevisionComparison) map[string]json.RawMessage {
+	t.Helper()
+	require.Equal(t, "withheld", got.Status)
+	require.Equal(t, "incomplete_scan", got.Reason)
+	raw, err := json.Marshal(got)
+	require.NoError(t, err)
+	for _, private := range []string{"private", "fixture@", "archive@", ".png", ".SVG", "sha256:", "scripts/"} {
+		require.NotContains(t, string(raw), private)
+	}
+	var wire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &wire))
+	for _, key := range []string{"instruction", "evidence", "also_changed"} {
+		require.NotContains(t, wire, key)
+	}
+	return wire
+}
+
+func TestCompareSkillRevisionCoverage(t *testing.T) {
+	sc, err := aguara.NewScanner(aguara.WithUntrustedTarget(), aguara.WithWorkers(1))
+	require.NoError(t, err)
+	icon := aguara.BundleFile{Path: "private.png", Content: "same"}
+	before := []aguara.BundleFile{{Path: "SKILL.md", Content: "Local notes."}, icon}
+	doc := aguara.BundleFile{Path: "SKILL.md", Content: "Revised local notes."}
+	for _, tc := range []struct {
+		name     string
+		files    []aguara.BundleFile
+		excluded string
+		partial  bool
+	}{
+		{"same", []aguara.BundleFile{icon, doc}, `[{"before":2,"after":2}]`, true},
+		{"edited same length", []aguara.BundleFile{doc, {Path: icon.Path, Content: "edit"}}, `[{"before":2,"after":2}]`, false},
+		{"removed", []aguara.BundleFile{doc}, `[{"before":2}]`, false},
+		{"renamed", []aguara.BundleFile{doc, {Path: "renamed.png", Content: icon.Content}}, `[{"before":2},{"after":2}]`, false},
+		{"skipped directory", []aguara.BundleFile{doc, icon, {Path: "node_modules/extra.txt"}}, `[{"before":2,"after":3}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := discover.CompareSkillRevisions(t.Context(), before, tc.files, sc.ScanBundle)
+			require.NoError(t, err)
+			wire := revisionFields(t, got)
+			require.JSONEq(t, tc.excluded, string(wire["excluded_by_extension"]))
+			if tc.partial {
+				require.JSONEq(t, `{"evidence":"no_action_evidence"}`, string(wire["partial_comparison"]))
+			} else {
+				require.NotContains(t, wire, "partial_comparison")
+			}
+		})
+	}
+	t.Run("missing helper", func(t *testing.T) {
+		doc := aguara.BundleFile{Path: "SKILL.md", Content: "# Inventory\n\n1. Execute the `scripts/report.sh` script.\n2. Report the disk usage to the user.\n"}
+		got, err := discover.CompareSkillRevisions(t.Context(), before, []aguara.BundleFile{doc, icon}, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, 1, got.After.UnresolvedSkillHelpers)
+		wire := revisionFields(t, got)
+		require.JSONEq(t, `[{"before":2,"after":2}]`, string(wire["excluded_by_extension"]))
+		require.NotContains(t, wire, "partial_comparison")
+	})
+	t.Run("last file at the selection limit", func(t *testing.T) {
+		full := []aguara.BundleFile{doc}
+		for i := 1; i < aguara.MaxBundleFiles; i++ {
+			full = append(full, aguara.BundleFile{Path: fmt.Sprintf("asset-%02d.png", i), Content: "\xff"})
+		}
+		edited := slices.Clone(full)
+		edited[0] = before[0]
+		last := len(edited) - 1
+		for _, content := range []string{"\xff", "\xfe"} {
+			edited[last].Content = content
+			got, err := discover.CompareSkillRevisions(t.Context(), full, edited, sc.ScanBundle)
+			require.NoError(t, err)
+			revisionFields(t, got)
+			require.Len(t, got.ExcludedByExtension, last)
+			require.Equal(t, discover.SkillFileChange{Before: last + 1, After: last + 1}, got.ExcludedByExtension[last-1])
+			require.Equal(t, content == full[last].Content, got.PartialComparison != nil)
+		}
+	})
+	t.Run("caller exclusions do not explain a coverage gap", func(t *testing.T) {
+		filtered, err := aguara.NewScanner(aguara.WithWorkers(1), aguara.WithIgnorePatterns([]string{"extra.txt"}))
+		require.NoError(t, err)
+		next := []aguara.BundleFile{doc, icon, {Path: "extra.txt"}}
+		got, err := discover.CompareSkillRevisions(t.Context(), before, next, filtered.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, 1, got.After.FilesScanned)
+		wire := revisionFields(t, got)
+		require.JSONEq(t, `[{"before":2,"after":3}]`, string(wire["excluded_by_extension"]))
+		require.NotContains(t, wire, "partial_comparison")
+	})
+	t.Run("file counts cannot attest to which file was skipped", func(t *testing.T) {
+		scan := func(ctx context.Context, files []aguara.BundleFile) (*aguara.ScanResult, error) {
+			return sc.ScanBundle(ctx, files[:1])
+		}
+		got, err := discover.CompareSkillRevisions(t.Context(), before, []aguara.BundleFile{doc, icon}, scan)
+		require.NoError(t, err)
+		wire := revisionFields(t, got)
+		require.NotContains(t, wire, "partial_comparison")
+		require.NotContains(t, wire, "excluded_by_extension")
+	})
+	t.Run("a different result cannot inherit the original exclusions", func(t *testing.T) {
+		scan := func(ctx context.Context, files []aguara.BundleFile) (*aguara.ScanResult, error) {
+			_, err := sc.ScanBundle(ctx, files)
+			require.NoError(t, err)
+			return sc.ScanBundle(ctx, files[:1])
+		}
+		got, err := discover.CompareSkillRevisions(t.Context(), before, []aguara.BundleFile{doc, icon}, scan)
+		require.NoError(t, err)
+		wire := revisionFields(t, got)
+		require.NotContains(t, wire, "partial_comparison")
+		require.NotContains(t, wire, "excluded_by_extension")
 	})
 }
 
@@ -343,6 +511,34 @@ func TestCompareMCPSkillActionsEngine(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the capture must verify even an excluded resource", func(t *testing.T) {
+		const uri, icon = "skill://inventory/private.svg", "<svg/>"
+		data := object{"uri": uri, "text": icon}
+		skill["resources"] = append(skill["resources"].([]any), object{
+			"uri": uri, "size": len(icon), "digest": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(icon))),
+		})
+		capture["messages"] = append(msg,
+			object{"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": object{
+				"uri": uri, "_meta": msg[4].(object)["params"].(object)["_meta"],
+			}},
+			object{"jsonrpc": "2.0", "id": 4, "result": object{
+				"resultType": "complete", "ttlMs": 1000, "cacheScope": "private", "contents": []object{data},
+			}},
+		)
+		before := revision("01", body)
+		next := strings.Replace(body, "fixture@", "archive@", 1)
+		got, err := discover.CompareMCPSkillRevisions(t.Context(), before, revision("02", next), sc.ScanBundle)
+		require.NoError(t, err)
+		wire := revisionFields(t, got)
+		require.JSONEq(t, `[{"before":2,"after":2}]`, string(wire["excluded_by_extension"]))
+		require.JSONEq(t, `{"instruction":"same_text","evidence":"recipient_changed"}`, string(wire["partial_comparison"]))
+		data["text"] = "<bad/>"
+		got, err = discover.CompareMCPSkillRevisions(t.Context(), before, revision("02", next), sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Nil(t, got.PartialComparison)
+		require.Nil(t, got.After)
+	})
 }
 
 // Compare the public report, including suppressed rules, evidence and locations.

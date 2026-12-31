@@ -1160,6 +1160,28 @@ further verified differences. Its absence does not establish that a
 destination stayed fixed. Different classes of action are not paired for
 destination comparison.
 
+#### When a Skill includes files Aguara skips
+
+An unchanged icon should not hide a change of email recipient in a script.
+The report still says `status: "withheld"` and `reason: "incomplete_scan"`
+for the whole Skill. Look for two optional fields:
+
+- `excluded_by_extension` lists the file numbers the scanner skipped by
+  extension, including unchanged files. Match them against `changes` to
+  see which skipped files changed. A file can move from number 2 to 3
+  just because another file was added.
+- `partial_comparison` describes only the files Aguara scanned. It uses
+  the same `instruction`, `evidence` and `also_changed` labels as a full
+  comparison. For example, `partial_comparison.evidence: "recipient_changed"`
+  identifies a change in the linked script. It says nothing about the icon.
+
+The partial comparison requires identical paths and bytes for every
+excluded file in both versions. Adding, removing, renaming or editing
+one prevents it. A missing helper, filtered evidence or ambiguous action
+also prevents it. Keep both sets of findings and review the excluded
+files separately, even when the scanned files have `no_action_evidence`.
+Neither field is available without a scan.
+
 Some reasons a comparison can be `withheld`:
 
 | `reason` | What to check |

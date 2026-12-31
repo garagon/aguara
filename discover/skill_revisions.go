@@ -9,11 +9,19 @@ import (
 	"github.com/garagon/aguara/internal/scanner"
 )
 
-// SkillFileChange identifies a changed file by its one-based position in
+// SkillFileChange identifies a file by its one-based position in
 // each revision. An absent position means the file was added or removed.
 type SkillFileChange struct {
 	Before int `json:"before,omitempty"`
 	After  int `json:"after,omitempty"`
+}
+
+// PartialSkillComparison describes linked actions in the scanned files
+// only. It says nothing about the contents or safety of excluded files.
+type PartialSkillComparison struct {
+	Instruction string   `json:"instruction,omitempty"`
+	Evidence    string   `json:"evidence"`
+	AlsoChanged []string `json:"also_changed,omitempty"`
 }
 
 // SkillRevisionComparison describes two independent static observations,
@@ -21,15 +29,20 @@ type SkillFileChange struct {
 // Instruction compares the text of the two observed invocations, if linked.
 // Evidence gives the first difference, AlsoChanged any further differences
 // in the same action. Both are absent for withheld and identical pairs.
+// ExcludedByExtension identifies unscanned files by position, including
+// unchanged ones. Only an identical set of byte-identical exclusions can
+// yield a PartialComparison. The overall comparison is still withheld.
 type SkillRevisionComparison struct {
-	Status      string            `json:"status"`
-	Reason      string            `json:"reason,omitempty"`
-	Changes     []SkillFileChange `json:"changes,omitempty"`
-	Instruction string            `json:"instruction,omitempty"`
-	Evidence    string            `json:"evidence,omitempty"`
-	AlsoChanged []string          `json:"also_changed,omitempty"`
-	Before      *SkillBundleScan  `json:"before,omitempty"`
-	After       *SkillBundleScan  `json:"after,omitempty"`
+	Status              string                  `json:"status"`
+	Reason              string                  `json:"reason,omitempty"`
+	Changes             []SkillFileChange       `json:"changes,omitempty"`
+	Instruction         string                  `json:"instruction,omitempty"`
+	Evidence            string                  `json:"evidence,omitempty"`
+	AlsoChanged         []string                `json:"also_changed,omitempty"`
+	Before              *SkillBundleScan        `json:"before,omitempty"`
+	After               *SkillBundleScan        `json:"after,omitempty"`
+	ExcludedByExtension []SkillFileChange       `json:"excluded_by_extension,omitempty"`
+	PartialComparison   *PartialSkillComparison `json:"partial_comparison,omitempty"`
 }
 
 // CompareSkillRevisions compares two complete local selections, oldest
@@ -77,39 +90,64 @@ func CompareMCPSkillRevisions(ctx context.Context, previous, current []byte, sca
 	return reviewSkillPair(ctx, a.files, b.files, scan)
 }
 
+// Both inputs have passed the bundle limits. Keep the match for each old
+// file so we don't have to compare excluded bytes again after the scans.
+type revisionDiff struct {
+	changes []SkillFileChange
+	after   [scanner.MaxBundleFiles]int
+	changed [scanner.MaxBundleFiles]bool
+}
+
 // Match exact paths, not ordinals or content. Report the old side in its
 // own order, then additions in the new order. A rename is not inferred.
-func revisionChanges(a, b []scanner.BundleFile) []SkillFileChange {
+func revisionChanges(a, b []scanner.BundleFile) revisionDiff {
 	positions := make(map[string]int, len(b))
 	for i, f := range b {
 		positions[f.Path] = i + 1
 	}
-	var changes []SkillFileChange
+	var diff revisionDiff
 	for i, f := range a {
 		j := positions[f.Path]
+		diff.after[i] = j
 		if j == 0 || f.Content != b[j-1].Content {
-			changes = append(changes, SkillFileChange{Before: i + 1, After: j})
+			diff.changed[i] = true
+			diff.changes = append(diff.changes, SkillFileChange{Before: i + 1, After: j})
 		}
 		delete(positions, f.Path)
 	}
 	for i, f := range b {
 		if positions[f.Path] != 0 {
-			changes = append(changes, SkillFileChange{After: i + 1})
+			diff.changes = append(diff.changes, SkillFileChange{After: i + 1})
 		}
 	}
-	return changes
+	return diff
 }
 
 func reviewSkillPair(ctx context.Context, a, b []scanner.BundleFile, scan SkillBundleScanner) (*SkillRevisionComparison, error) {
-	changes := revisionChanges(a, b)
-	if len(changes) == 0 {
+	diff := revisionChanges(a, b)
+	if len(diff.changes) == 0 {
 		return &SkillRevisionComparison{Status: "same_inputs"}, nil
 	}
 	old, now, gap, err := scanSkillPair(ctx, a, b, scan, 0)
 	if err != nil {
 		return nil, err
 	}
-	out := &SkillRevisionComparison{Status: "withheld", Changes: changes, Before: old.report, After: now.report, Reason: gap}
+	out := &SkillRevisionComparison{Status: "withheld", Changes: diff.changes, Before: old.report, After: now.report, Reason: gap}
+	if len(old.excluded) != 0 || len(now.excluded) != 0 {
+		out.Reason = "incomplete_scan"
+		var identical bool
+		out.ExcludedByExtension, identical = diff.exclusions(old.excluded, now.excluded)
+		if gap != "" || !identical {
+			return out, nil
+		}
+		var scoped SkillRevisionComparison
+		if scoped.compareLinks(old, now) == "" {
+			out.PartialComparison = &PartialSkillComparison{
+				Instruction: scoped.Instruction, Evidence: scoped.Evidence, AlsoChanged: scoped.AlsoChanged,
+			}
+		}
+		return out, nil
+	}
 	if gap != "" {
 		return out, nil
 	}
@@ -118,6 +156,32 @@ func reviewSkillPair(ctx context.Context, a, b []scanner.BundleFile, scan SkillB
 		out.Status = "compared"
 	}
 	return out, nil
+}
+
+// Pair only exclusions confirmed by each scan. File numbers are one-based
+// in the report; the scanner returns zero-based indexes.
+func (d *revisionDiff) exclusions(old, now []int) ([]SkillFileChange, bool) {
+	var pending [scanner.MaxBundleFiles + 1]bool
+	for _, j := range now {
+		pending[j+1] = true
+	}
+	var pairs []SkillFileChange
+	identical := len(old) == len(now)
+	for _, i := range old {
+		j := d.after[i]
+		if !pending[j] {
+			j = 0
+		}
+		identical = identical && j != 0 && !d.changed[i]
+		pairs = append(pairs, SkillFileChange{Before: i + 1, After: j})
+		pending[j] = false
+	}
+	for _, j := range now {
+		if pending[j+1] {
+			pairs = append(pairs, SkillFileChange{After: j + 1})
+		}
+	}
+	return pairs, identical
 }
 
 func (out *SkillRevisionComparison) compareLinks(old, now skillRevision) string {

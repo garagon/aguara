@@ -260,8 +260,10 @@ finding next to its own version. For `compared`, distinguish the step text
 (`instruction`, when available) from the action. Show `evidence` and any
 `also_changed` entries together so a new condition does not hide a change
 of destination.
-For `withheld`, show `reason` and any available findings instead of an
-all-clear. `same_inputs` skips both scans. See the
+For `withheld`, show `reason` and any available findings. Use
+`excluded_by_extension` to identify skipped files in the original lists.
+If `partial_comparison` is present, label its evidence **Scanned files only**.
+Keep the whole Skill marked incomplete. `same_inputs` skips both scans. See the
 [revision report](../../doc/inventory.md#compare-complete-skill-revisions).
 
 ## Report the loaded engine
