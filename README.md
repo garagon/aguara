@@ -148,7 +148,9 @@ All comparisons run offline. The [inventory guide](doc/inventory.md) covers supp
 
 A Skill still promises a disk usage report. Its instructions and script both changed. Does the report now go to someone else?
 
-[Review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers) or [compare two complete versions](doc/inventory.md#compare-complete-skill-revisions) in Go or WebAssembly. Aguara points to the step and operation in each version. It can flag a change of fixed email recipient or HTTP origin without revealing either address. If a script is missing or the link is ambiguous, the report explains what prevented comparison.
+[Review a captured Skill with its scripts](doc/inventory.md#review-a-captured-skill-with-its-helpers) or [compare two complete versions](doc/inventory.md#compare-complete-skill-revisions) in Go or WebAssembly. Aguara links the instruction to the operation in each version. It can flag a change of fixed email recipient or HTTP origin without revealing either address.
+
+If an unchanged icon is skipped, you can still [compare the scanned files](doc/inventory.md#when-a-skill-includes-files-aguara-skips). The report keeps the whole Skill marked incomplete. A missing script or ambiguous instruction prevents the comparison.
 
 ## CI and automation
 

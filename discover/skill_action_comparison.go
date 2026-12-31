@@ -102,10 +102,11 @@ func compareSingleSkillEdit(ctx context.Context, previous, current []scanner.Bun
 }
 
 type skillRevision struct {
-	target [sha256.Size]byte
-	files  []scanner.BundleFile
-	report *SkillBundleScan
-	link   *BundleAction
+	target   [sha256.Size]byte
+	files    []scanner.BundleFile
+	excluded []int
+	report   *SkillBundleScan
+	link     *BundleAction
 }
 
 // Run the two original bundles independently, even when the first scan
@@ -117,14 +118,13 @@ func scanSkillPair(ctx context.Context, previous, current []scanner.BundleFile, 
 			return old, now, "", err
 		}
 		var reason string
-		side.report, reason = side.scan(ctx, scan)
-		gap = cmp.Or(gap, reason)
+		side.report, reason = side.scan(ctx, scan, changed == 0)
+		if gap == "" || reason == "incomplete_scan" {
+			gap = reason
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return old, now, "", err
-	}
-	if old.report.Status != "scanned" || now.report.Status != "scanned" {
-		return old, now, "incomplete_scan", nil
 	}
 	if gap == "" {
 		old.link, gap = old.action(old.report, changed)
@@ -229,22 +229,34 @@ func fixedSkillHost(host string) bool {
 	return true
 }
 
-func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner) (*SkillBundleScan, string) {
+func (r *skillRevision) scan(ctx context.Context, scan SkillBundleScanner, trackExclusions bool) (*SkillBundleScan, string) {
 	var target skillTarget
+	var exclusions func(*types.ScanResult) []int
+	if trackExclusions {
+		ctx, exclusions = scanner.TrackBundleExclusions(ctx, r.files)
+	}
 	res, err := scan(scanner.WithSkillTargetObserver(ctx, target.observe), r.files)
-	side := projectSkillBundle(r.files, res, err, nil)
+	if exclusions != nil {
+		r.excluded = exclusions(res)
+	}
+	// Keep the original numbering, even for files that were not scanned.
+	side := projectSkillBundle(r.files, len(r.files)-len(r.excluded), res, err, nil)
+	if side.Status != "scanned" {
+		return side, "incomplete_scan"
+	}
+	if len(r.excluded) != 0 {
+		side.Status = "incomplete"
+	}
 	// Same-line grouping preserves the IDs in AlsoMatched. Other filters
 	// can make a previous action appear to have disappeared.
-	if side.Status == "scanned" {
-		if s := res.Suppressed; s != nil && (s.Findings() != s.Deduplicated || s.ExcludedFiles != 0) {
-			return side, "filtered_scan"
-		}
-		if target.action != nil {
-			for i := range res.Findings {
-				if res.Findings[i].SkillAction == target.action {
-					r.target = target.key
-					break
-				}
+	if s := res.Suppressed; s != nil && (s.Findings() != s.Deduplicated || s.ExcludedFiles != 0) {
+		return side, "filtered_scan"
+	}
+	if target.action != nil {
+		for i := range res.Findings {
+			if res.Findings[i].SkillAction == target.action {
+				r.target = target.key
+				break
 			}
 		}
 	}

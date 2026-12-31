@@ -77,7 +77,7 @@ func (out *SkillBundleScan) retainFinding(f SkillBundleFinding) (truncated bool)
 	return full
 }
 
-func projectSkillBundle(files []scanner.BundleFile, res *types.ScanResult, err error, issue func(string)) *SkillBundleScan {
+func projectSkillBundle(files []scanner.BundleFile, expected int, res *types.ScanResult, err error, issue func(string)) *SkillBundleScan {
 	out := &SkillBundleScan{Status: "scanned"}
 	incomplete := func() {
 		out.Status = "incomplete"
@@ -89,7 +89,7 @@ func projectSkillBundle(files []scanner.BundleFile, res *types.ScanResult, err e
 	if errors.As(err, &partial) {
 		res = partial.Result
 	}
-	if err != nil || res == nil || res.Incomplete || res.FilesScanned != len(files) || res.Evaluation == nil {
+	if err != nil || res == nil || res.Incomplete || res.FilesScanned != expected || res.Evaluation == nil {
 		incomplete()
 	}
 	if res == nil {

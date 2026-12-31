@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/cases"
@@ -33,6 +34,27 @@ func WithSkillTargetObserver(ctx context.Context, observe types.SkillTargetObser
 func SkillTargetObserverFrom(ctx context.Context) types.SkillTargetObserver {
 	observe, _ := ctx.Value(skillTargetKey{}).(types.SkillTargetObserver)
 	return observe
+}
+
+type bundleExclusionsKey struct{}
+
+// TrackBundleExclusions reports zero-based indexes skipped by extension in
+// one ScanBundle call. A count alone cannot distinguish these from ignored
+// files. Only trust the original selection and the result it produced.
+func TrackBundleExclusions(ctx context.Context, files []BundleFile) (context.Context, func(*ScanResult) []int) {
+	var result *ScanResult
+	var indexes []int
+	observe := func(input []BundleFile, res *ScanResult, excluded []int) {
+		if slices.Equal(input, files) {
+			result, indexes = res, excluded
+		}
+	}
+	return context.WithValue(ctx, bundleExclusionsKey{}, observe), func(res *ScanResult) []int {
+		if res == nil || res != result {
+			return nil
+		}
+		return indexes
+	}
 }
 
 // InSkippedDirectory reports a built-in directory exclusion for a file.
@@ -123,8 +145,10 @@ func (s *Scanner) ScanBundle(ctx context.Context, files []BundleFile) (*ScanResu
 	td.ensureRules()
 	dirs := make(map[string]entryAction)
 	targets := make([]*Target, 0, len(files))
+	observe, _ := ctx.Value(bundleExclusionsKey{}).(func([]BundleFile, *ScanResult, []int))
+	var excluded []int
 filesLoop:
-	for _, f := range files {
+	for index, f := range files {
 		rel := filepath.FromSlash(f.Path)
 		for i := 0; i < len(rel); i++ {
 			if rel[i] != filepath.Separator {
@@ -144,6 +168,10 @@ filesLoop:
 			}
 		}
 		switch td.classifyFile(rel, rel, int64(len(f.Content)), true) {
+		case actionExcluded:
+			if observe != nil && isBinaryExt(rel) {
+				excluded = append(excluded, index)
+			}
 		case actionRead:
 			// Non-nil even when empty: LoadContent must never fall back to disk.
 			// As on disk, keep source bytes intact and normalize only the text view.
@@ -152,5 +180,9 @@ filesLoop:
 			td.Failures = append(td.Failures, IncompleteScanError("read target", rel, "", &fileSizeError{limit: td.sizeLimit()}))
 		}
 	}
-	return s.scanTargets(ctx, targets, discoveryFailures(td), nil, recordPolicy(td, ""))
+	res, err := s.scanTargets(ctx, targets, discoveryFailures(td), nil, recordPolicy(td, ""))
+	if len(excluded) > 0 && err == nil {
+		observe(files, res, excluded)
+	}
+	return res, err
 }

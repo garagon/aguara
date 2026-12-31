@@ -89,7 +89,7 @@ func ReviewMCPSkillBundles(ctx context.Context, data []byte, scan SkillBundleSca
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		s.Bundle = projectSkillBundle(files, result, err, c.issue)
+		s.Bundle = projectSkillBundle(files, len(files), result, err, c.issue)
 	}
 	return c.report(), nil
 }

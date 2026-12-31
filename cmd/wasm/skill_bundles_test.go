@@ -92,6 +92,37 @@ func TestCompareSkillRevisionsBrowser(t *testing.T) {
 	}
 }
 
+func TestCompareSkillRevisionsBrowserPartial(t *testing.T) {
+	selection := func(entry, image string) js.Value {
+		return js.ValueOf([]any{
+			map[string]any{"path": "private.svg", "content": image},
+			map[string]any{"path": "SKILL.md", "content": entry},
+		})
+	}
+	before := selection("Local notes.", "first")
+	for _, image := range []string{"first", "other"} {
+		next := selection("Revised notes.", image)
+		pending := compareSkillRevisions(js.Undefined(), []js.Value{before, next}).(js.Value)
+		next.Index(0).Set("content", "mutated")
+		out := awaitPromise(t, pending)
+		require.False(t, out.rejected)
+		raw := out.value.String()
+		require.NotContains(t, raw, "private")
+		require.NotContains(t, raw, image)
+		var fields map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(raw), &fields))
+		require.JSONEq(t, `"withheld"`, string(fields["status"]))
+		require.JSONEq(t, `"incomplete_scan"`, string(fields["reason"]))
+		require.NotContains(t, fields, "evidence")
+		require.JSONEq(t, `[{"before":2,"after":2}]`, string(fields["excluded_by_extension"]))
+		if image == "first" {
+			require.JSONEq(t, `{"evidence":"no_action_evidence"}`, string(fields["partial_comparison"]))
+		} else {
+			require.NotContains(t, fields, "partial_comparison")
+		}
+	}
+}
+
 func TestCompareMCPSkillRevisionsBrowser(t *testing.T) {
 	raw, err := os.ReadFile("../../doc/examples/mcp-skill-bundle.json")
 	require.NoError(t, err)
