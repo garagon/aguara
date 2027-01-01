@@ -7,6 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- [Compare an MCP tool catalog against a review reference](doc/inventory.md#compare-tools-against-a-review-reference)
+  as well as the last observation in Go and WebAssembly. A change stays
+  visible even if the last two listings agree. The report distinguishes
+  changes in accepted inputs from new HTTP header mappings and flags names
+  that disappeared and returned. It does not grant or infer permissions.
 - [Locate both parts of an instruction about future sessions](doc/output.md#session-instruction-evidence)
   in Go and WebAssembly. Reviewers can see where an approval was limited
   and where a Skill asks to reuse it. The optional report adds reason codes

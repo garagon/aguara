@@ -116,6 +116,12 @@ original captures to `discover.CompareMCPSkillRevisions`. Verify the common
 source separately. Preserve both reports if the comparison is withheld;
 do not interpret a missing link as a removed action or a renewed approval.
 
+For [MCP tool updates](doc/inventory.md#compare-tools-against-a-review-reference),
+pass the previous and current listings to `discover.CompareMCPToolCatalogs`.
+Pass `nil` as the third argument unless you have an independently selected
+reference. Read each status separately. A withheld comparison is not a
+clean result, and a returning tool name is not proof of a renewed grant.
+
 Important options:
 
 - `WithDisabledRules(ids...)` and `WithRuleOverrides(...)`: caller-owned catalog
