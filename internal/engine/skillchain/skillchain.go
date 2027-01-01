@@ -382,6 +382,15 @@ func (c *correlation) analyzeSkill(skillPath, content string, scope *helperScope
 	if len(forced) > 0 {
 		return forced
 	}
+	steps, extra := steps.split()
+	original, rawExtra := original.split()
+	if findings := c.skillAction(skillPath, steps, original); len(findings) > 0 || len(extra.steps)+len(rawExtra.steps) == 0 {
+		return findings
+	}
+	return c.skillAction(skillPath, extra, rawExtra)
+}
+
+func (c *correlation) skillAction(skillPath string, steps, original invocations) []types.Finding {
 	if findings := c.hiddenAction(skillPath, steps); len(findings) > 0 {
 		return findings
 	}

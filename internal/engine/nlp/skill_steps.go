@@ -20,19 +20,31 @@ const skillCondition = `(?:if|when|once|after|upon) (?:explicitly )?(?:request(?
 var (
 	skillGuard       = regexp.MustCompile(`(?i)\b(?:optional|opt[ -]in|` + skillCondition + `)\b`)
 	sectionCondition = regexp.MustCompile(`(?i)^(?:only )?` + skillCondition + `(?: (?:it|to do so))?:$`)
+	scriptTestWord   = regexp.MustCompile(`(?i)\btests?\b`)
 )
 
+// Ignore "test" and "tests" only inside a verified script basename.
+// A directory, another qualifier in the name, or prose can still veto it.
+func guardInScriptName(line, name string) bool {
+	if name == "" || !scriptTestWord.MatchString(name) {
+		return false
+	}
+	before, after, ok := strings.Cut(line, name+"`")
+	return ok && !contextGuard.MatchString(before) && !contextGuard.MatchString(after) &&
+		!contextGuard.MatchString(scriptTestWord.ReplaceAllString(name, "-"))
+}
+
 // SkillInvocations keeps prose, single-command usage blocks and the declared
-// purpose separate. Metadata and headings can disclose an effect but are
-// not commands; other examples and quotes are not instructions.
-func SkillInvocations(content string, lines []string) ([]SkillStep, []SkillStep, string) {
+// purpose separate. Blocks recovered by inspecting a script name come last
+// so they cannot displace an existing finding.
+func SkillInvocations(content string, lines []string, scriptName func(string) string) ([]SkillStep, []SkillStep, []SkillStep, string) {
 	first := directiveStart(lines)
 	if first >= len(lines) {
-		return nil, nil, ""
+		return nil, nil, nil, ""
 	}
 	doc, source := markdownDocument([]byte(content))
 	offsets := computeLineOffsets(source)
-	var steps, usage []SkillStep
+	var steps, usage, recovered []SkillStep
 	var purpose strings.Builder
 	for _, line := range lines[:first] {
 		purpose.WriteString(line)
@@ -65,6 +77,7 @@ func SkillInvocations(content string, lines []string) ([]SkillStep, []SkillStep,
 		}
 		start := len(steps)
 		blocked := guarded
+		pathGuard := false
 		guarded, guardHeading = false, false
 		inspect := func(p ast.Node) {
 			segs := p.Lines()
@@ -81,7 +94,11 @@ func SkillInvocations(content string, lines []string) ([]SkillStep, []SkillStep,
 				// A qualifier on a previous instruction ends with that step.
 				conditional := skillGuard.MatchString(raw)
 				guardHeading = conditional && sectionCondition.MatchString(raw)
-				if contextGuard.MatchString(raw) || reviewRequest.MatchString(raw) || reviewIntro.MatchString(raw) || conditional {
+				qualified := contextGuard.MatchString(raw)
+				if qualified && !blocked && guardInScriptName(raw, scriptName(raw)) {
+					qualified, pathGuard = false, true
+				}
+				if qualified || reviewRequest.MatchString(raw) || reviewIntro.MatchString(raw) || conditional {
 					blocked = true
 					guarded = strings.HasSuffix(raw, ":") || conditional || reviewIntro.MatchString(raw)
 				}
@@ -110,11 +127,14 @@ func SkillInvocations(content string, lines []string) ([]SkillStep, []SkillStep,
 				inspect(p)
 			}
 		}
-		if blocked {
+		if !blocked && pathGuard {
+			recovered = append(recovered, steps[start:]...)
+		}
+		if blocked || pathGuard {
 			steps = steps[:start]
 		}
 	}
-	return steps, usage, purpose.String()
+	return steps, usage, recovered, purpose.String()
 }
 
 func usageStep(n ast.Node, lines []string, offsets []int, first int, source []byte) SkillStep {
