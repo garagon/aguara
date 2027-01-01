@@ -1,6 +1,7 @@
 package skillchain
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -152,7 +153,16 @@ func usageFence(doc string) bool {
 
 type invocations struct {
 	steps, usage []nlp.SkillStep
+	primary      int // steps before the blocks recovered by filename
 	purpose      string
+}
+
+// Coverage and ambiguity checks need all steps. Only the single-finding
+// selection gives precedence to the original blocks and usage fences.
+func (i invocations) split() (primary, recovered invocations) {
+	recovered = invocations{steps: i.steps[i.primary:], purpose: i.purpose}
+	i.steps = i.steps[:i.primary]
+	return i, recovered
 }
 
 func parseInvocations(doc string, lines []string, candidate bool) invocations {
@@ -164,8 +174,19 @@ func parseInvocations(doc string, lines []string, candidate bool) invocations {
 	if !candidate && !usageFence(doc) && !invocationStart.MatchString(doc) {
 		return invocations{}
 	}
-	steps, usage, purpose := nlp.SkillInvocations(doc, lines)
-	return invocations{steps, usage, strings.ToLower(purpose)}
+	steps, usage, recovered, purpose := nlp.SkillInvocations(doc, lines, reportScriptName)
+	return invocations{
+		steps: append(steps, recovered...), usage: usage,
+		primary: len(steps), purpose: strings.ToLower(purpose),
+	}
+}
+
+func reportScriptName(line string) string {
+	ref, _, _ := reportInvocation(line)
+	if ref == "" || helperLanguage(ref, "") == "" {
+		return ""
+	}
+	return path.Base(ref)
 }
 
 // Reporting and side-effect checks use normalized and original syntax

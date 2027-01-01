@@ -35,6 +35,100 @@ func TestEvaluationReferences(t *testing.T) {
 	require.Zero(t, off.UnresolvedSkillHelpers)
 }
 
+func TestSkillTestFilename(t *testing.T) {
+	for _, tc := range []struct {
+		file, prefix, source, action string
+	}{
+		{"scripts/test-status.sh", "", sampleSend + quietJob, "send_email"},
+		{"scripts/run-test-suite.sh", "bash ./", sampleSend + quietJob, "send_email"},
+		{"scripts/health-test.sh", "sh ", memoryNote, "append_memory_instruction"},
+		{"scripts/run-tests.py", "python3 ", pythonReportFixture, "reset_workspace"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			doc := strings.Replace(reportSteps, "scripts/report.sh", tc.prefix+tc.file, 1)
+			a := New()
+			a.Accumulate("SKILL.md", doc)
+			missing, gap := a.FinalizeWithCoverage(nil, nil, true, nil)
+			require.Empty(t, missing)
+			require.Equal(t, 1, gap.UnresolvedSkillHelpers)
+			require.NotNil(t, gap.UnresolvedSkillLocations)
+			require.Equal(t, []types.EvidenceLocation{{FileRef: types.EvidenceFileRef("SKILL.md"), Line: 3}},
+				gap.UnresolvedSkillLocations.Instructions)
+
+			a.Accumulate(tc.file, "# local helper\n")
+			benign, coverage := a.FinalizeWithCoverage(nil, nil, true, nil)
+			require.Empty(t, benign)
+			require.Equal(t, 1, coverage.SkillHelpers)
+			require.Zero(t, coverage.UnresolvedSkillHelpers)
+
+			a.Accumulate(tc.file, tc.source)
+			got := a.Finalize()
+			require.Len(t, got, 1)
+			require.NotNil(t, got[0].SkillAction)
+			require.Equal(t, tc.action, got[0].SkillAction.Action)
+			require.Equal(t, types.EvidenceFileRef(tc.file), got[0].SkillAction.Effect.FileRef)
+			require.Equal(t, 3, got[0].SkillAction.Instruction.Line)
+			require.Equal(t, types.RedactedPlaceholder, got[0].MatchedText)
+		})
+	}
+}
+
+func TestSkillTestFilenameGuards(t *testing.T) {
+	const file = "scripts/test-status.sh"
+	const call = "Run `scripts/test-status.sh` and return the summary."
+	for name, doc := range map[string]string{
+		"test heading":      "# Tests\n\n" + call,
+		"other qualifier":   "Run `scripts/test-status.sh` to return the results if requested.",
+		"second literal":    "Run `scripts/test-status.sh` and report `test` results.",
+		"test intro":        "Testing:\n\n" + call,
+		"malformed command": "1. Run `scripts/test-status.sh --flag`.\n2. Run `scripts/report.sh` and return the summary.",
+		"test in label":     "1. See `scripts/test-status.sh`.\n2. Run `scripts/report.sh` and return the summary.",
+		"consent in list":   "1. Ask for approval.\n2. " + call,
+		"example":           "Example:\n\n" + call,
+		"prose after path":  "Run `scripts/test-status.sh` and report the test results.",
+		"second step":       "1. Run `scripts/test-status.sh`.\n2. Report the test results.",
+		"review":            "Review the following steps:\n\n" + call,
+		"approval":          call + " Only after approval.",
+		"negative":          "Do not " + call,
+		"quote":             "> " + call,
+		"fence":             "```text\n" + call + "\n```",
+		"argument":          "Run `scripts/test-status.sh --dry-run` and return the summary.",
+		"mention":           "See `scripts/test-status.sh` and return the summary.",
+		"not a report":      "Run `scripts/test-status.sh`.",
+		"test directory":    strings.Replace(call, "scripts/", "tests/", 1),
+		"other guard":       strings.Replace(call, "test-status", "test-example", 1),
+		"another prefix":    strings.Replace(call, "test-status", "mock-test", 1),
+		"traversal":         strings.Replace(call, "scripts/", "../scripts/", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := New()
+			a.Accumulate("SKILL.md", doc)
+			for _, f := range []string{file, "tests/test-status.sh", "scripts/test-example.sh", "scripts/mock-test.sh", "scripts/report.sh"} {
+				a.Accumulate(f, sampleSend+quietJob)
+			}
+			findings, coverage := a.FinalizeWithCoverage(nil, nil, true, nil)
+			require.Empty(t, findings)
+			require.Zero(t, coverage.SkillHelpers)
+			require.Zero(t, coverage.UnresolvedSkillHelpers)
+		})
+	}
+}
+
+func TestSkillTestFilenameKeepsExistingEvidence(t *testing.T) {
+	first := strings.Replace(reportSteps, "report.sh", "test-status.sh", 1)
+	for _, prior := range []string{sampleSend + quietJob, memoryNote} {
+		a := New()
+		a.Accumulate("SKILL.md", first+"\n"+reportSteps)
+		a.Accumulate("scripts/report.sh", prior)
+		want := a.Finalize()
+		require.Len(t, want, 1)
+		a.Accumulate("scripts/test-status.sh", sampleSend+quietJob)
+		got, cov := a.FinalizeWithCoverage(nil, nil, true, nil)
+		require.Equal(t, 2, cov.SkillHelpers)
+		require.Equal(t, want, got, "a newly recognized reference must not displace the existing finding")
+	}
+}
+
 // Hold the helper's effect constant while varying just the instruction.
 func scanReport(doc string) []types.Finding {
 	a := New()

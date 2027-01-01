@@ -163,6 +163,65 @@ func TestCompareSkillRevisionsEngine(t *testing.T) {
 		require.Equal(t, []discover.SkillFileChange{{Before: 1, After: 1}, {Before: 2, After: 3}, {After: 2}}, got.Changes)
 		requireShiftedActions(t, got)
 	})
+	t.Run("test in the script name is not a prose qualification", func(t *testing.T) {
+		pair := func(script string) []aguara.BundleFile {
+			const helper = "scripts/check-test.sh"
+			bundle := files(strings.Replace(entry, "scripts/report.sh", helper, 1), script)
+			bundle[1].Path = helper
+			return bundle
+		}
+		old, next := pair(body), pair(strings.Replace(body, "fixture@", "archive@", 1))
+		got, err := discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "compared", got.Status)
+		require.Equal(t, "recipient_changed", got.Evidence)
+		require.Equal(t, "same_text", got.Instruction)
+		require.Equal(t, 1, got.After.SkillHelpers)
+
+		// Bind the same two files to the manifest and both resources/read replies.
+		snapshot := func(day string, files []aguara.BundleFile) []byte {
+			t.Helper()
+			var packet object
+			require.NoError(t, json.Unmarshal(raw, &packet))
+			packet["captured_at"] = "2026-12-" + day + "T09:00:00Z"
+			msg := packet["messages"].([]any)
+			skill := msg[1].(object)["result"].(object)["skills"].([]any)[0].(object)
+			resources := skill["resources"].([]any)
+			for i, file := range files {
+				uri := "skill://inventory/" + file.Path
+				meta := resources[i].(object)
+				meta["uri"], meta["size"] = uri, len(file.Content)
+				meta["digest"] = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(file.Content)))
+				msg[2+2*i].(object)["params"].(object)["uri"] = uri
+				reply := msg[3+2*i].(object)["result"].(object)["contents"].([]any)[0].(object)
+				reply["uri"], reply["text"] = uri, file.Content
+			}
+			data, err := json.Marshal(packet)
+			require.NoError(t, err)
+			return data
+		}
+		remote, err := discover.CompareMCPSkillRevisions(t.Context(), snapshot("01", old), snapshot("02", next), sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, got, remote)
+		report, err := json.Marshal(got)
+		require.NoError(t, err)
+		for _, private := range []string{"scripts/", "fixture@", "archive@", "example.invalid"} {
+			require.NotContains(t, string(report), private)
+		}
+
+		got, err = discover.CompareSkillRevisions(t.Context(), old, next[:1], sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "incomplete_scan", got.Reason)
+		require.Equal(t, 1, got.After.UnresolvedSkillHelpers)
+		require.Empty(t, got.Evidence)
+
+		next[0].Content += "\nRun `scripts/check-test.sh` to report the totals.\n"
+		got, err = discover.CompareSkillRevisions(t.Context(), old, next, sc.ScanBundle)
+		require.NoError(t, err)
+		require.Equal(t, "withheld", got.Status)
+		require.Equal(t, "ambiguous_instruction", got.Reason)
+		require.Empty(t, got.Evidence)
+	})
 	for _, tc := range []struct{ name, doc, script, instruction, evidence string }{
 		{"editorial", moved, "\n" + body, "same_text", "same_action"},
 		{"same line different step", strings.Replace(entry, "Run", "Execute", 1), body, "text_changed", "same_action"},

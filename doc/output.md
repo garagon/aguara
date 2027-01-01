@@ -339,6 +339,11 @@ For example, a Python version requirement alone does not make an MCP
 Skill review partial. An explicit path to a script with a version number
 as its name still counts as a reference.
 
+In a reporting step such as "Run `scripts/test-status.sh` and return the
+summary", `test` is part of the filename. Aguara checks the referenced
+script if supplied. If it is missing, the report points to the step.
+The same line under an `Examples` heading is not an instruction.
+
 ### Pattern evidence
 
 In development builds after v0.32.0, a trusted review UI can highlight

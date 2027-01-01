@@ -77,6 +77,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- A Skill that asked an agent to run `scripts/test-status.sh` and report
+  the result could be mistaken for an example. Aguara now follows that
+  reference or [reports the missing script](doc/output.md#locate-unresolved-skill-helpers).
+  An example heading or an approval requirement still applies.
 - A runtime version mentioned in a Skill could be mistaken for a missing
   script when the same line also contained an instruction. This could
   incorrectly mark an MCP Skill review as partial. Explicit file references
