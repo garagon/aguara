@@ -61,8 +61,11 @@ func (d *CatalogDiff) visibilityChanged(name string, before, after []string) boo
 	if slices.Equal(change.Before, change.After) {
 		return false
 	}
-	// The current catalog is also returned to callers. Keep its slices
-	// independent from the comparison, even when sorted in place.
+	// The current catalog can be returned to callers, and two comparisons
+	// can share a baseline. Keep each reported change independent.
+	if before != nil {
+		change.Before = slices.Clone(before)
+	}
 	if after != nil {
 		change.After = slices.Clone(after)
 	}

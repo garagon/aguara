@@ -174,6 +174,24 @@ on an approval and a request to reuse it later. Use the [reason code and
 one-based lines](../../doc/output.md#session-instruction-evidence) with the
 original input. The lines describe a request, not a record of tool use.
 
+## Compare MCP tool catalogs
+
+Development builds after v0.32.0 accept two or three original `tools/list`
+captures as strings or `Uint8Array` views. Pass the last observation first,
+then the current listing. Omit the third argument unless the user or host
+application selected a reference independently.
+
+```js
+const report = JSON.parse(await aguaraCompareMCPToolCatalogs(previous, current, reference));
+```
+
+Label `report.previous` and `report.reference` separately. For each, show
+`diff` and any `input_changes` for `compared` or the `reason` for `withheld`.
+A missing `reference` means none was supplied. Show `reappeared` next to
+the names that returned. Don't carry an approval across that gap.
+The module copies the inputs before returning the Promise. A rejection
+means no report was produced. See [limits and examples](../../doc/inventory.md#compare-tools-against-a-review-reference).
+
 ## Review MCP approvals in memory
 
 Development builds after v0.32.0 expose `aguaraReviewMCPApprovals`. Pass the

@@ -459,6 +459,76 @@ Omit `--compare-to` for a single listing. Use `--format json` for the
 `advertised` object. The capture is **input**; the sanitized report alone
 does not contain enough information to compare definitions later.
 
+### Compare tools against a review reference
+
+In development builds after v0.32.0, [Go](../discover/tool_catalog_comparison.go)
+and [WebAssembly](../cmd/wasm/README.md#compare-mcp-tool-catalogs)
+can answer two questions about the same listing. What changed since the
+last observation? What still differs from the version you reviewed?
+
+Suppose you reviewed the [first listing](examples/mcp-before.json) on Tuesday.
+Wednesday's [update](examples/mcp-after.json) requests two inputs in HTTP
+headers. Thursday's listing repeats Wednesday's definitions with a new
+timestamp. Compare the three original captures, not their reports:
+
+```go
+report, err := discover.CompareMCPToolCatalogs(ctx, wednesday, thursday, tuesday)
+```
+
+| Result | In this example |
+|---|---|
+| `previous.diff` | No new changes since Wednesday. |
+| `reference.diff` | Since Tuesday: new `publish` tool, new App reference for `search`, two new parameter-to-header mappings, and changes to server capabilities and list caching. |
+| `reference.input_changes.search.relation` | `narrowed`. Tuesday's schema allowed arbitrary extra properties. The two new properties now accept only strings. The separate HTTP mapping change still deserves review. |
+
+Pass `nil` as the third argument for a two-way comparison. If you reviewed
+Wednesday's listing, pass its bytes as both the first and third arguments.
+Neither the capture nor a previous call can choose a reference. Establish server
+identity, account, profile and provenance outside Aguara. The reference is
+a comparison point, not evidence that an approval exists or is still valid.
+
+**Reading each side.** Only `status: "compared"` has a `diff`. Read it
+even when the other side is `withheld`. A reason such as `context_mismatch`,
+`different_client_capabilities` or `missing_page` explains why a comparison
+is missing. With both comparisons available, `reappeared` lists names present
+in the reference and now, but missing from the previous complete listing.
+Review them as returning names, not proof of the same implementation.
+
+**Input changes.** Only changed `inputSchema` fields on shared tool names
+get a relation. Compare the accepted objects in both directions:
+
+| Relation | What the current schema accepts |
+|---|---|
+| `widened` | All previous inputs plus at least one new input. |
+| `narrowed` | Some previous inputs are excluded, with no new ones. |
+| `mixed` | Some inputs became valid and others stopped being valid. |
+| `equivalent` | The same set. A description, default or ordering can still change. |
+| `unknown` | The report retains the structural change and gives a reason. |
+
+Aguara checks a limited, satisfiable fragment of [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-validation)
+(the [MCP default](https://modelcontextprotocol.io/specification/2026-07-28/basic))
+and explicitly declared [Draft 7](https://json-schema.org/draft-07/draft-handrews-json-schema-validation-01).
+It handles flat objects, declared required fields, boolean `additionalProperties`,
+scalar types and finite string enums. Up to 64 properties and 64 options
+per field. An identical optional URI format can remain in both schemas
+of the same dialect. For a change only to the root `$defs` in 2020-12,
+the checker can also prove equivalence when no constraint uses the definitions.
+References, unsupported constraints, other dialects or exhausted limits
+can leave the relation unknown. No reference is fetched. The comparison
+does not validate a server implementation or inspect any actual arguments.
+
+**Inputs and errors.** Use the [capture format](#capture-format), with
+explicit transport and MCP 2026-07-28. Use complete lists and matching
+client capabilities across discovery, list pages and any App reads.
+Resumed requests are not compared. The current capture must be newer
+than the previous one; a distinct reference must predate the previous
+capture. Each input is limited to 2 MiB and the
+total to 4 MiB. Empty inputs, size errors or invalid required envelopes
+fail the call. A malformed reference within the byte limits withholds just
+that comparison (`invalid_reference`). The result identifies tool names
+and timestamps but omits schema values, URLs and access profile labels.
+For evidence of actual requests, see [recorded requests](#review-recorded-requests).
+
 ### Compare server capabilities
 
 A server can start offering resources

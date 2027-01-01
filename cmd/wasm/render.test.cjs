@@ -422,6 +422,7 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.equal(await page.evaluate(() => typeof aguaraScanBundle), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraClassifyBundlePaths), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPApprovals), 'undefined');
+            assert.equal(await page.evaluate(() => typeof aguaraCompareMCPToolCatalogs), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraReviewMCPSkillBundles), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraCompareMCPSkillActions), 'undefined');
             assert.equal(await page.evaluate(() => typeof aguaraCompareSkillBundles), 'undefined');
@@ -589,6 +590,15 @@ test('real WASM scans and explains results without interpreting document HTML', 
             assert.deepEqual(review.declaration.retained_approvals, ['search']);
             assert.deepEqual(review.links, []);
             assert.equal(review.observed.requests, 3);
+            const catalogs = await page.evaluate(async ([a, b]) => {
+                const c = b.replace('12-02', '12-03');
+                return JSON.parse(await aguaraCompareMCPToolCatalogs(b, c, new TextEncoder().encode(a)));
+            }, [example('mcp-before.json'), example('mcp-after.json')]);
+            assert.deepEqual(catalogs.previous.diff.changed, {});
+            assert.deepEqual(catalogs.reference.diff.added, ['publish']);
+            assert.deepEqual(catalogs.reference.input_changes.search, {relation: 'narrowed'});
+            assert.deepEqual(catalogs.reference.diff.header_mapping_changes.search.added, {count: 2, sensitive_names: 1});
+            assert.ok(!JSON.stringify(catalogs).includes('accessToken'));
         }
         // Keep one instance: the logical filename must not leak between scans.
         const cases = require('./testdata/skill-classification.json');

@@ -79,10 +79,11 @@ type toolFingerprint struct {
 }
 
 type captureReadOptions struct {
-	roots   map[string][]byte // Only an explicit skill scan retains documents.
-	bundle  *skillBundleReads // Only a bundle review retains verified auxiliary bytes.
-	compare bool
-	listing *listingContext // Only an approval review requires a common client for every tool page.
+	roots      map[string][]byte // Only an explicit skill scan retains documents.
+	bundle     *skillBundleReads // Only a bundle review retains verified auxiliary bytes.
+	compare    bool
+	listing    *listingContext // Check the client capabilities across tool pages.
+	toolReview bool            // Require self-contained requests for tool catalog comparisons.
 }
 
 type capture struct {
@@ -252,6 +253,10 @@ func parseCapture(ctx context.Context, data []byte, reads captureReadOptions) (*
 	if err != nil {
 		return nil, err
 	}
+	return parseCaptureObject(ctx, root, reads)
+}
+
+func parseCaptureObject(ctx context.Context, root object, reads captureReadOptions) (*capture, error) {
 	c := &capture{tools: make(map[string]toolFingerprint)}
 	c.Client, _ = root["client"].(string)
 	c.Server, _ = root["server"].(string)
@@ -269,10 +274,11 @@ func parseCapture(ctx context.Context, data []byte, reads captureReadOptions) (*
 		return nil, errors.New("expected non-sensitive client, server, scope and access_profile labels")
 	}
 	c.rawTimestamp, _ = root["captured_at"].(string)
-	c.at, err = time.Parse(time.RFC3339Nano, c.rawTimestamp)
+	at, err := time.Parse(time.RFC3339Nano, c.rawTimestamp)
 	if err != nil {
 		return nil, errors.New("expected RFC 3339 captured_at")
 	}
+	c.at = at
 	c.CapturedAt = c.at.UTC().Format(time.RFC3339Nano)
 	messages, ok := root["messages"].([]any)
 	if !ok || len(messages) == 0 || len(messages) > 512 {
@@ -360,13 +366,13 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 			c.issue("unexpected_message")
 			return
 		}
-		params, ok := c.request(m, cursor, i == 0, discovery)
+		params, ok := c.request(m, cursor, i == 0, discovery, reads.toolReview)
 		if !ok {
 			return
 		}
-		// A resumed request may depend on input outside the two Skill
-		// captures. Never retain the state or infer it from the response.
-		if reads.bundle != nil && reads.compare && kind == "skills" {
+		// A resumed request may depend on input outside the captures.
+		// Never retain the state or infer it from the response.
+		if reads.toolReview || reads.bundle != nil && reads.compare && kind == "skills" {
 			_, resumed := params["requestState"]
 			_, answered := params["inputResponses"]
 			if resumed || answered {
@@ -395,6 +401,11 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 		if reads.bundle != nil && kind == "skills" {
 			reads.bundle.client.observe(params)
 		}
+		// A tool review includes the App policy returned by each read.
+		// Approval reviews bind only the client on the listing itself.
+		if reads.listing != nil && kind == "tools" && c.ProtocolVersion == currentMCP && (!reading || reads.toolReview) {
+			reads.listing.observe(params)
+		}
 		if reading {
 			if method != "prompts/get" && !c.checkCache(result, false) {
 				return
@@ -409,9 +420,6 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 				c.issue(code)
 			}
 			continue
-		}
-		if reads.listing != nil && kind == "tools" && c.ProtocolVersion == currentMCP {
-			reads.listing.observe(params)
 		}
 		items, valid := result[kind].([]any)
 		if !valid {
@@ -443,7 +451,7 @@ func (c *capture) readMessages(ctx context.Context, messages []any, reads captur
 				return
 			}
 			seen[token] = true
-		} else if _, set := result["nextCursor"]; set && c.instructions != nil {
+		} else if _, set := result["nextCursor"]; set && (c.instructions != nil || reads.toolReview) {
 			c.issue("invalid_cursor")
 			return
 		}
@@ -494,14 +502,14 @@ func (c *capture) checkCache(result object, listPage bool) bool {
 	return true
 }
 
-func (c *capture) request(m object, cursor any, first, discovery bool) (object, bool) {
+func (c *capture) request(m object, cursor any, first, discovery, toolReview bool) (object, bool) {
 	_, hasError := m["error"]
 	_, hasResult := m["result"]
 	if hasError || hasResult {
 		c.issue("unexpected_message")
 		return nil, false
 	}
-	strict := c.instructions != nil || m["method"] == "resources/read"
+	strict := toolReview || c.instructions != nil || m["method"] == "resources/read"
 	switch id := m["id"].(type) {
 	case string:
 	case json.Number:

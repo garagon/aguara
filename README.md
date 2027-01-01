@@ -136,6 +136,8 @@ Requested tools compared with 2026-12-01T09:00:00Z
 
 The server added `publish`, but the client never requested it during this session. It requested `search` twice. Review the two inputs the server now asks the client to copy into [HTTP headers](doc/inventory.md#review-http-header-mappings). The export doesn't establish which values, if any, were sent.
 
+**For integrations (development builds):** If tomorrow's listing is identical to today's, those two header mappings are still worth reviewing. [Compare the current tools with both the previous list and a reference you chose](doc/inventory.md#compare-tools-against-a-review-reference) in Go or WebAssembly. A repeated change doesn't become an approval.
+
 With local captures you can also:
 
 - Check when an [app-only tool becomes visible to the model](doc/inventory.md#compare-mcp-tool-visibility) or an [MCP App serves different HTML at the same URI](doc/inventory.md#compare-mcp-app-content).
